@@ -11,12 +11,14 @@ import {
   Plus,
   ExternalLink,
   Activity,
+  DollarSign,
+  RefreshCw,
 } from "lucide-react";
 import { requireAgentSession } from "@/lib/auth/service";
 import { getDashboardOverview } from "@/lib/services/dashboard";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/primitives";
-import { formatDateShort } from "@/lib/utils";
+import { formatCurrency, formatDateShort } from "@/lib/utils";
 
 export default async function DashboardOverviewPage() {
   const { authUserId, profile } = await requireAgentSession();
@@ -187,6 +189,108 @@ export default async function DashboardOverviewPage() {
           </CardContent>
         </Card>
       ) : null}
+
+      {/* Commission Pipeline & Upcoming Lease Renewals */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between pb-3">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <DollarSign className="h-4 w-4 text-teal-800" />
+                Commission Pipeline (Agent Net)
+              </CardTitle>
+              <CardDescription>
+                Real deal revenue across move-in, invoicing &amp; paid payouts
+              </CardDescription>
+            </div>
+            <Link
+              href="/dashboard/commissions"
+              className="text-xs font-semibold text-teal-800 hover:underline"
+            >
+              Open Ledger
+            </Link>
+          </CardHeader>
+          <CardContent className="grid grid-cols-3 gap-3 text-center">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <span className="text-[11px] font-semibold uppercase text-slate-500 block">
+                Pending
+              </span>
+              <strong className="text-base font-semibold tabular-nums text-slate-900">
+                {formatCurrency(overview.commissionSummary.pendingAmount)}
+              </strong>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <span className="text-[11px] font-semibold uppercase text-slate-500 block">
+                Invoiced
+              </span>
+              <strong className="text-base font-semibold tabular-nums text-teal-800">
+                {formatCurrency(overview.commissionSummary.invoicedAmount)}
+              </strong>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-emerald-50/70 p-3">
+              <span className="text-[11px] font-semibold uppercase text-emerald-800 block">
+                Paid Net
+              </span>
+              <strong className="text-base font-semibold tabular-nums text-emerald-800">
+                {formatCurrency(overview.commissionSummary.paidAmount)}
+              </strong>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between pb-3">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <RefreshCw className="h-4 w-4 text-teal-800" />
+                Upcoming Lease Renewals (120 Days)
+              </CardTitle>
+              <CardDescription>
+                Repeat locating &amp; home-buyer conversion opportunities
+              </CardDescription>
+            </div>
+            <Link
+              href="/dashboard/clients"
+              className="text-xs font-semibold text-teal-800 hover:underline"
+            >
+              All Clients
+            </Link>
+          </CardHeader>
+          <CardContent>
+            {overview.upcomingRenewals.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+                Record a client&apos;s lease end date to track renewals and trigger 75-day reminders.
+              </div>
+            ) : (
+              <ul className="divide-y divide-slate-100 text-xs">
+                {overview.upcomingRenewals.map((cl) => (
+                  <li
+                    key={cl.id}
+                    className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <Link
+                        href={`/dashboard/clients/${cl.id}`}
+                        className="font-semibold text-slate-900 hover:text-teal-800 hover:underline"
+                      >
+                        {cl.full_name}
+                      </Link>
+                      {cl.leased_property_name ? (
+                        <span className="text-slate-500 block">
+                          {cl.leased_property_name}
+                        </span>
+                      ) : null}
+                    </div>
+                    <Badge variant="amber">
+                      Ends {cl.lease_end_date ? String(cl.lease_end_date).slice(0, 10) : ""}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      </div>
 
       {/* Operational Queues */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">

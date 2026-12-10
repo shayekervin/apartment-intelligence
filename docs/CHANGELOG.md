@@ -4,6 +4,16 @@ All notable architectural and feature milestones for **Project Apartment Intelli
 
 ---
 
+## [2.0.0-locator-advantage] — 2026-12-10
+### Added & Verified
+- **Competitive Market Research (`docs/COMPETITIVE_RESEARCH.md`):** Documented DFW & Texas locator pain points and feature requests across comparable software platforms.
+- **Multi-Turn AI Concierge Conversation Overhaul:** Wired full conversation `history` into extraction and a dedicated `generateConciergeReply` service (with OpenAI diagnostics, hyphenated layout parsing, contextual short-reply interpretation, follow-up topic deduplication, chat auto-scroll, and one-tap chips).
+- **1. Interactive Comparison Portals (`comparison_properties` + `/comparisons/[shareToken]`):** Renters can mark communities **Love / Like / Pass** and leave comments that sync directly back to the locator's comparison dashboard and CRM interaction timeline via capability-gated RPC `submit_public_comparison_feedback`.
+- **2. Commission Pipeline, Invoicing & Brokerage Split Studio (`public.commissions` + `/dashboard/commissions`):** Full tracking from `PENDING_MOVE_IN` → `INVOICE_SENT` → `OVERDUE` / `PAID`, auto-populated Send/Escort/Flat math, brokerage split take-home calculation, aging warnings, and one-click printable/copyable property invoices with TREC license details.
+- **3. Guest-Card Protection & Mobile Tour Passports (`public.tours` + `/tours/[passportToken]`):** Auto-generated capability tokens (`passport_token`) on every tour, mobile renter itinerary with leasing contacts, prominent guest-card attribution safeguard, 1-tap renter guest-card confirmation, and 1–5 star post-tour feedback.
+- **4. Lease-Expiration Renewal Tracker (`public.clients` + Dashboard Overview):** Recording `lease_end_date` automatically schedules a deduplicated 75-day pre-expiration renewal task and surfaces upcoming 120-day renewals on the main Overview dashboard.
+- **5. Private Second-Chance Screening & Payout Speed Intelligence (`public.property_locator_notes`):** Added `payout_speed_rating`, `min_credit_score`, `accepts_broken_leases`, `accepts_evictions`, `accepts_criminal_background`, `accepts_co_signers`, and `restricted_dog_breeds` filters strictly isolated to authenticated locators (`REVOKE ALL FROM anon`).
+
 ## [1.2.0-trec-and-commissions] — 2026-12-10
 ### Added & Verified
 - **Texas Real Estate Commission (TREC) Brokerage Compliance (`0006_trec_compliance_and_locator_commissions.sql`):**

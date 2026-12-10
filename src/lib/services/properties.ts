@@ -107,6 +107,15 @@ function assembleHydratedProperties(
         n.income_requirement_multiplier !== null
           ? Number(n.income_requirement_multiplier)
           : null,
+      min_credit_score:
+        n.min_credit_score !== null && n.min_credit_score !== undefined
+          ? Number(n.min_credit_score)
+          : null,
+      accepts_broken_leases: Boolean(n.accepts_broken_leases),
+      accepts_evictions: Boolean(n.accepts_evictions),
+      accepts_criminal_background: Boolean(n.accepts_criminal_background),
+      accepts_co_signers:
+        n.accepts_co_signers !== undefined ? Boolean(n.accepts_co_signers) : true,
     });
   }
   const fpByProp = new Map<string, FloorPlanRecord[]>();
@@ -406,6 +415,16 @@ export async function upsertPropertyLocatorNotes(
     min_lease_months?: number | null;
     income_requirement_multiplier?: number | null;
     guest_card_rules?: string | null;
+    payout_speed_rating?: PropertyLocatorNotesRecord["payout_speed_rating"];
+    min_credit_score?: number | null;
+    accepts_broken_leases?: boolean;
+    broken_lease_conditions?: string | null;
+    accepts_evictions?: boolean;
+    eviction_conditions?: string | null;
+    accepts_criminal_background?: boolean;
+    background_conditions?: string | null;
+    accepts_co_signers?: boolean;
+    restricted_dog_breeds?: string | null;
   }
 ): Promise<PropertyLocatorNotesRecord> {
   if (isSupabaseServerConfigured()) {
@@ -424,6 +443,16 @@ export async function upsertPropertyLocatorNotes(
           income_requirement_multiplier:
             input.income_requirement_multiplier ?? 3.0,
           guest_card_rules: input.guest_card_rules?.trim() || null,
+          payout_speed_rating: input.payout_speed_rating ?? null,
+          min_credit_score: input.min_credit_score ?? null,
+          accepts_broken_leases: input.accepts_broken_leases ?? false,
+          broken_lease_conditions: input.broken_lease_conditions?.trim() || null,
+          accepts_evictions: input.accepts_evictions ?? false,
+          eviction_conditions: input.eviction_conditions?.trim() || null,
+          accepts_criminal_background: input.accepts_criminal_background ?? false,
+          background_conditions: input.background_conditions?.trim() || null,
+          accepts_co_signers: input.accepts_co_signers ?? true,
+          restricted_dog_breeds: input.restricted_dog_breeds?.trim() || null,
         },
         { onConflict: "property_id" }
       )
@@ -439,8 +468,11 @@ export async function upsertPropertyLocatorNotes(
     const res = await tx.query<PropertyLocatorNotesRecord>(
       `INSERT INTO public.property_locator_notes (
          property_id, management_company, send_commission_pct, escort_commission_pct,
-         flat_bonus_amount, min_lease_months, income_requirement_multiplier, guest_card_rules
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+         flat_bonus_amount, min_lease_months, income_requirement_multiplier, guest_card_rules,
+         payout_speed_rating, min_credit_score, accepts_broken_leases, broken_lease_conditions,
+         accepts_evictions, eviction_conditions, accepts_criminal_background, background_conditions,
+         accepts_co_signers, restricted_dog_breeds
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
        ON CONFLICT (property_id) DO UPDATE SET
          management_company = EXCLUDED.management_company,
          send_commission_pct = EXCLUDED.send_commission_pct,
@@ -448,7 +480,17 @@ export async function upsertPropertyLocatorNotes(
          flat_bonus_amount = EXCLUDED.flat_bonus_amount,
          min_lease_months = EXCLUDED.min_lease_months,
          income_requirement_multiplier = EXCLUDED.income_requirement_multiplier,
-         guest_card_rules = EXCLUDED.guest_card_rules
+         guest_card_rules = EXCLUDED.guest_card_rules,
+         payout_speed_rating = EXCLUDED.payout_speed_rating,
+         min_credit_score = EXCLUDED.min_credit_score,
+         accepts_broken_leases = EXCLUDED.accepts_broken_leases,
+         broken_lease_conditions = EXCLUDED.broken_lease_conditions,
+         accepts_evictions = EXCLUDED.accepts_evictions,
+         eviction_conditions = EXCLUDED.eviction_conditions,
+         accepts_criminal_background = EXCLUDED.accepts_criminal_background,
+         background_conditions = EXCLUDED.background_conditions,
+         accepts_co_signers = EXCLUDED.accepts_co_signers,
+         restricted_dog_breeds = EXCLUDED.restricted_dog_breeds
        RETURNING *`,
       [
         propertyId,
@@ -459,6 +501,16 @@ export async function upsertPropertyLocatorNotes(
         input.min_lease_months ?? 12,
         input.income_requirement_multiplier ?? 3.0,
         input.guest_card_rules?.trim() || null,
+        input.payout_speed_rating ?? null,
+        input.min_credit_score ?? null,
+        input.accepts_broken_leases ?? false,
+        input.broken_lease_conditions?.trim() || null,
+        input.accepts_evictions ?? false,
+        input.eviction_conditions?.trim() || null,
+        input.accepts_criminal_background ?? false,
+        input.background_conditions?.trim() || null,
+        input.accepts_co_signers ?? true,
+        input.restricted_dog_breeds?.trim() || null,
       ]
     );
     return res.rows[0];

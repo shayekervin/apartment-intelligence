@@ -13,6 +13,7 @@ import {
   FileSpreadsheet,
   CalendarClock,
   CheckSquare,
+  DollarSign,
   Settings,
   ExternalLink,
   Copy,
@@ -32,6 +33,7 @@ const NAV_ITEMS = [
   { href: "/dashboard/properties", label: "Properties", icon: Building },
   { href: "/dashboard/comparisons", label: "Comparisons", icon: FileSpreadsheet },
   { href: "/dashboard/tours", label: "Tours", icon: CalendarClock },
+  { href: "/dashboard/commissions", label: "Commissions", icon: DollarSign },
   { href: "/dashboard/tasks", label: "Tasks", icon: CheckSquare },
   { href: "/dashboard/settings", label: "Settings", icon: Settings },
 ];

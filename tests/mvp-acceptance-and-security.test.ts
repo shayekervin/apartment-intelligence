@@ -9,10 +9,13 @@ import {
 import {
   addInteractionRecord,
   createClientRecord,
+  createTourRecord,
   deleteClientSafely,
   getClientProfileBundle,
+  getPublicTourPassportByToken,
   listClients,
   listLeads,
+  submitPublicTourPassportUpdate,
   updateClientRecord,
 } from "@/lib/services/crm";
 import {
@@ -34,7 +37,14 @@ import {
 import {
   createComparisonReportRecord,
   getPublicComparisonByShareToken,
+  submitPublicComparisonFeedback,
 } from "@/lib/services/comparisons";
+import {
+  calculateCommissionAmounts,
+  createCommissionRecord,
+  listAgentCommissions,
+  updateCommissionRecord,
+} from "@/lib/services/commissions";
 import { getDashboardOverview } from "@/lib/services/dashboard";
 import {
   conciergeChatSchema,
@@ -544,5 +554,177 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
     expect(turn3.assistantReply).not.toBe(turn2.assistantReply);
     expect(turn3.followUpQuestions.length).toBe(0);
     expect(turn3.assistantReply.toLowerCase()).toMatch(/parking|special|concession/);
+  });
+
+  it("delivers all 5 Locator Advantage v2.0 upgrades with strict RLS & anon isolation", async () => {
+    const agentA = await registerAgentAccount(
+      {
+        fullName: "Nora Vance",
+        email: "nora@vancelocating.test",
+        password: "StrongPassword123!",
+        businessName: "Vance DFW Locators",
+        agentSlug: "nora-vance",
+      },
+      { skipCookie: true }
+    );
+    const agentB = await registerAgentAccount(
+      {
+        fullName: "Owen Cole",
+        email: "owen@colelocating.test",
+        password: "StrongPassword123!",
+        businessName: "Cole Realty",
+        agentSlug: "owen-cole",
+      },
+      { skipCookie: true }
+    );
+
+    const client = await createClientRecord(
+      agentA.authUserId,
+      agentA.profile.id,
+      {
+        full_name: "Maya Lin",
+        email: "maya.lin@renter.test",
+        phone: "(214) 555-0188",
+      }
+    );
+    const props = await listSharedPropertiesForAgent(agentA.authUserId);
+    expect(props.length).toBeGreaterThanOrEqual(2);
+    const prop = props[0];
+
+    // 1. Interactive Comparison Portal (Love / Like / Pass + comment -> CRM interaction)
+    const comp = await createComparisonReportRecord(
+      agentA.authUserId,
+      agentA.profile.id,
+      {
+        client_id: client.id,
+        title: "Maya Shortlist",
+        status: "SHARED",
+        properties: [{ property_id: prop.id }],
+      }
+    );
+    await submitPublicComparisonFeedback(comp.share_token, {
+      comparison_property_id: comp.items[0].id,
+      renter_reaction: "LOVE",
+      renter_comment: "Great Uptown walkability, want to tour!",
+    });
+    const refreshedPublicComp = await getPublicComparisonByShareToken(
+      comp.share_token
+    );
+    expect(refreshedPublicComp?.items[0].renter_reaction).toBe("LOVE");
+    expect(refreshedPublicComp?.items[0].renter_comment).toContain("walkability");
+
+    // 2. Tour Passport & Guest-Card Protection (no client email/phone or commission leaked)
+    const tour = await createTourRecord(agentA.authUserId, agentA.profile.id, {
+      client_id: client.id,
+      property_id: prop.id,
+      scheduled_at: "2027-02-10T14:00:00Z",
+      leasing_contact_name: "Sarah Desk",
+    });
+    expect(tour.passport_token).toBeTruthy();
+    const passportBefore = await getPublicTourPassportByToken(
+      tour.passport_token!
+    );
+    expect(passportBefore?.client_first_name).toBe("Maya");
+    expect((passportBefore as unknown as Record<string, unknown>)["client_email"]).toBeUndefined();
+    const passportAfter = await submitPublicTourPassportUpdate(
+      tour.passport_token!,
+      {
+        guest_card_confirmed: true,
+        post_tour_rating: 5,
+        post_tour_feedback: "Loved the courtyard and fitness center.",
+      }
+    );
+    expect(passportAfter.guest_card_registered).toBe(true);
+    expect(passportAfter.post_tour_rating).toBe(5);
+
+    // 3. Commission Pipeline + Split Calculator + 75-day Lease Renewal Auto-Task + RLS isolation
+    const math = calculateCommissionAmounts({
+      monthly_rent: 1800,
+      referral_type: "ESCORT",
+      commission_pct: 100,
+      flat_bonus_amount: 250,
+      brokerage_split_pct: 80,
+    });
+    expect(math.gross_commission_amount).toBe(2050);
+    expect(math.agent_net_amount).toBe(1640);
+
+    const comm = await createCommissionRecord(
+      agentA.authUserId,
+      agentA.profile.id,
+      {
+        client_id: client.id,
+        property_id: prop.id,
+        unit_number: "408",
+        monthly_rent: 1800,
+        referral_type: "ESCORT",
+        commission_pct: 100,
+        flat_bonus_amount: 250,
+        brokerage_split_pct: 80,
+        move_in_date: "2027-03-01",
+        lease_end_date: "2028-02-29",
+        guest_card_confirmed: true,
+      }
+    );
+    expect(comm.gross_commission_amount).toBe(2050);
+    expect(comm.agent_net_amount).toBe(1640);
+
+    const updatedComm = await updateCommissionRecord(
+      agentA.authUserId,
+      comm.id,
+      { status: "INVOICE_SENT" }
+    );
+    expect(updatedComm?.status).toBe("INVOICE_SENT");
+    expect(updatedComm?.invoice_sent_at).toBeTruthy();
+
+    // Verify Agent B sees 0 of Agent A's commissions via RLS & anon cannot query commissions
+    const agentBCommissions = await listAgentCommissions(agentB.authUserId);
+    expect(agentBCommissions.length).toBe(0);
+    await expect(
+      withAnonDb((tx) => tx.query("SELECT * FROM public.commissions"))
+    ).rejects.toThrow();
+
+    // 4. Lease-Expiration Renewal Auto-Task (75 days before 2028-02-29, deduplicated)
+    await updateClientRecord(agentA.authUserId, client.id, {
+      lease_end_date: "2028-02-29",
+    });
+    const clientBundle = await getClientProfileBundle(
+      agentA.authUserId,
+      client.id
+    );
+    const renewalTasks = (clientBundle?.tasks ?? []).filter((t) =>
+      t.title.startsWith("Lease renewal check-in")
+    );
+    expect(renewalTasks.length).toBe(1);
+    expect(
+      clientBundle?.interactions.some(
+        (i) => i.interaction_type === "TOUR_UPDATE" || i.interaction_type === "COMPARISON_SHARED"
+      )
+    ).toBe(true);
+
+    // 5. Private Second-Chance Screening & Payout Speed Rating (hidden from anon catalog)
+    await upsertPropertyLocatorNotes(agentA.authUserId, prop.id, {
+      management_company: "Vance Mgmt Test",
+      send_commission_pct: 50,
+      escort_commission_pct: 100,
+      payout_speed_rating: "FAST_UNDER_30D",
+      min_credit_score: 580,
+      accepts_broken_leases: true,
+      broken_lease_conditions: "Paid > 18 months",
+      accepts_evictions: true,
+      eviction_conditions: "Settled > 3 years",
+      accepts_criminal_background: false,
+      accepts_co_signers: true,
+      restricted_dog_breeds: "Pit Bull",
+    });
+    const agentProps = await listSharedPropertiesForAgent(agentA.authUserId);
+    const updatedProp = agentProps.find((p) => p.id === prop.id);
+    expect(updatedProp?.locator_notes?.accepts_broken_leases).toBe(true);
+    expect(updatedProp?.locator_notes?.min_credit_score).toBe(580);
+    expect(updatedProp?.locator_notes?.payout_speed_rating).toBe("FAST_UNDER_30D");
+
+    const anonProps = await listPublicActiveProperties();
+    for (const ap of anonProps) {
+      expect(ap.locator_notes).toBeUndefined();
+    }
   });
 });

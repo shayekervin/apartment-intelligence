@@ -22,7 +22,11 @@ import {
   VerificationBadge,
 } from "@/components/ui/primitives";
 import { formatCurrency, formatDateShort } from "@/lib/utils";
-import type { PropertyWithIntelligence, VerificationStatus } from "@/types/domain";
+import type {
+  PayoutSpeedRating,
+  PropertyWithIntelligence,
+  VerificationStatus,
+} from "@/types/domain";
 
 export function PropertyDetailStudio({
   initialProperty,
@@ -101,6 +105,38 @@ export function PropertyDetailStudio({
   const [guestCardRules, setGuestCardRules] = useState(
     property.locator_notes?.guest_card_rules || ""
   );
+  const [payoutSpeed, setPayoutSpeed] = useState<string>(
+    property.locator_notes?.payout_speed_rating || ""
+  );
+  const [minCreditScore, setMinCreditScore] = useState(
+    property.locator_notes?.min_credit_score
+      ? String(property.locator_notes.min_credit_score)
+      : ""
+  );
+  const [acceptsBrokenLeases, setAcceptsBrokenLeases] = useState(
+    Boolean(property.locator_notes?.accepts_broken_leases)
+  );
+  const [brokenLeaseCond, setBrokenLeaseCond] = useState(
+    property.locator_notes?.broken_lease_conditions || ""
+  );
+  const [acceptsEvictions, setAcceptsEvictions] = useState(
+    Boolean(property.locator_notes?.accepts_evictions)
+  );
+  const [evictionCond, setEvictionCond] = useState(
+    property.locator_notes?.eviction_conditions || ""
+  );
+  const [acceptsCriminal, setAcceptsCriminal] = useState(
+    Boolean(property.locator_notes?.accepts_criminal_background)
+  );
+  const [criminalCond, setCriminalCond] = useState(
+    property.locator_notes?.background_conditions || ""
+  );
+  const [acceptsCoSigners, setAcceptsCoSigners] = useState(
+    property.locator_notes?.accepts_co_signers ?? true
+  );
+  const [restrictedBreeds, setRestrictedBreeds] = useState(
+    property.locator_notes?.restricted_dog_breeds || ""
+  );
   const [savingLocatorNotes, setSavingLocatorNotes] = useState(false);
 
   async function handleSaveLocatorNotes(e: React.FormEvent) {
@@ -120,6 +156,18 @@ export function PropertyDetailStudio({
             income_requirement_multiplier:
               incomeMult !== "" ? Number(incomeMult) : 3.0,
             guest_card_rules: guestCardRules || null,
+            payout_speed_rating:
+              (payoutSpeed as PayoutSpeedRating) || null,
+            min_credit_score:
+              minCreditScore !== "" ? Number(minCreditScore) : null,
+            accepts_broken_leases: acceptsBrokenLeases,
+            broken_lease_conditions: brokenLeaseCond || null,
+            accepts_evictions: acceptsEvictions,
+            eviction_conditions: evictionCond || null,
+            accepts_criminal_background: acceptsCriminal,
+            background_conditions: criminalCond || null,
+            accepts_co_signers: acceptsCoSigners,
+            restricted_dog_breeds: restrictedBreeds || null,
           }),
         }
       );
@@ -651,13 +699,106 @@ export function PropertyDetailStudio({
                     />
                   </div>
                 </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <Label>Min Income Multiplier</Label>
+                    <Input
+                      type="number"
+                      step="0.1"
+                      value={incomeMult}
+                      onChange={(e) => setIncomeMult(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <Label>Min Credit Score</Label>
+                    <Input
+                      type="number"
+                      placeholder="600"
+                      value={minCreditScore}
+                      onChange={(e) => setMinCreditScore(e.target.value)}
+                    />
+                  </div>
+                </div>
                 <div>
-                  <Label>Min Income Multiplier (e.g. 3.0x)</Label>
+                  <Label>Commission Payout Speed Rating</Label>
+                  <Select
+                    value={payoutSpeed}
+                    onChange={(e) => setPayoutSpeed(e.target.value)}
+                  >
+                    <option value="">Not rated yet</option>
+                    <option value="FAST_UNDER_30D">Fast (Under 30 Days)</option>
+                    <option value="STANDARD_30_60D">Standard (30–60 Days)</option>
+                    <option value="SLOW_60_90D">Slow (60–90 Days)</option>
+                    <option value="DIFFICULT">Difficult / Needs Escalation</option>
+                  </Select>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
+                  <p className="font-semibold text-slate-800">
+                    Second-Chance &amp; Screening Guidelines
+                  </p>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={acceptsBrokenLeases}
+                      onChange={(e) => setAcceptsBrokenLeases(e.target.checked)}
+                    />
+                    Accepts Broken Leases
+                  </label>
+                  {acceptsBrokenLeases ? (
+                    <Input
+                      className="h-8 text-xs bg-white"
+                      placeholder="Conditions (e.g. > 24 months or zero balance)..."
+                      value={brokenLeaseCond}
+                      onChange={(e) => setBrokenLeaseCond(e.target.value)}
+                    />
+                  ) : null}
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={acceptsEvictions}
+                      onChange={(e) => setAcceptsEvictions(e.target.checked)}
+                    />
+                    Accepts Prior Evictions
+                  </label>
+                  {acceptsEvictions ? (
+                    <Input
+                      className="h-8 text-xs bg-white"
+                      placeholder="Eviction conditions..."
+                      value={evictionCond}
+                      onChange={(e) => setEvictionCond(e.target.value)}
+                    />
+                  ) : null}
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={acceptsCriminal}
+                      onChange={(e) => setAcceptsCriminal(e.target.checked)}
+                    />
+                    Case-by-Case Background Review
+                  </label>
+                  {acceptsCriminal ? (
+                    <Input
+                      className="h-8 text-xs bg-white"
+                      placeholder="Background lookback conditions..."
+                      value={criminalCond}
+                      onChange={(e) => setCriminalCond(e.target.value)}
+                    />
+                  ) : null}
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={acceptsCoSigners}
+                      onChange={(e) => setAcceptsCoSigners(e.target.checked)}
+                    />
+                    Accepts Guarantors / Co-Signers
+                  </label>
+                </div>
+                <div>
+                  <Label>Restricted Dog Breeds</Label>
                   <Input
-                    type="number"
-                    step="0.1"
-                    value={incomeMult}
-                    onChange={(e) => setIncomeMult(e.target.value)}
+                    placeholder="Pit Bull, Rottweiler, Doberman..."
+                    value={restrictedBreeds}
+                    onChange={(e) => setRestrictedBreeds(e.target.value)}
                   />
                 </div>
                 <div>

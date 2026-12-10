@@ -1,4 +1,5 @@
-import { withTenantDb } from "@/lib/db";
+import crypto from "node:crypto";
+import { withAnonDb, withTenantDb } from "@/lib/db";
 import {
   createSupabaseServerClient,
   isSupabaseServerConfigured,
@@ -11,6 +12,7 @@ import type {
   InteractionRecord,
   LeadRecord,
   LeadStatus,
+  PublicTourPassport,
   RenterPreferencesRecord,
   SearchRecord,
   TaskRecord,
@@ -474,6 +476,84 @@ export async function getClientProfileBundle(
   });
 }
 
+export async function ensureLeaseRenewalTask(
+  authUserId: string,
+  agentId: string,
+  clientId: string,
+  clientName: string,
+  leaseEndDate: string
+): Promise<TaskRecord | null> {
+  const endMs = Date.parse(leaseEndDate);
+  if (Number.isNaN(endMs)) return null;
+  const seventyFiveDaysMs = 75 * 24 * 60 * 60 * 1000;
+  const targetMs = Math.max(Date.now() + 24 * 60 * 60 * 1000, endMs - seventyFiveDaysMs);
+  const dueIso = new Date(targetMs).toISOString();
+  const titlePrefix = "Lease renewal check-in";
+  const taskTitle = `${titlePrefix} — ${clientName}`;
+  const taskDesc = `Client lease expires ${leaseEndDate}. Reach out 60–90 days ahead to confirm renewal or line up next DFW tour / home-buyer consultation.`;
+
+  if (isSupabaseServerConfigured()) {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) return null;
+
+    const { data: existing } = await supabase
+      .from("tasks")
+      .select("*")
+      .eq("client_id", clientId)
+      .ilike("title", `${titlePrefix}%`)
+      .neq("status", "COMPLETED")
+      .limit(1);
+
+    if (existing && existing.length > 0) {
+      const { data: updated } = await supabase
+        .from("tasks")
+        .update({ due_date: dueIso, description: taskDesc })
+        .eq("id", existing[0].id)
+        .select("*")
+        .single();
+      return (updated as TaskRecord) ?? null;
+    }
+
+    const { data: inserted } = await supabase
+      .from("tasks")
+      .insert({
+        agent_id: agentId,
+        client_id: clientId,
+        title: taskTitle,
+        description: taskDesc,
+        due_date: dueIso,
+        status: "PENDING",
+      })
+      .select("*")
+      .single();
+    return (inserted as TaskRecord) ?? null;
+  }
+
+  return withTenantDb(authUserId, async (tx) => {
+    const existing = await tx.query<TaskRecord>(
+      `SELECT * FROM public.tasks
+       WHERE client_id = $1 AND title ILIKE $2 AND status != 'COMPLETED'
+       LIMIT 1`,
+      [clientId, `${titlePrefix}%`]
+    );
+    if (existing.rows.length > 0) {
+      const upd = await tx.query<TaskRecord>(
+        `UPDATE public.tasks SET due_date = $1, description = $2 WHERE id = $3 RETURNING *`,
+        [dueIso, taskDesc, existing.rows[0].id]
+      );
+      return upd.rows[0] ?? null;
+    }
+
+    const ins = await tx.query<TaskRecord>(
+      `INSERT INTO public.tasks (agent_id, client_id, title, description, due_date, status)
+       VALUES ($1, $2, $3, $4, $5, 'PENDING')
+       RETURNING *`,
+      [agentId, clientId, taskTitle, taskDesc, dueIso]
+    );
+    return ins.rows[0] ?? null;
+  });
+}
+
 export async function updateClientRecord(
   authUserId: string,
   clientId: string,
@@ -490,8 +570,27 @@ export async function updateClientRecord(
     bathroom_count: number | null;
     notes: string | null;
     is_archived: boolean;
+    leased_property_id: string | null;
+    lease_start_date: string | null;
+    lease_end_date: string | null;
+    renewal_reminder_sent: boolean;
   }>
 ): Promise<ClientRecord | null> {
+  const cleanLeasedPropId =
+    updates.leased_property_id !== undefined
+      ? updates.leased_property_id?.trim() || null
+      : undefined;
+  const cleanLeaseStart =
+    updates.lease_start_date !== undefined
+      ? updates.lease_start_date?.trim() || null
+      : undefined;
+  const cleanLeaseEnd =
+    updates.lease_end_date !== undefined
+      ? updates.lease_end_date?.trim() || null
+      : undefined;
+
+  let updatedClient: ClientRecord | null = null;
+
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (!supabase) return null;
@@ -516,6 +615,14 @@ export async function updateClientRecord(
     if (updates.notes !== undefined) patch.notes = updates.notes;
     if (updates.is_archived !== undefined)
       patch.is_archived = updates.is_archived;
+    if (cleanLeasedPropId !== undefined)
+      patch.leased_property_id = cleanLeasedPropId;
+    if (cleanLeaseStart !== undefined)
+      patch.lease_start_date = cleanLeaseStart;
+    if (cleanLeaseEnd !== undefined)
+      patch.lease_end_date = cleanLeaseEnd;
+    if (updates.renewal_reminder_sent !== undefined)
+      patch.renewal_reminder_sent = updates.renewal_reminder_sent;
 
     const { data } = await supabase
       .from("clients")
@@ -523,67 +630,95 @@ export async function updateClientRecord(
       .eq("id", clientId)
       .select("*")
       .maybeSingle();
-    return (data as ClientRecord) ?? null;
+    updatedClient = (data as ClientRecord) ?? null;
+  } else {
+    updatedClient = await withTenantDb(authUserId, async (tx) => {
+      const existingRes = await tx.query<ClientRecord>(
+        "SELECT * FROM public.clients WHERE id = $1 LIMIT 1",
+        [clientId]
+      );
+      const current = existingRes.rows[0];
+      if (!current) return null;
+
+      const res = await tx.query<ClientRecord>(
+        `UPDATE public.clients
+         SET full_name = $1,
+             email = $2,
+             phone = $3,
+             status = $4,
+             move_in_date = $5,
+             budget_min = $6,
+             budget_max = $7,
+             preferred_locations = $8,
+             bedroom_count = $9,
+             bathroom_count = $10,
+             notes = $11,
+             is_archived = $12,
+             leased_property_id = $13,
+             lease_start_date = $14,
+             lease_end_date = $15,
+             renewal_reminder_sent = $16
+         WHERE id = $17
+         RETURNING *`,
+        [
+          updates.full_name?.trim() ?? current.full_name,
+          updates.email !== undefined
+            ? updates.email?.trim() || null
+            : current.email,
+          updates.phone !== undefined
+            ? updates.phone?.trim() || null
+            : current.phone,
+          updates.status ?? current.status,
+          updates.move_in_date !== undefined
+            ? updates.move_in_date?.trim() || null
+            : current.move_in_date,
+          updates.budget_min !== undefined
+            ? updates.budget_min
+            : current.budget_min,
+          updates.budget_max !== undefined
+            ? updates.budget_max
+            : current.budget_max,
+          updates.preferred_locations ?? current.preferred_locations,
+          updates.bedroom_count !== undefined
+            ? updates.bedroom_count
+            : current.bedroom_count,
+          updates.bathroom_count !== undefined
+            ? updates.bathroom_count
+            : current.bathroom_count,
+          updates.notes !== undefined ? updates.notes : current.notes,
+          updates.is_archived !== undefined
+            ? updates.is_archived
+            : current.is_archived,
+          cleanLeasedPropId !== undefined
+            ? cleanLeasedPropId
+            : current.leased_property_id ?? null,
+          cleanLeaseStart !== undefined
+            ? cleanLeaseStart
+            : current.lease_start_date ?? null,
+          cleanLeaseEnd !== undefined
+            ? cleanLeaseEnd
+            : current.lease_end_date ?? null,
+          updates.renewal_reminder_sent !== undefined
+            ? updates.renewal_reminder_sent
+            : current.renewal_reminder_sent ?? false,
+          clientId,
+        ]
+      );
+      return res.rows[0] ?? null;
+    });
   }
 
-  return withTenantDb(authUserId, async (tx) => {
-    const existingRes = await tx.query<ClientRecord>(
-      "SELECT * FROM public.clients WHERE id = $1 LIMIT 1",
-      [clientId]
+  if (updatedClient && cleanLeaseEnd) {
+    await ensureLeaseRenewalTask(
+      authUserId,
+      updatedClient.agent_id,
+      updatedClient.id,
+      updatedClient.full_name,
+      cleanLeaseEnd
     );
-    const current = existingRes.rows[0];
-    if (!current) return null;
+  }
 
-    const res = await tx.query<ClientRecord>(
-      `UPDATE public.clients
-       SET full_name = $1,
-           email = $2,
-           phone = $3,
-           status = $4,
-           move_in_date = $5,
-           budget_min = $6,
-           budget_max = $7,
-           preferred_locations = $8,
-           bedroom_count = $9,
-           bathroom_count = $10,
-           notes = $11,
-           is_archived = $12
-       WHERE id = $13
-       RETURNING *`,
-      [
-        updates.full_name?.trim() ?? current.full_name,
-        updates.email !== undefined
-          ? updates.email?.trim() || null
-          : current.email,
-        updates.phone !== undefined
-          ? updates.phone?.trim() || null
-          : current.phone,
-        updates.status ?? current.status,
-        updates.move_in_date !== undefined
-          ? updates.move_in_date?.trim() || null
-          : current.move_in_date,
-        updates.budget_min !== undefined
-          ? updates.budget_min
-          : current.budget_min,
-        updates.budget_max !== undefined
-          ? updates.budget_max
-          : current.budget_max,
-        updates.preferred_locations ?? current.preferred_locations,
-        updates.bedroom_count !== undefined
-          ? updates.bedroom_count
-          : current.bedroom_count,
-        updates.bathroom_count !== undefined
-          ? updates.bathroom_count
-          : current.bathroom_count,
-        updates.notes !== undefined ? updates.notes : current.notes,
-        updates.is_archived !== undefined
-          ? updates.is_archived
-          : current.is_archived,
-        clientId,
-      ]
-    );
-    return res.rows[0] ?? null;
-  });
+  return updatedClient;
 }
 
 export async function deleteClientSafely(
@@ -1042,9 +1177,14 @@ export async function createTourRecord(
     scheduled_at: string;
     status?: TourStatus;
     notes?: string | null;
+    guest_card_registered?: boolean;
+    guest_card_confirmation_note?: string | null;
+    leasing_contact_name?: string | null;
+    leasing_contact_phone?: string | null;
   }
 ): Promise<TourRecord> {
   const scheduledIso = new Date(input.scheduled_at).toISOString();
+  const passportToken = crypto.randomBytes(24).toString("base64url");
 
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
@@ -1058,6 +1198,12 @@ export async function createTourRecord(
         scheduled_at: scheduledIso,
         status: input.status || "CONFIRMED",
         notes: input.notes?.trim() || null,
+        passport_token: passportToken,
+        guest_card_registered: Boolean(input.guest_card_registered),
+        guest_card_confirmation_note:
+          input.guest_card_confirmation_note?.trim() || null,
+        leasing_contact_name: input.leasing_contact_name?.trim() || null,
+        leasing_contact_phone: input.leasing_contact_phone?.trim() || null,
       })
       .select("*")
       .single();
@@ -1085,8 +1231,12 @@ export async function createTourRecord(
 
   return withTenantDb(authUserId, async (tx) => {
     const res = await tx.query<TourRecord>(
-      `INSERT INTO public.tours (agent_id, client_id, property_id, scheduled_at, status, notes)
-       VALUES ($1, $2, $3, $4, $5, $6)
+      `INSERT INTO public.tours (
+         agent_id, client_id, property_id, scheduled_at, status, notes,
+         passport_token, guest_card_registered, guest_card_confirmation_note,
+         leasing_contact_name, leasing_contact_phone
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
        RETURNING *`,
       [
         agentId,
@@ -1095,6 +1245,11 @@ export async function createTourRecord(
         scheduledIso,
         input.status || "CONFIRMED",
         input.notes?.trim() || null,
+        passportToken,
+        Boolean(input.guest_card_registered),
+        input.guest_card_confirmation_note?.trim() || null,
+        input.leasing_contact_name?.trim() || null,
+        input.leasing_contact_phone?.trim() || null,
       ]
     );
 
@@ -1124,17 +1279,37 @@ export async function createTourRecord(
   });
 }
 
-export async function updateTourStatus(
+export async function updateTourRecord(
   authUserId: string,
   tourId: string,
-  status: TourStatus
+  updates: Partial<{
+    status: TourStatus;
+    guest_card_registered: boolean;
+    guest_card_confirmation_note: string | null;
+    leasing_contact_name: string | null;
+    leasing_contact_phone: string | null;
+    notes: string | null;
+  }>
 ): Promise<TourRecord | null> {
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (!supabase) return null;
+    const patch: Record<string, unknown> = {};
+    if (updates.status !== undefined) patch.status = updates.status;
+    if (updates.guest_card_registered !== undefined)
+      patch.guest_card_registered = updates.guest_card_registered;
+    if (updates.guest_card_confirmation_note !== undefined)
+      patch.guest_card_confirmation_note =
+        updates.guest_card_confirmation_note?.trim() || null;
+    if (updates.leasing_contact_name !== undefined)
+      patch.leasing_contact_name = updates.leasing_contact_name?.trim() || null;
+    if (updates.leasing_contact_phone !== undefined)
+      patch.leasing_contact_phone = updates.leasing_contact_phone?.trim() || null;
+    if (updates.notes !== undefined) patch.notes = updates.notes?.trim() || null;
+
     const { data } = await supabase
       .from("tours")
-      .update({ status })
+      .update(patch)
       .eq("id", tourId)
       .select("*")
       .maybeSingle();
@@ -1142,10 +1317,120 @@ export async function updateTourStatus(
   }
 
   return withTenantDb(authUserId, async (tx) => {
-    const res = await tx.query<TaskRecord>(
-      `UPDATE public.tours SET status = $1 WHERE id = $2 RETURNING *`,
-      [status, tourId]
+    const curRes = await tx.query<TourRecord>(
+      "SELECT * FROM public.tours WHERE id = $1 LIMIT 1",
+      [tourId]
     );
-    return (res.rows[0] as unknown as TourRecord) ?? null;
+    const cur = curRes.rows[0];
+    if (!cur) return null;
+
+    const res = await tx.query<TourRecord>(
+      `UPDATE public.tours
+       SET status = $1,
+           guest_card_registered = $2,
+           guest_card_confirmation_note = $3,
+           leasing_contact_name = $4,
+           leasing_contact_phone = $5,
+           notes = $6
+       WHERE id = $7
+       RETURNING *`,
+      [
+        updates.status ?? cur.status,
+        updates.guest_card_registered !== undefined
+          ? updates.guest_card_registered
+          : Boolean(cur.guest_card_registered),
+        updates.guest_card_confirmation_note !== undefined
+          ? updates.guest_card_confirmation_note?.trim() || null
+          : cur.guest_card_confirmation_note ?? null,
+        updates.leasing_contact_name !== undefined
+          ? updates.leasing_contact_name?.trim() || null
+          : cur.leasing_contact_name ?? null,
+        updates.leasing_contact_phone !== undefined
+          ? updates.leasing_contact_phone?.trim() || null
+          : cur.leasing_contact_phone ?? null,
+        updates.notes !== undefined ? updates.notes?.trim() || null : cur.notes,
+        tourId,
+      ]
+    );
+    return res.rows[0] ?? null;
+  });
+}
+
+export async function updateTourStatus(
+  authUserId: string,
+  tourId: string,
+  status: TourStatus
+): Promise<TourRecord | null> {
+  return updateTourRecord(authUserId, tourId, { status });
+}
+
+export async function getPublicTourPassportByToken(
+  passportToken: string
+): Promise<PublicTourPassport | null> {
+  if (!passportToken || passportToken.length < 16) {
+    return null;
+  }
+
+  if (isSupabaseServerConfigured()) {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) return null;
+    const { data, error } = await supabase.rpc(
+      "get_public_tour_passport_by_token",
+      { p_passport_token: passportToken }
+    );
+    if (error || !data) return null;
+    return data as PublicTourPassport;
+  }
+
+  return withAnonDb(async (tx) => {
+    const res = await tx.query<{ payload: PublicTourPassport | null }>(
+      "SELECT public.get_public_tour_passport_by_token($1) AS payload",
+      [passportToken]
+    );
+    return res.rows[0]?.payload ?? null;
+  });
+}
+
+export async function submitPublicTourPassportUpdate(
+  passportToken: string,
+  input: {
+    guest_card_confirmed?: boolean;
+    post_tour_rating?: number | null;
+    post_tour_feedback?: string | null;
+  }
+): Promise<PublicTourPassport> {
+  if (!passportToken || passportToken.length < 16) {
+    throw new Error("Invalid tour passport token.");
+  }
+
+  if (isSupabaseServerConfigured()) {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) throw new Error("Supabase client unavailable.");
+    const { data, error } = await supabase.rpc(
+      "submit_public_tour_passport_update",
+      {
+        p_passport_token: passportToken,
+        p_guest_card_confirmed: input.guest_card_confirmed ?? null,
+        p_rating: input.post_tour_rating ?? null,
+        p_feedback: input.post_tour_feedback?.trim() || null,
+      }
+    );
+    if (error || !data) {
+      throw new Error(error?.message || "Unable to update Tour Passport.");
+    }
+    return data as PublicTourPassport;
+  }
+
+  return withAnonDb(async (tx) => {
+    const res = await tx.query<{ payload: PublicTourPassport }>(
+      `SELECT public.submit_public_tour_passport_update($1, $2, $3, $4) AS payload`,
+      [
+        passportToken,
+        input.guest_card_confirmed ?? null,
+        input.post_tour_rating ?? null,
+        input.post_tour_feedback?.trim() || null,
+      ]
+    );
+    return res.rows[0].payload;
   });
 }

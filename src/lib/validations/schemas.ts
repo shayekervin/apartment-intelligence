@@ -63,6 +63,19 @@ export const locatorNotesUpdateSchema = z.object({
   min_lease_months: z.coerce.number().int().min(1).max(36).optional().nullable(),
   income_requirement_multiplier: z.coerce.number().min(1).max(10).optional().nullable(),
   guest_card_rules: z.string().trim().max(2000).optional().nullable(),
+  payout_speed_rating: z
+    .enum(["FAST_UNDER_30D", "STANDARD_30_60D", "SLOW_60_90D", "DIFFICULT"])
+    .optional()
+    .nullable(),
+  min_credit_score: z.coerce.number().int().min(300).max(850).optional().nullable(),
+  accepts_broken_leases: z.boolean().optional(),
+  broken_lease_conditions: z.string().trim().max(1000).optional().nullable(),
+  accepts_evictions: z.boolean().optional(),
+  eviction_conditions: z.string().trim().max(1000).optional().nullable(),
+  accepts_criminal_background: z.boolean().optional(),
+  background_conditions: z.string().trim().max(1000).optional().nullable(),
+  accepts_co_signers: z.boolean().optional(),
+  restricted_dog_breeds: z.string().trim().max(1000).optional().nullable(),
 });
 
 export const clientCreateSchema = z.object({
@@ -81,6 +94,10 @@ export const clientCreateSchema = z.object({
 
 export const clientUpdateSchema = clientCreateSchema.partial().extend({
   is_archived: z.boolean().optional(),
+  leased_property_id: z.string().uuid().optional().nullable().or(z.literal("")),
+  lease_start_date: z.string().trim().max(40).optional().nullable().or(z.literal("")),
+  lease_end_date: z.string().trim().max(40).optional().nullable().or(z.literal("")),
+  renewal_reminder_sent: z.boolean().optional(),
 });
 
 export const extractedPreferencesSchema = z.object({
@@ -217,6 +234,77 @@ export const tourCreateSchema = z.object({
   property_id: z.string().uuid(),
   scheduled_at: z.string().min(4, "Scheduled date/time is required"),
   status: z.enum(["REQUESTED", "CONFIRMED", "COMPLETED", "CANCELLED"]).default("CONFIRMED"),
+  notes: z.string().trim().max(2000).optional().nullable(),
+  guest_card_registered: z.boolean().optional(),
+  guest_card_confirmation_note: z.string().trim().max(500).optional().nullable(),
+  leasing_contact_name: z.string().trim().max(120).optional().nullable(),
+  leasing_contact_phone: z.string().trim().max(40).optional().nullable(),
+});
+
+export const tourUpdateSchema = z.object({
+  id: z.string().uuid(),
+  status: z.enum(["REQUESTED", "CONFIRMED", "COMPLETED", "CANCELLED"]).optional(),
+  guest_card_registered: z.boolean().optional(),
+  guest_card_confirmation_note: z.string().trim().max(500).optional().nullable(),
+  leasing_contact_name: z.string().trim().max(120).optional().nullable(),
+  leasing_contact_phone: z.string().trim().max(40).optional().nullable(),
+  notes: z.string().trim().max(2000).optional().nullable(),
+});
+
+export const tourPassportUpdateSchema = z.object({
+  guest_card_confirmed: z.boolean().optional(),
+  post_tour_rating: z.coerce.number().int().min(1).max(5).optional().nullable(),
+  post_tour_feedback: z.string().trim().max(1000).optional().nullable(),
+});
+
+export const comparisonFeedbackSchema = z.object({
+  comparison_property_id: z.string().uuid(),
+  renter_reaction: z.enum(["LOVE", "LIKE", "PASS"]).nullable(),
+  renter_comment: z.string().trim().max(1000).optional().nullable(),
+});
+
+export const commissionCreateSchema = z.object({
+  client_id: z.string().uuid().optional().nullable().or(z.literal("")),
+  property_id: z.string().uuid().optional().nullable().or(z.literal("")),
+  invoice_number: z.string().trim().max(60).optional().nullable(),
+  unit_number: z.string().trim().max(40).optional().nullable(),
+  lease_term_months: z.coerce.number().int().min(1).max(36).default(12),
+  monthly_rent: z.coerce.number().int().min(0).max(50000),
+  referral_type: z.enum(["SEND", "ESCORT", "FLAT"]).default("ESCORT"),
+  commission_pct: z.coerce.number().min(0).max(200).optional().nullable(),
+  flat_bonus_amount: z.coerce.number().int().min(0).max(25000).default(0),
+  brokerage_split_pct: z.coerce.number().min(0).max(100).default(80),
+  move_in_date: z.string().trim().max(40).optional().nullable().or(z.literal("")),
+  lease_end_date: z.string().trim().max(40).optional().nullable().or(z.literal("")),
+  expected_payout_days: z.coerce.number().int().min(1).max(365).default(45),
+  status: z
+    .enum(["PENDING_MOVE_IN", "INVOICE_SENT", "OVERDUE", "PAID", "DISPUTED"])
+    .default("PENDING_MOVE_IN"),
+  property_accounting_email: z
+    .string()
+    .trim()
+    .email("Enter a valid property accounting email")
+    .optional()
+    .nullable()
+    .or(z.literal("")),
+  guest_card_confirmed: z.boolean().default(false),
+  notes: z.string().trim().max(2000).optional().nullable(),
+});
+
+export const commissionUpdateSchema = z.object({
+  id: z.string().uuid(),
+  status: z
+    .enum(["PENDING_MOVE_IN", "INVOICE_SENT", "OVERDUE", "PAID", "DISPUTED"])
+    .optional(),
+  guest_card_confirmed: z.boolean().optional(),
+  unit_number: z.string().trim().max(40).optional().nullable(),
+  property_accounting_email: z
+    .string()
+    .trim()
+    .email("Enter a valid property accounting email")
+    .optional()
+    .nullable()
+    .or(z.literal("")),
   notes: z.string().trim().max(2000).optional().nullable(),
 });
 

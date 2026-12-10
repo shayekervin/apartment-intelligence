@@ -27,6 +27,7 @@ export function PropertiesCatalog({
   const [query, setQuery] = useState("");
   const [cityFilter, setCityFilter] = useState("ALL");
   const [verFilter, setVerFilter] = useState("ALL");
+  const [screeningFilter, setScreeningFilter] = useState("ALL");
   const [showAdd, setShowAdd] = useState(false);
 
   // Add property state
@@ -60,6 +61,31 @@ export function PropertiesCatalog({
       ) {
         return false;
       }
+      if (screeningFilter !== "ALL") {
+        const ln = p.locator_notes;
+        if (!ln) return false;
+        if (screeningFilter === "BROKEN_LEASES" && !ln.accepts_broken_leases)
+          return false;
+        if (screeningFilter === "EVICTIONS" && !ln.accepts_evictions)
+          return false;
+        if (
+          screeningFilter === "CRIMINAL_OK" &&
+          !ln.accepts_criminal_background
+        )
+          return false;
+        if (
+          screeningFilter === "CREDIT_600" &&
+          (ln.min_credit_score === null ||
+            ln.min_credit_score === undefined ||
+            ln.min_credit_score > 600)
+        )
+          return false;
+        if (
+          screeningFilter === "FAST_PAYOUT" &&
+          ln.payout_speed_rating !== "FAST_UNDER_30D"
+        )
+          return false;
+      }
       if (query.trim()) {
         const q = query.toLowerCase();
         const hay = `${p.property_name} ${p.city} ${p.neighborhood || ""} ${p.address} ${p.amenities.join(" ")}`.toLowerCase();
@@ -67,7 +93,7 @@ export function PropertiesCatalog({
       }
       return true;
     });
-  }, [properties, query, cityFilter, verFilter]);
+  }, [properties, query, cityFilter, verFilter, screeningFilter]);
 
   async function handleCreateProperty(e: React.FormEvent) {
     e.preventDefault();
@@ -316,7 +342,7 @@ export function PropertiesCatalog({
               ))}
             </Select>
             <Select
-              className="w-52"
+              className="w-48"
               value={verFilter}
               onChange={(e) => setVerFilter(e.target.value)}
             >
@@ -324,6 +350,19 @@ export function PropertiesCatalog({
               <option value="VERIFIED">VERIFIED</option>
               <option value="NEEDS_CONFIRMATION">NEEDS CONFIRMATION</option>
               <option value="OUTDATED">OUTDATED</option>
+            </Select>
+            <Select
+              className="w-56"
+              value={screeningFilter}
+              onChange={(e) => setScreeningFilter(e.target.value)}
+              aria-label="Second-chance and payout filters"
+            >
+              <option value="ALL">All Screening &amp; Payouts</option>
+              <option value="BROKEN_LEASES">Broken Leases OK</option>
+              <option value="EVICTIONS">Prior Evictions OK</option>
+              <option value="CRIMINAL_OK">Background Case-by-Case</option>
+              <option value="CREDIT_600">Credit Score ≤ 600</option>
+              <option value="FAST_PAYOUT">Fast Payout (&lt; 30d)</option>
             </Select>
           </div>
         </CardContent>
@@ -387,26 +426,50 @@ export function PropertiesCatalog({
                 ) : null}
 
                 {p.locator_notes ? (
-                  <div className="rounded-md border border-slate-200 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100 flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium">
-                      Locator Payout:{" "}
-                      <strong className="text-teal-300 tabular-nums">
-                        Send{" "}
-                        {p.locator_notes.send_commission_pct !== null
-                          ? `${p.locator_notes.send_commission_pct}%`
-                          : "—"}{" "}
-                        · Escort{" "}
-                        {p.locator_notes.escort_commission_pct !== null
-                          ? `${p.locator_notes.escort_commission_pct}%`
-                          : "—"}
-                        {p.locator_notes.flat_bonus_amount
-                          ? ` (+$${p.locator_notes.flat_bonus_amount} bonus)`
-                          : ""}
-                      </strong>
-                    </span>
-                    <span className="text-[10px] uppercase tracking-wider text-slate-400">
-                      Private · Hidden from Renters
-                    </span>
+                  <div className="rounded-md border border-slate-200 bg-slate-900 px-2.5 py-2 text-xs text-slate-100 space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-medium">
+                        Locator Payout:{" "}
+                        <strong className="text-teal-300 tabular-nums">
+                          Send{" "}
+                          {p.locator_notes.send_commission_pct !== null
+                            ? `${p.locator_notes.send_commission_pct}%`
+                            : "—"}{" "}
+                          · Escort{" "}
+                          {p.locator_notes.escort_commission_pct !== null
+                            ? `${p.locator_notes.escort_commission_pct}%`
+                            : "—"}
+                          {p.locator_notes.flat_bonus_amount
+                            ? ` (+$${p.locator_notes.flat_bonus_amount} bonus)`
+                            : ""}
+                        </strong>
+                      </span>
+                      <span className="text-[10px] uppercase tracking-wider text-slate-400">
+                        Agents Only
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 text-[10px] text-slate-300">
+                      {p.locator_notes.payout_speed_rating === "FAST_UNDER_30D" ? (
+                        <span className="rounded bg-emerald-900/70 px-1.5 py-0.5 text-emerald-200">
+                          Fast Payout (&lt;30d)
+                        </span>
+                      ) : null}
+                      {p.locator_notes.min_credit_score ? (
+                        <span className="rounded bg-slate-800 px-1.5 py-0.5">
+                          {p.locator_notes.min_credit_score}+ Credit
+                        </span>
+                      ) : null}
+                      {p.locator_notes.accepts_broken_leases ? (
+                        <span className="rounded bg-teal-900/70 px-1.5 py-0.5 text-teal-200">
+                          Broken Leases OK
+                        </span>
+                      ) : null}
+                      {p.locator_notes.accepts_evictions ? (
+                        <span className="rounded bg-amber-900/70 px-1.5 py-0.5 text-amber-200">
+                          Evictions OK
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
                 ) : null}
 

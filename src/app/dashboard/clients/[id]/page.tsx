@@ -2,6 +2,7 @@ import React from "react";
 import { notFound } from "next/navigation";
 import { requireAgentSession } from "@/lib/auth/service";
 import { getClientProfileBundle } from "@/lib/services/crm";
+import { listSharedPropertiesForAgent } from "@/lib/services/properties";
 import { ClientDetailView } from "@/components/dashboard/client-detail-view";
 
 export default async function ClientDetailPage({
@@ -11,9 +12,21 @@ export default async function ClientDetailPage({
 }) {
   const { authUserId } = await requireAgentSession();
   const { id } = await params;
-  const bundle = await getClientProfileBundle(authUserId, id);
+  const [bundle, properties] = await Promise.all([
+    getClientProfileBundle(authUserId, id),
+    listSharedPropertiesForAgent(authUserId),
+  ]);
   if (!bundle) {
     notFound();
   }
-  return <ClientDetailView initialBundle={bundle} />;
+  return (
+    <ClientDetailView
+      initialBundle={bundle}
+      properties={properties.map((p) => ({
+        id: p.id,
+        property_name: p.property_name,
+        city: p.city,
+      }))}
+    />
+  );
 }

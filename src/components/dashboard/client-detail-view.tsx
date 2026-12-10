@@ -35,12 +35,26 @@ import type { ClientProfileBundle } from "@/lib/services/crm";
 
 export function ClientDetailView({
   initialBundle,
+  properties = [],
 }: {
   initialBundle: ClientProfileBundle;
+  properties?: Array<{ id: string; property_name: string; city: string }>;
 }) {
   const router = useRouter();
   const [bundle, setBundle] = useState(initialBundle);
   const { client } = bundle;
+
+  // Lease Renewal Tracker state
+  const [leasedPropId, setLeasedPropId] = useState(
+    client.leased_property_id || ""
+  );
+  const [leaseStartDate, setLeaseStartDate] = useState(
+    client.lease_start_date ? String(client.lease_start_date).slice(0, 10) : ""
+  );
+  const [leaseEndDate, setLeaseEndDate] = useState(
+    client.lease_end_date ? String(client.lease_end_date).slice(0, 10) : ""
+  );
+  const [savingLease, setSavingLease] = useState(false);
 
   // Status & archive state
   const [status, setStatus] = useState<ClientStatus>(client.status);
@@ -217,6 +231,37 @@ export function ClientDetailView({
       setTaskTitle("");
       setTaskDue("");
       router.refresh();
+    }
+  }
+
+  async function handleSaveLeaseRenewal(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingLease(true);
+    try {
+      const res = await fetch(`/api/clients/${client.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: leaseEndDate ? "Leased" : status,
+          leased_property_id: leasedPropId || "",
+          lease_start_date: leaseStartDate || "",
+          lease_end_date: leaseEndDate || "",
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.client) {
+        setBundle((prev) => ({ ...prev, client: data.client }));
+        if (leaseEndDate) setStatus("Leased");
+        setStatusMsg(
+          leaseEndDate
+            ? "Lease dates saved & 75-day renewal check-in task scheduled."
+            : "Lease details updated."
+        );
+        setTimeout(() => setStatusMsg(null), 3500);
+        router.refresh();
+      }
+    } finally {
+      setSavingLease(false);
     }
   }
 
@@ -757,6 +802,67 @@ export function ClientDetailView({
                   ))}
                 </ul>
               )}
+            </CardContent>
+          </Card>
+
+          {/* Lease & 75-Day Renewal Tracker */}
+          <Card className="border-teal-800/20">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm">
+                Lease &amp; 75-Day Renewal Tracker
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Saving a lease end date automatically creates a 75-day repeat-client check-in task.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleSaveLeaseRenewal} className="space-y-3">
+                {properties.length > 0 ? (
+                  <div>
+                    <Label>Leased Community</Label>
+                    <Select
+                      value={leasedPropId}
+                      onChange={(e) => setLeasedPropId(e.target.value)}
+                    >
+                      <option value="">Select leased property...</option>
+                      {properties.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.property_name} ({p.city})
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                ) : null}
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <Label>Lease Start</Label>
+                    <Input
+                      type="date"
+                      value={leaseStartDate}
+                      onChange={(e) => setLeaseStartDate(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <Label>Lease End *</Label>
+                    <Input
+                      type="date"
+                      value={leaseEndDate}
+                      onChange={(e) => setLeaseEndDate(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="secondary"
+                  className="w-full"
+                  disabled={savingLease}
+                >
+                  {savingLease
+                    ? "Scheduling..."
+                    : "Save Lease & Auto-Schedule Renewal"}
+                </Button>
+              </form>
             </CardContent>
           </Card>
 

@@ -9,6 +9,7 @@ import type {
   ComparisonReportRecord,
   ComparisonStatus,
   PublicAgentProfile,
+  RenterReaction,
 } from "@/types/domain";
 import { generateComparisonReport } from "./ai-locator";
 import { getClientProfileBundle } from "./crm";
@@ -232,6 +233,9 @@ export async function listAgentComparisons(
       cons: string[];
       estimated_monthly_note: string | null;
       verified_move_in_fees_note: string | null;
+      renter_reaction: RenterReaction | null;
+      renter_comment: string | null;
+      renter_reacted_at: string | null;
     }>;
 
     const uniquePropIds = Array.from(
@@ -302,6 +306,9 @@ export async function listAgentComparisons(
       cons: string[];
       estimated_monthly_note: string | null;
       verified_move_in_fees_note: string | null;
+      renter_reaction: RenterReaction | null;
+      renter_comment: string | null;
+      renter_reacted_at: string | null;
     }>(
       `SELECT * FROM public.comparison_properties
        WHERE comparison_id = ANY($1::uuid[])
@@ -372,6 +379,9 @@ export async function getPublicComparisonByShareToken(
         cons: string[];
         estimated_monthly_note: string | null;
         verified_move_in_fees_note: string | null;
+        renter_reaction: RenterReaction | null;
+        renter_comment: string | null;
+        renter_reacted_at: string | null;
       }>;
     };
 
@@ -427,6 +437,9 @@ export async function getPublicComparisonByShareToken(
           cons: string[];
           estimated_monthly_note: string | null;
           verified_move_in_fees_note: string | null;
+          renter_reaction: RenterReaction | null;
+          renter_comment: string | null;
+          renter_reacted_at: string | null;
         }>;
       } | null;
     }>(
@@ -466,4 +479,65 @@ export async function getPublicComparisonByShareToken(
     agent: rpcRes.agent,
     items,
   };
+}
+
+export async function submitPublicComparisonFeedback(
+  shareToken: string,
+  input: {
+    comparison_property_id: string;
+    renter_reaction: RenterReaction | null;
+    renter_comment?: string | null;
+  }
+): Promise<{
+  id: string;
+  renter_reaction: RenterReaction | null;
+  renter_comment: string | null;
+  renter_reacted_at: string;
+}> {
+  if (!shareToken || shareToken.length < 16) {
+    throw new Error("Invalid share token.");
+  }
+
+  if (isSupabaseServerConfigured()) {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) throw new Error("Supabase client unavailable.");
+    const { data, error } = await supabase.rpc(
+      "submit_public_comparison_feedback",
+      {
+        p_share_token: shareToken,
+        p_comparison_property_id: input.comparison_property_id,
+        p_reaction: input.renter_reaction,
+        p_comment: input.renter_comment?.trim() || null,
+      }
+    );
+    if (error || !data) {
+      throw new Error(error?.message || "Unable to save feedback.");
+    }
+    return data as {
+      id: string;
+      renter_reaction: RenterReaction | null;
+      renter_comment: string | null;
+      renter_reacted_at: string;
+    };
+  }
+
+  return withAnonDb(async (tx) => {
+    const res = await tx.query<{
+      result: {
+        id: string;
+        renter_reaction: RenterReaction | null;
+        renter_comment: string | null;
+        renter_reacted_at: string;
+      };
+    }>(
+      `SELECT public.submit_public_comparison_feedback($1, $2::uuid, $3, $4) AS result`,
+      [
+        shareToken,
+        input.comparison_property_id,
+        input.renter_reaction,
+        input.renter_comment?.trim() || null,
+      ]
+    );
+    return res.rows[0].result;
+  });
 }

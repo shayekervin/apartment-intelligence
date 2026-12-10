@@ -13,6 +13,7 @@ import {
 import { getPublicComparisonByShareToken } from "@/lib/services/comparisons";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge, VerificationBadge } from "@/components/ui/primitives";
+import { ComparisonFeedbackControls } from "@/components/public/comparison-feedback-controls";
 import { TrecComplianceFooter } from "@/components/public/trec-compliance-footer";
 import { formatCurrency, formatDateShort } from "@/lib/utils";
 
@@ -305,6 +306,14 @@ export default async function PublicComparisonReportPage({
                       ) : null}
                     </div>
                   </div>
+
+                  {/* Interactive Renter Feedback Controls */}
+                  <ComparisonFeedbackControls
+                    shareToken={report.share_token}
+                    comparisonPropertyId={item.id}
+                    initialReaction={item.renter_reaction}
+                    initialComment={item.renter_comment}
+                  />
                 </CardContent>
               </Card>
             );

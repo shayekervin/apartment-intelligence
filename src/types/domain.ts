@@ -57,6 +57,23 @@ export type LeadStatus = "NEW" | "CONTACTED" | "QUALIFIED" | "CONVERTED" | "ARCH
 
 export type ConsentStatus = "GRANTED" | "PENDING" | "DECLINED";
 
+export type RenterReaction = "LOVE" | "LIKE" | "PASS";
+
+export type CommissionStatus =
+  | "PENDING_MOVE_IN"
+  | "INVOICE_SENT"
+  | "OVERDUE"
+  | "PAID"
+  | "DISPUTED";
+
+export type CommissionReferralType = "SEND" | "ESCORT" | "FLAT";
+
+export type PayoutSpeedRating =
+  | "FAST_UNDER_30D"
+  | "STANDARD_30_60D"
+  | "SLOW_60_90D"
+  | "DIFFICULT";
+
 export interface AgentProfile {
   id: string;
   auth_user_id: string;
@@ -102,6 +119,16 @@ export interface PropertyLocatorNotesRecord {
   min_lease_months: number | null;
   income_requirement_multiplier: number | null;
   guest_card_rules: string | null;
+  payout_speed_rating?: PayoutSpeedRating | null;
+  min_credit_score?: number | null;
+  accepts_broken_leases?: boolean;
+  broken_lease_conditions?: string | null;
+  accepts_evictions?: boolean;
+  eviction_conditions?: string | null;
+  accepts_criminal_background?: boolean;
+  background_conditions?: string | null;
+  accepts_co_signers?: boolean;
+  restricted_dog_breeds?: string | null;
   updated_at: string;
 }
 
@@ -120,6 +147,11 @@ export interface ClientRecord {
   bathroom_count: number | null;
   notes: string | null;
   is_archived: boolean;
+  leased_property_id?: string | null;
+  lease_start_date?: string | null;
+  lease_end_date?: string | null;
+  renewal_reminder_sent?: boolean;
+  leased_property_name?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -287,6 +319,9 @@ export interface ComparisonPropertyItem {
   cons: string[];
   estimated_monthly_note: string | null;
   verified_move_in_fees_note: string | null;
+  renter_reaction?: RenterReaction | null;
+  renter_comment?: string | null;
+  renter_reacted_at?: string | null;
   property: PropertyWithIntelligence;
 }
 
@@ -337,7 +372,73 @@ export interface TourRecord {
   scheduled_at: string;
   status: TourStatus;
   notes: string | null;
+  passport_token?: string | null;
+  guest_card_registered?: boolean;
+  guest_card_confirmation_note?: string | null;
+  leasing_contact_name?: string | null;
+  leasing_contact_phone?: string | null;
+  post_tour_rating?: number | null;
+  post_tour_feedback?: string | null;
   created_at: string;
+}
+
+export interface CommissionRecord {
+  id: string;
+  agent_id: string;
+  client_id: string | null;
+  client_name?: string | null;
+  property_id: string | null;
+  property_name?: string | null;
+  invoice_number: string;
+  unit_number: string | null;
+  lease_term_months: number | null;
+  monthly_rent: number;
+  referral_type: CommissionReferralType;
+  commission_pct: number | null;
+  flat_bonus_amount: number;
+  gross_commission_amount: number;
+  brokerage_split_pct: number;
+  agent_net_amount: number;
+  move_in_date: string | null;
+  lease_end_date: string | null;
+  invoice_sent_at: string | null;
+  expected_payout_days: number;
+  paid_at: string | null;
+  status: CommissionStatus;
+  property_accounting_email: string | null;
+  guest_card_confirmed: boolean;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PublicTourPassport {
+  id: string;
+  scheduled_at: string;
+  status: TourStatus;
+  notes: string | null;
+  passport_token: string;
+  guest_card_registered: boolean;
+  guest_card_confirmation_note: string | null;
+  leasing_contact_name: string | null;
+  leasing_contact_phone: string | null;
+  post_tour_rating: number | null;
+  post_tour_feedback: string | null;
+  client_first_name: string;
+  property: {
+    id: string;
+    property_name: string;
+    address: string;
+    city: string;
+    state: string;
+    postal_code: string;
+    neighborhood: string | null;
+    website_url: string | null;
+    phone: string | null;
+    parking_information: string | null;
+    pet_policy: string | null;
+  };
+  agent: PublicAgentProfile;
 }
 
 export interface LeadRecord {

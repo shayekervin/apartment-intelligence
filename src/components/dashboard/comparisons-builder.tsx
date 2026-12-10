@@ -259,54 +259,95 @@ export function ComparisonsBuilder({
         ) : (
           comparisons.map((comp) => (
             <Card key={comp.id}>
-              <CardContent className="p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="font-semibold text-slate-900">
-                      {comp.title}
-                    </h3>
-                    <Badge variant="teal">{comp.status}</Badge>
-                    <Badge variant="slate">
-                      {comp.items.length}{" "}
-                      {comp.items.length === 1 ? "property" : "properties"}
-                    </Badge>
+              <CardContent className="p-5 space-y-3">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-semibold text-slate-900">
+                        {comp.title}
+                      </h3>
+                      <Badge variant="teal">{comp.status}</Badge>
+                      <Badge variant="slate">
+                        {comp.items.length}{" "}
+                        {comp.items.length === 1 ? "property" : "properties"}
+                      </Badge>
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      {comp.client_name
+                        ? `Prepared for ${comp.client_name} · `
+                        : ""}
+                      Created {formatDateShort(comp.created_at)}
+                    </p>
                   </div>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    {comp.client_name
-                      ? `Prepared for ${comp.client_name} · `
-                      : ""}
-                    Created {formatDateShort(comp.created_at)}
-                  </p>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => copyShareUrl(comp.share_token)}
+                    >
+                      {copiedToken === comp.share_token ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-emerald-700" />
+                          Copied Link
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" />
+                          Copy Share Link
+                        </>
+                      )}
+                    </Button>
+                    <Link
+                      href={`/comparisons/${comp.share_token}`}
+                      target="_blank"
+                      className="inline-flex items-center gap-1 rounded-md bg-teal-800 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-900"
+                    >
+                      Open Public Report
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </Link>
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => copyShareUrl(comp.share_token)}
-                  >
-                    {copiedToken === comp.share_token ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-emerald-700" />
-                        Copied Link
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" />
-                        Copy Share Link
-                      </>
-                    )}
-                  </Button>
-                  <Link
-                    href={`/comparisons/${comp.share_token}`}
-                    target="_blank"
-                    className="inline-flex items-center gap-1 rounded-md bg-teal-800 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-900"
-                  >
-                    Open Public Report
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </Link>
-                </div>
+                {comp.items.some(
+                  (it) => it.renter_reaction || it.renter_comment
+                ) ? (
+                  <div className="border-t border-slate-100 pt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {comp.items
+                      .filter((it) => it.renter_reaction || it.renter_comment)
+                      .map((it) => (
+                        <div
+                          key={it.id}
+                          className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs flex items-start justify-between gap-2"
+                        >
+                          <div>
+                            <p className="font-semibold text-slate-900">
+                              {it.property.property_name}
+                            </p>
+                            {it.renter_comment ? (
+                              <p className="text-slate-600 mt-0.5">
+                                &ldquo;{it.renter_comment}&rdquo;
+                              </p>
+                            ) : null}
+                          </div>
+                          {it.renter_reaction ? (
+                            <Badge
+                              variant={
+                                it.renter_reaction === "LOVE"
+                                  ? "emerald"
+                                  : it.renter_reaction === "LIKE"
+                                  ? "teal"
+                                  : "slate"
+                              }
+                            >
+                              {it.renter_reaction}
+                            </Badge>
+                          ) : null}
+                        </div>
+                      ))}
+                  </div>
+                ) : null}
               </CardContent>
             </Card>
           ))

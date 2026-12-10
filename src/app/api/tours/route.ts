@@ -1,17 +1,11 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
 import { getCurrentAgentSession } from "@/lib/auth/service";
 import {
   createTourRecord,
   listTours,
-  updateTourStatus,
+  updateTourRecord,
 } from "@/lib/services/crm";
-import { tourCreateSchema } from "@/lib/validations/schemas";
-
-const tourPatchSchema = z.object({
-  id: z.string().uuid(),
-  status: z.enum(["REQUESTED", "CONFIRMED", "COMPLETED", "CANCELLED"]),
-});
+import { tourCreateSchema, tourUpdateSchema } from "@/lib/validations/schemas";
 
 export async function GET() {
   const session = await getCurrentAgentSession();
@@ -56,18 +50,15 @@ export async function PATCH(request: Request) {
   }
   try {
     const body = await request.json();
-    const parsed = tourPatchSchema.safeParse(body);
+    const parsed = tourUpdateSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message || "Invalid tour update." },
         { status: 400 }
       );
     }
-    const tour = await updateTourStatus(
-      session.authUserId,
-      parsed.data.id,
-      parsed.data.status
-    );
+    const { id, ...updates } = parsed.data;
+    const tour = await updateTourRecord(session.authUserId, id, updates);
     if (!tour) {
       return NextResponse.json({ error: "Tour not found." }, { status: 404 });
     }

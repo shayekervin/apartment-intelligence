@@ -4,6 +4,7 @@ import {
   isSupabaseServerConfigured,
 } from "@/lib/supabase/server";
 import type {
+  ClientRecord,
   InteractionRecord,
   LeadRecord,
   TaskRecord,
@@ -19,6 +20,13 @@ export interface DashboardOverviewData {
     upcomingTours: number;
     sharedPropertiesCatalog: number;
   };
+  commissionSummary: {
+    pendingAmount: number;
+    invoicedAmount: number;
+    paidAmount: number;
+    overdueCount: number;
+  };
+  upcomingRenewals: ClientRecord[];
   recentLeads: LeadRecord[];
   dueTasks: TaskRecord[];
   upcomingTours: TourRecord[];
@@ -40,12 +48,25 @@ export async function getDashboardOverview(
           upcomingTours: 0,
           sharedPropertiesCatalog: 0,
         },
+        commissionSummary: {
+          pendingAmount: 0,
+          invoicedAmount: 0,
+          paidAmount: 0,
+          overdueCount: 0,
+        },
+        upcomingRenewals: [],
         recentLeads: [],
         dueTasks: [],
         upcomingTours: [],
         recentActivity: [],
       };
     }
+
+    const renewalCutoff = new Date(
+      Date.now() + 120 * 24 * 60 * 60 * 1000
+    )
+      .toISOString()
+      .slice(0, 10);
 
     const [
       leadsCountRes,
@@ -58,6 +79,8 @@ export async function getDashboardOverview(
       dueTasksRes,
       upcomingToursRes,
       recentActivityRes,
+      commissionsRes,
+      renewalsRes,
     ] = await Promise.all([
       supabase
         .from("leads")
@@ -106,7 +129,35 @@ export async function getDashboardOverview(
         .select("*, clients(full_name)")
         .order("interaction_date", { ascending: false })
         .limit(8),
+      supabase
+        .from("commissions")
+        .select("status, agent_net_amount"),
+      supabase
+        .from("clients")
+        .select("*, leased_property:properties!clients_leased_property_id_fkey(property_name)")
+        .eq("is_archived", false)
+        .not("lease_end_date", "is", null)
+        .lte("lease_end_date", renewalCutoff)
+        .order("lease_end_date", { ascending: true })
+        .limit(5),
     ]);
+
+    const commRows = (commissionsRes.data ?? []) as Array<{
+      status: string;
+      agent_net_amount: number;
+    }>;
+    const commissionSummary = {
+      pendingAmount: commRows
+        .filter((r) => r.status === "PENDING_MOVE_IN")
+        .reduce((acc, r) => acc + Number(r.agent_net_amount || 0), 0),
+      invoicedAmount: commRows
+        .filter((r) => r.status === "INVOICE_SENT" || r.status === "OVERDUE" || r.status === "DISPUTED")
+        .reduce((acc, r) => acc + Number(r.agent_net_amount || 0), 0),
+      paidAmount: commRows
+        .filter((r) => r.status === "PAID")
+        .reduce((acc, r) => acc + Number(r.agent_net_amount || 0), 0),
+      overdueCount: commRows.filter((r) => r.status === "OVERDUE").length,
+    };
 
     return {
       counts: {
@@ -117,6 +168,14 @@ export async function getDashboardOverview(
         upcomingTours: toursCountRes.count ?? 0,
         sharedPropertiesCatalog: propsCountRes.count ?? 0,
       },
+      commissionSummary,
+      upcomingRenewals: (renewalsRes.data ?? []).map((r: Record<string, unknown>) => {
+        const lp = r.leased_property as { property_name?: string } | null;
+        return {
+          ...(r as unknown as ClientRecord),
+          leased_property_name: lp?.property_name ?? null,
+        };
+      }),
       recentLeads: (recentLeadsRes.data ?? []).map((r: Record<string, unknown>) => {
         const c = r.clients as { full_name?: string; email?: string; phone?: string } | null;
         return {
@@ -207,6 +266,35 @@ export async function getDashboardOverview(
       LIMIT 8
     `);
 
+    const commSummaryRes = await tx.query<{
+      status: string;
+      agent_net_amount: number;
+    }>(`SELECT status, agent_net_amount FROM public.commissions`);
+
+    const commissionSummary = {
+      pendingAmount: commSummaryRes.rows
+        .filter((r) => r.status === "PENDING_MOVE_IN")
+        .reduce((acc, r) => acc + Number(r.agent_net_amount || 0), 0),
+      invoicedAmount: commSummaryRes.rows
+        .filter((r) => r.status === "INVOICE_SENT" || r.status === "OVERDUE" || r.status === "DISPUTED")
+        .reduce((acc, r) => acc + Number(r.agent_net_amount || 0), 0),
+      paidAmount: commSummaryRes.rows
+        .filter((r) => r.status === "PAID")
+        .reduce((acc, r) => acc + Number(r.agent_net_amount || 0), 0),
+      overdueCount: commSummaryRes.rows.filter((r) => r.status === "OVERDUE").length,
+    };
+
+    const upcomingRenewalsRes = await tx.query<ClientRecord>(`
+      SELECT cl.*, p.property_name AS leased_property_name
+      FROM public.clients cl
+      LEFT JOIN public.properties p ON p.id = cl.leased_property_id
+      WHERE cl.is_archived = FALSE
+        AND cl.lease_end_date IS NOT NULL
+        AND cl.lease_end_date <= (CURRENT_DATE + INTERVAL '120 days')
+      ORDER BY cl.lease_end_date ASC
+      LIMIT 5
+    `);
+
     return {
       counts: {
         activeLeads: Number(c?.active_leads || 0),
@@ -216,6 +304,8 @@ export async function getDashboardOverview(
         upcomingTours: Number(c?.upcoming_tours || 0),
         sharedPropertiesCatalog: Number(c?.shared_properties || 0),
       },
+      commissionSummary,
+      upcomingRenewals: upcomingRenewalsRes.rows,
       recentLeads: recentLeadsRes.rows,
       dueTasks: dueTasksRes.rows,
       upcomingTours: upcomingToursRes.rows,
