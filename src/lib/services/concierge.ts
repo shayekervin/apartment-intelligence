@@ -9,7 +9,9 @@ import type {
   ExtractedSearchCriteria,
 } from "@/types/domain";
 import {
+  type ChatHistoryItem,
   extractRenterPreferences,
+  generateConciergeReply,
   generateFollowUpQuestions,
   matchApartments,
   searchProperties,
@@ -19,6 +21,7 @@ import {
 export async function runPublicConciergeTurn(input: {
   agentSlug: string;
   message: string;
+  history?: ChatHistoryItem[];
   currentCriteria?: Partial<ExtractedSearchCriteria>;
 }): Promise<{
   assistantReply: string;
@@ -32,75 +35,50 @@ export async function runPublicConciergeTurn(input: {
     throw new Error("Apartment locator profile not found.");
   }
 
-  const { preferences, provider } = await extractRenterPreferences(
-    input.message,
-    input.currentCriteria
-  );
-  const followUps = await generateFollowUpQuestions(preferences);
+  const rawHistory = input.history ?? [];
+  const lastEntry = rawHistory[rawHistory.length - 1];
+  const priorHistory =
+    lastEntry?.role === "renter" &&
+    lastEntry.content.trim() === input.message.trim()
+      ? rawHistory.slice(0, -1)
+      : rawHistory;
+
+  const { preferences, provider: extractProvider } =
+    await extractRenterPreferences(
+      input.message,
+      input.currentCriteria,
+      priorHistory
+    );
+  const followUps = await generateFollowUpQuestions(preferences, priorHistory);
   const candidates = await searchProperties(preferences);
   const matched = await matchApartments(preferences, candidates, { limit: 5 });
 
-  const strongMatches = matched.matches.filter(
-    (m) => m.hard_requirement_passed
-  );
-  const countLabel =
-    strongMatches.length > 0
-      ? `I found ${strongMatches.length} Dallas–Fort Worth ${strongMatches.length === 1 ? "community" : "communities"} matching your stated requirements`
-      : `I evaluated ${matched.matches.length} Dallas–Fort Worth communities and highlighted the closest trade-offs below`;
+  const replyResult = await generateConciergeReply({
+    agent: {
+      full_name: agent.full_name,
+      business_name: agent.business_name,
+      market_focus: agent.market_focus,
+    },
+    message: input.message,
+    history: priorHistory,
+    previousCriteria: input.currentCriteria,
+    criteria: preferences,
+    matches: matched.matches,
+    followUpQuestions: followUps.questions,
+  });
 
-  const extractedSummaryParts: string[] = [];
-  if (preferences.bedroom_count !== null) {
-    extractedSummaryParts.push(
-      preferences.bedroom_count === 0
-        ? "Studio"
-        : `${preferences.bedroom_count}-bedroom`
-    );
-  }
-  if (preferences.budget_max) {
-    extractedSummaryParts.push(
-      `under $${preferences.budget_max.toLocaleString()}/mo`
-    );
-  }
-  if (
-    preferences.preferred_neighborhoods.length > 0 ||
-    preferences.preferred_cities.length > 0
-  ) {
-    extractedSummaryParts.push(
-      `in ${[
-        ...preferences.preferred_neighborhoods,
-        ...preferences.preferred_cities,
-      ].join(", ")}`
-    );
-  }
-  if (preferences.commute_destination) {
-    extractedSummaryParts.push(`near ${preferences.commute_destination}`);
-  }
-
-  const replyLines: string[] = [
-    `${countLabel}${
-      extractedSummaryParts.length > 0
-        ? ` (${extractedSummaryParts.join(" ")})`
-        : ""
-    }.`,
-    "Please note: displayed rates reflect recorded database snapshots (labeled VERIFIED, NEEDS CONFIRMATION, or OUTDATED) and are never guaranteed until confirmed with the leasing desk.",
-  ];
-
-  if (followUps.questions.length > 0) {
-    replyLines.push(
-      `To narrow your shortlist further: ${followUps.questions.join(" ")}`
-    );
-  } else {
-    replyLines.push(
-      `You can compare any options below or share your contact info with explicit consent so ${agent.full_name} can confirm live availability and schedule tours for you.`
-    );
-  }
+  const usedOpenAi =
+    extractProvider === "openai" ||
+    replyResult.provider === "openai" ||
+    matched.provider === "openai" ||
+    followUps.provider === "openai";
 
   return {
-    assistantReply: replyLines.join("\n\n"),
+    assistantReply: replyResult.reply,
     criteria: preferences,
     followUpQuestions: followUps.questions,
     matches: matched.matches,
-    provider,
+    provider: usedOpenAi ? "openai" : "deterministic-fallback",
   };
 }
 

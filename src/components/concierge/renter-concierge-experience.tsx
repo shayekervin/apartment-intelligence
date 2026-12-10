@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Bot,
   Send,
@@ -86,6 +86,14 @@ export function RenterConciergeExperience({
   const [submittingLead, setSubmittingLead] = useState(false);
   const [leadSubmitted, setLeadSubmitted] = useState(false);
   const [leadError, setLeadError] = useState<string | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = chatScrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [messages, sending]);
 
   async function sendMessage(textToSend?: string) {
     const msg = (textToSend ?? input).trim();
@@ -262,7 +270,10 @@ export function RenterConciergeExperience({
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="max-h-[380px] overflow-y-auto space-y-3 pr-1">
+                <div
+                  ref={chatScrollRef}
+                  className="max-h-[380px] overflow-y-auto space-y-3 pr-1 scroll-smooth"
+                >
                   {messages.map((m, i) => (
                     <div
                       key={i}
@@ -286,6 +297,16 @@ export function RenterConciergeExperience({
                       </div>
                     </div>
                   ))}
+                  {sending ? (
+                    <div className="flex justify-start">
+                      <div className="max-w-[88%] rounded-2xl px-4 py-2.5 text-sm bg-slate-100 text-slate-600 border border-slate-200/80 animate-pulse">
+                        <span className="block text-[10px] font-semibold uppercase tracking-wider text-teal-800 mb-0.5">
+                          AI Assistant
+                        </span>
+                        Checking verified DFW communities...
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
 
                 {/* Quick Starter Prompts */}
@@ -312,6 +333,45 @@ export function RenterConciergeExperience({
                       className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-700 hover:border-teal-700 hover:bg-teal-50/50 text-left"
                     >
                       &ldquo;2BR in Frisco or Las Colinas under $2,200 with dog park&rdquo;
+                    </button>
+                  </div>
+                ) : matches.length > 0 && !sending ? (
+                  <div className="flex flex-wrap gap-2">
+                    {criteria.pet_requirements === null ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => sendMessage("No pets")}
+                          className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-700 hover:border-teal-700 hover:bg-teal-50/50"
+                        >
+                          No pets
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => sendMessage("I have 1 dog under 40 lbs")}
+                          className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-700 hover:border-teal-700 hover:bg-teal-50/50"
+                        >
+                          1 dog under 40 lbs
+                        </button>
+                      </>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        sendMessage("Which option has the best specials?")
+                      }
+                      className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-700 hover:border-teal-700 hover:bg-teal-50/50"
+                    >
+                      Which option has the best specials?
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        sendMessage("Compare parking across these")
+                      }
+                      className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-700 hover:border-teal-700 hover:bg-teal-50/50"
+                    >
+                      Compare parking across these
                     </button>
                   </div>
                 ) : null}
@@ -528,6 +588,11 @@ export function RenterConciergeExperience({
                       : `${criteria.bedroom_count} Bedroom`
                     : "Not specified yet"}
                 </p>
+                {criteria.bathroom_count !== null ? (
+                  <p>
+                    <strong>Bathrooms:</strong> {criteria.bathroom_count} Bath
+                  </p>
+                ) : null}
                 <p>
                   <strong>Max Budget:</strong>{" "}
                   {criteria.budget_max
@@ -543,9 +608,19 @@ export function RenterConciergeExperience({
                     <strong>Parking:</strong> {criteria.parking_requirements}
                   </p>
                 ) : null}
+                {criteria.pet_requirements ? (
+                  <p>
+                    <strong>Pets:</strong> {criteria.pet_requirements}
+                  </p>
+                ) : null}
                 {criteria.amenities.length > 0 ? (
                   <p>
                     <strong>Amenities:</strong> {criteria.amenities.join(", ")}
+                  </p>
+                ) : null}
+                {criteria.lifestyle_preferences ? (
+                  <p>
+                    <strong>Lifestyle:</strong> {criteria.lifestyle_preferences}
                   </p>
                 ) : null}
               </CardContent>

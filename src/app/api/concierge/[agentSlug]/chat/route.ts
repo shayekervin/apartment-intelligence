@@ -30,6 +30,7 @@ export async function POST(
     const result = await runPublicConciergeTurn({
       agentSlug,
       message: parsed.data.message,
+      history: parsed.data.history,
       currentCriteria: parsed.data.currentCriteria,
     });
     return NextResponse.json(result);

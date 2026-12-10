@@ -37,6 +37,7 @@ import {
 } from "@/lib/services/comparisons";
 import { getDashboardOverview } from "@/lib/services/dashboard";
 import {
+  conciergeChatSchema,
   conciergeLeadCaptureSchema,
   signupSchema,
 } from "@/lib/validations/schemas";
@@ -458,5 +459,90 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
         criteria: extracted.preferences,
       }).success
     ).toBe(false);
+  });
+
+  it("handles multi-turn concierge conversation without repeating follow-ups or dropping criteria", async () => {
+    // Allow 1-character replies such as "1" or "n"
+    expect(conciergeChatSchema.safeParse({ message: "n" }).success).toBe(true);
+
+    const agent = await registerAgentAccount(
+      {
+        fullName: "Sierra Lane",
+        email: "sierra@dfwconcierge.test",
+        password: "StrongPassword123!",
+        businessName: "Lane Apartment Locating",
+        agentSlug: "sierra-lane",
+      },
+      { skipCookie: true }
+    );
+
+    const greeting = {
+      role: "assistant" as const,
+      content:
+        "Hi! I'm the AI Apartment Concierge for Lane Apartment Locating (Dallas–Fort Worth, TX). Tell me when you're moving, where you work or want to live, your bedroom & budget target, and must-have amenities — no account required to start.",
+    };
+
+    // Turn 1: Renter gives hyphenated "1-bedroom" plus full DFW criteria
+    const turn1Msg =
+      "Moving to Dallas in February, I work downtown, 1-bedroom under $1,500 with covered parking and a gym";
+    const turn1 = await runPublicConciergeTurn({
+      agentSlug: agent.profile.agent_slug,
+      message: turn1Msg,
+      history: [greeting, { role: "renter", content: turn1Msg }],
+    });
+
+    expect(turn1.criteria.bedroom_count).toBe(1);
+    expect(turn1.criteria.budget_max).toBe(1500);
+    expect(turn1.criteria.preferred_cities).toContain("Dallas");
+    expect(turn1.criteria.commute_destination).toBe("Downtown Dallas");
+    expect(turn1.criteria.parking_requirements).toBe("Covered");
+    expect(turn1.criteria.amenities).toContain("Gym");
+    expect(turn1.criteria.move_in_date).toBe("February");
+    expect(turn1.matches.length).toBeGreaterThan(0);
+    // Names at least one real matched community
+    expect(
+      turn1.matches.some((m) =>
+        turn1.assistantReply.includes(m.property.property_name)
+      )
+    ).toBe(true);
+
+    // Turn 2: Renter replies "no" to the pet follow-up question
+    const historyAfterTurn1 = [
+      greeting,
+      { role: "renter" as const, content: turn1Msg },
+      { role: "assistant" as const, content: turn1.assistantReply },
+      { role: "renter" as const, content: "no" },
+    ];
+    const turn2 = await runPublicConciergeTurn({
+      agentSlug: agent.profile.agent_slug,
+      message: "no",
+      history: historyAfterTurn1,
+      currentCriteria: turn1.criteria,
+    });
+
+    expect(turn2.criteria.pet_requirements).toBe("No pets");
+    expect(turn2.criteria.bedroom_count).toBe(1);
+    expect(turn2.criteria.budget_max).toBe(1500);
+    expect(turn2.assistantReply).not.toBe(turn1.assistantReply);
+    expect(turn2.followUpQuestions.join(" ").toLowerCase()).not.toContain(
+      "pets"
+    );
+
+    // Turn 3: Renter asks a specific question about parking/specials
+    const turn3Msg = "Which of these has covered parking or specials?";
+    const turn3 = await runPublicConciergeTurn({
+      agentSlug: agent.profile.agent_slug,
+      message: turn3Msg,
+      history: [
+        ...historyAfterTurn1,
+        { role: "assistant", content: turn2.assistantReply },
+        { role: "renter", content: turn3Msg },
+      ],
+      currentCriteria: turn2.criteria,
+    });
+
+    expect(turn3.assistantReply).not.toBe(turn2.assistantReply);
+    expect(turn3.followUpQuestions.length).toBe(0);
+    expect(turn3.assistantReply.toLowerCase()).toMatch(/parking|special|concession/);
   });
 });

@@ -237,7 +237,7 @@ export const comparisonCreateSchema = z.object({
 });
 
 export const conciergeChatSchema = z.object({
-  message: z.string().trim().min(2, "Tell us a little about what you are looking for").max(2500),
+  message: z.string().trim().min(1, "Enter a message to continue").max(2500),
   history: z
     .array(
       z.object({

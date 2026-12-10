@@ -25,6 +25,204 @@ import {
 
 export type AiProviderMode = "openai" | "deterministic-fallback";
 
+export interface ChatHistoryItem {
+  role: "renter" | "assistant";
+  content: string;
+}
+
+function logOpenAiFallback(context: string, err: unknown): void {
+  if (err && typeof err === "object") {
+    const e = err as {
+      status?: unknown;
+      code?: unknown;
+      type?: unknown;
+      message?: unknown;
+    };
+    console.error(`[AI Locator][${context}] OpenAI fallback:`, {
+      status: e.status ?? null,
+      code: e.code ?? null,
+      type: e.type ?? null,
+      message: typeof e.message === "string" ? e.message : String(err),
+    });
+    return;
+  }
+  console.error(`[AI Locator][${context}] OpenAI fallback:`, String(err));
+}
+
+function parseNullableInt(val: unknown): number | null {
+  if (val === null || val === undefined || val === "") return null;
+  if (typeof val === "number") {
+    return Number.isFinite(val) ? Math.round(val) : null;
+  }
+  if (typeof val === "string") {
+    const cleaned = val.replace(/[$,\s]/g, "");
+    if (!cleaned) return null;
+    const num = Number(cleaned);
+    return Number.isFinite(num) ? Math.round(num) : null;
+  }
+  return null;
+}
+
+function parseNullableNumber(val: unknown): number | null {
+  if (val === null || val === undefined || val === "") return null;
+  if (typeof val === "number") {
+    return Number.isFinite(val) ? val : null;
+  }
+  if (typeof val === "string") {
+    const cleaned = val.replace(/[$,\s]/g, "");
+    if (!cleaned) return null;
+    const num = Number(cleaned);
+    return Number.isFinite(num) ? num : null;
+  }
+  return null;
+}
+
+function normalizeStringList(val: unknown): string[] {
+  if (!Array.isArray(val)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of val) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(trimmed);
+    }
+  }
+  return out;
+}
+
+function unionStringLists(existingList: string[] | undefined, nextList: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of [...(existingList ?? []), ...nextList]) {
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(trimmed);
+    }
+  }
+  return out;
+}
+
+function cleanNullableString(val: unknown): string | null {
+  if (typeof val !== "string") return null;
+  const trimmed = val.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function normalizeAndMergeCriteria(
+  raw: unknown,
+  existing?: Partial<ExtractedSearchCriteria>
+): ExtractedSearchCriteria | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+
+  const rawMaxCommute = parseNullableInt(r.maximum_commute_minutes);
+  const candidate = {
+    preferred_cities: unionStringLists(
+      existing?.preferred_cities,
+      normalizeStringList(r.preferred_cities)
+    ),
+    preferred_neighborhoods: unionStringLists(
+      existing?.preferred_neighborhoods,
+      normalizeStringList(r.preferred_neighborhoods)
+    ),
+    commute_destination:
+      cleanNullableString(r.commute_destination) ??
+      existing?.commute_destination ??
+      null,
+    maximum_commute_minutes:
+      (rawMaxCommute !== null && rawMaxCommute > 0 ? rawMaxCommute : null) ??
+      existing?.maximum_commute_minutes ??
+      null,
+    budget_min:
+      (() => {
+        const v = parseNullableInt(r.budget_min);
+        return v !== null && v >= 0 ? v : null;
+      })() ??
+      existing?.budget_min ??
+      null,
+    budget_max:
+      (() => {
+        const v = parseNullableInt(r.budget_max);
+        return v !== null && v >= 0 ? v : null;
+      })() ??
+      existing?.budget_max ??
+      null,
+    bedroom_count:
+      (() => {
+        const v = parseNullableNumber(r.bedroom_count);
+        return v !== null && v >= 0 && v <= 10 ? v : null;
+      })() ??
+      existing?.bedroom_count ??
+      null,
+    bathroom_count:
+      (() => {
+        const v = parseNullableNumber(r.bathroom_count);
+        return v !== null && v >= 0 && v <= 10 ? v : null;
+      })() ??
+      existing?.bathroom_count ??
+      null,
+    amenities: unionStringLists(existing?.amenities, normalizeStringList(r.amenities)),
+    pet_requirements:
+      cleanNullableString(r.pet_requirements) ??
+      existing?.pet_requirements ??
+      null,
+    parking_requirements:
+      cleanNullableString(r.parking_requirements) ??
+      existing?.parking_requirements ??
+      null,
+    lifestyle_preferences:
+      cleanNullableString(r.lifestyle_preferences) ??
+      existing?.lifestyle_preferences ??
+      null,
+    move_in_date:
+      cleanNullableString(r.move_in_date) ?? existing?.move_in_date ?? null,
+    additional_requirements:
+      cleanNullableString(r.additional_requirements) ??
+      existing?.additional_requirements ??
+      null,
+  };
+
+  const validated = extractedPreferencesSchema.safeParse(candidate);
+  return validated.success ? validated.data : null;
+}
+
+function getPriorAssistantMessages(history?: ChatHistoryItem[]): string[] {
+  if (!history || history.length === 0) return [];
+  return history
+    .filter((m, idx) => m.role === "assistant" && (idx > 0 || m.content.includes("?")))
+    .map((m) => m.content);
+}
+
+function detectTopicsAskedInHistory(history?: ChatHistoryItem[]): Set<string> {
+  const asked = new Set<string>();
+  const assistantMessages = getPriorAssistantMessages(history);
+  for (const content of assistantMessages) {
+    if (/\b(budget|rent ceiling|price range|spend|per month|max rent)\b/i.test(content)) {
+      asked.add("budget_max");
+    }
+    if (/\b(studio|1-bedroom|bedroom|bedrooms|layout)\b/i.test(content)) {
+      asked.add("bedroom_count");
+    }
+    if (/\b(part of|neighborhood|commute hub|which area|where do you want)\b/i.test(content)) {
+      asked.add("location");
+    }
+    if (/\b(when are you planning to move|move[- ]in date|moving in)\b/i.test(content)) {
+      asked.add("move_in_date");
+    }
+    if (/\b(pets?|dog|cat|breed|weight policies)\b/i.test(content)) {
+      asked.add("pet_requirements");
+    }
+  }
+  return asked;
+}
+
 function getOpenAiClient(): OpenAI | null {
   const apiKey = process.env.OPENAI_API_KEY?.trim();
   if (!apiKey) return null;
@@ -67,7 +265,8 @@ const DFW_NEIGHBORHOODS = [
 
 function deterministicExtractPreferences(
   text: string,
-  existing?: Partial<ExtractedSearchCriteria>
+  existing?: Partial<ExtractedSearchCriteria>,
+  history?: ChatHistoryItem[]
 ): ExtractedSearchCriteria {
   const lower = text.toLowerCase();
 
@@ -85,12 +284,12 @@ function deterministicExtractPreferences(
     }
   }
 
-  // Budget extraction
+  // Budget extraction (supports 3-5 digits e.g. $950, $1500, $1,500)
   let budgetMin = existing?.budget_min ?? null;
   let budgetMax = existing?.budget_max ?? null;
 
   const rangeMatch = text.match(
-    /(?:between|from)\s*\$?\s*(\d{1,2},?\d{3})\s*(?:and|to|-)\s*\$?\s*(\d{1,2},?\d{3})/i
+    /(?:between|from)\s*\$?\s*(\d{1,2},?\d{3}|\d{3,5})\s*(?:and|to|-)\s*\$?\s*(\d{1,2},?\d{3}|\d{3,5})/i
   );
   if (rangeMatch) {
     budgetMin = Number(rangeMatch[1].replace(/,/g, ""));
@@ -98,28 +297,28 @@ function deterministicExtractPreferences(
   } else {
     const maxMatch =
       text.match(
-        /(?:under|below|max(?:imum)?|up to|at most|less than|budget(?:\s+is|\s+of)?)\s*\$?\s*(\d{1,2},?\d{3})/i
-      ) || text.match(/\$\s*(\d{1,2},?\d{3})\s*(?:max|or less|\/mo|per month|a month)?/i);
+        /(?:under|below|max(?:imum)?|up to|at most|less than|budget(?:\s+is|\s+of)?)\s*\$?\s*(\d{1,2},?\d{3}|\d{3,5})/i
+      ) || text.match(/\$\s*(\d{1,2},?\d{3}|\d{3,5})\s*(?:max|or less|\/mo|per month|a month)?/i);
     if (maxMatch) {
       budgetMax = Number(maxMatch[1].replace(/,/g, ""));
     }
   }
 
-  // Bedrooms extraction
+  // Bedrooms extraction (handles hyphenated forms like "1-bedroom", "2-br", etc.)
   let bedroomCount = existing?.bedroom_count ?? null;
   if (/\bstudio\b/i.test(text)) {
     bedroomCount = 0;
-  } else if (/\b(?:one[-\s]?bed(?:room)?|1\s*(?:br|bed|bd|bedroom))\b/i.test(text)) {
+  } else if (/\b(?:one[-\s]?bed(?:room)?s?|1[-\s]*(?:br|bed|bd|bedroom)s?)\b/i.test(text)) {
     bedroomCount = 1;
-  } else if (/\b(?:two[-\s]?bed(?:room)?|2\s*(?:br|bed|bd|bedroom))\b/i.test(text)) {
+  } else if (/\b(?:two[-\s]?bed(?:room)?s?|2[-\s]*(?:br|bed|bd|bedroom)s?)\b/i.test(text)) {
     bedroomCount = 2;
-  } else if (/\b(?:three[-\s]?bed(?:room)?|3\s*(?:br|bed|bd|bedroom))\b/i.test(text)) {
+  } else if (/\b(?:three[-\s]?bed(?:room)?s?|3[-\s]*(?:br|bed|bd|bedroom)s?)\b/i.test(text)) {
     bedroomCount = 3;
   }
 
-  // Bathrooms extraction
+  // Bathrooms extraction (handles hyphenated forms like "1.5-bath")
   let bathroomCount = existing?.bathroom_count ?? null;
-  const bathMatch = text.match(/\b(\d(?:\.5)?)\s*(?:ba|bath|bathroom)s?\b/i);
+  const bathMatch = text.match(/\b(\d(?:\.5)?)[-\s]*(?:ba|bath|bathroom)s?\b/i);
   if (bathMatch) {
     bathroomCount = Number(bathMatch[1]);
   } else if (/\btwo[-\s]?bath/i.test(text)) {
@@ -144,7 +343,7 @@ function deterministicExtractPreferences(
 
   // Parking extraction
   let parking = existing?.parking_requirements ?? null;
-  if (/\bcovered\s+(?:parking|garage|carport|spot)\b/i.test(text) || /\bcovered\b/i.test(text) && /\bpark/i.test(text)) {
+  if (/\bcovered\s+(?:parking|garage|carport|spot)\b/i.test(text) || (/\bcovered\b/i.test(text) && /\bpark/i.test(text))) {
     parking = "Covered";
   } else if (/\bgarage\b/i.test(text)) {
     parking = "Garage";
@@ -195,7 +394,7 @@ function deterministicExtractPreferences(
 
   // Pet extraction (strict word boundaries so words like "labeled" never match)
   let petRequirements = existing?.pet_requirements ?? null;
-  if (/\bno\s+pets?\b/i.test(text)) {
+  if (/\bno\s+pets?\b/i.test(text) || /\bdon'?t have (?:any )?pets?\b/i.test(text)) {
     petRequirements = "No pets";
   } else {
     const petMatch = text.match(
@@ -203,6 +402,37 @@ function deterministicExtractPreferences(
     );
     if (petMatch) {
       petRequirements = petMatch[0].trim();
+    }
+  }
+
+  // Context-aware short-reply parsing against the immediately preceding assistant question
+  const lastAssistantMsg = history
+    ? [...history].reverse().find((m) => m.role === "assistant")?.content
+    : undefined;
+  if (lastAssistantMsg) {
+    const isShortNegative =
+      /(?:^|[\s,;])(?:n|no|nope|nah|none|not really|neither|no pets?|don'?t have any)(?:\b|[.!?,]|$)/i.test(
+        text.trim()
+      );
+    if (/\bpets?|dog|cat|breed\b/i.test(lastAssistantMsg) && isShortNegative && !petRequirements) {
+      petRequirements = "No pets";
+    }
+    if (/\bparking|garage|covered\b/i.test(lastAssistantMsg) && isShortNegative && !parking) {
+      parking = "No preference";
+    }
+    if (
+      /\bmove[-\s]?in|when\b/i.test(lastAssistantMsg) &&
+      /\b(?:flexible|anytime|not sure|open)\b/i.test(text) &&
+      !moveInDate
+    ) {
+      moveInDate = "Flexible";
+    }
+    if (/\b(?:studio|bedroom|layout)\b/i.test(lastAssistantMsg) && bedroomCount === null) {
+      const trimmed = text.trim().toLowerCase();
+      if (trimmed === "1" || /\b1\b/.test(trimmed)) bedroomCount = 1;
+      else if (trimmed === "2" || /\b2\b/.test(trimmed)) bedroomCount = 2;
+      else if (trimmed === "3" || /\b3\b/.test(trimmed)) bedroomCount = 3;
+      else if (trimmed === "0" || trimmed === "studio") bedroomCount = 0;
     }
   }
 
@@ -230,14 +460,16 @@ function deterministicExtractPreferences(
  */
 export async function extractRenterPreferences(
   conversationInput: string,
-  existingCriteria?: Partial<ExtractedSearchCriteria>
+  existingCriteria?: Partial<ExtractedSearchCriteria>,
+  history?: ChatHistoryItem[]
 ): Promise<{
   preferences: ExtractedSearchCriteria;
   provider: AiProviderMode;
 }> {
   const baseline = deterministicExtractPreferences(
     conversationInput,
-    existingCriteria
+    existingCriteria,
+    history
   );
   const client = getOpenAiClient();
 
@@ -255,12 +487,17 @@ export async function extractRenterPreferences(
           role: "system",
           content: `You extract structured Dallas–Fort Worth apartment search preferences into strict JSON matching these keys:
 preferred_cities (string[]), preferred_neighborhoods (string[]), commute_destination (string|null), maximum_commute_minutes (int|null), budget_min (int|null), budget_max (int|null), bedroom_count (number|null; 0 for studio), bathroom_count (number|null), amenities (string[]), pet_requirements (string|null), parking_requirements (string|null), lifestyle_preferences (string|null), move_in_date (string|null), additional_requirements (string|null).
-Fair Housing compliance: NEVER extract or infer protected characteristics (race, religion, national origin, sex, familial status, disability). Never invent requirements not stated by the renter.`,
+Rules:
+- Interpret short contextual replies (like "no", "yes", "1", "flexible") against the immediately preceding assistant question in recent_history (for example, "no" after a pets question -> pet_requirements: "No pets").
+- Preserve all already-confirmed values from existing_criteria unless the renter explicitly updates them.
+- Always return JSON arrays ([] when empty, never null) for preferred_cities, preferred_neighborhoods, and amenities, and plain numbers (not currency strings) for numeric fields.
+- Fair Housing compliance: NEVER extract or infer protected characteristics (race, religion, national origin, sex, familial status, disability). Never invent requirements not stated by the renter.`,
         },
         {
           role: "user",
           content: JSON.stringify({
             existing_criteria: existingCriteria ?? {},
+            recent_history: history?.slice(-8) ?? [],
             renter_message: conversationInput,
           }),
         },
@@ -269,39 +506,45 @@ Fair Housing compliance: NEVER extract or infer protected characteristics (race,
 
     const content = completion.choices[0]?.message?.content;
     if (!content) {
+      logOpenAiFallback("extractRenterPreferences", "Empty completion content");
       return { preferences: baseline, provider: "deterministic-fallback" };
     }
-    const parsed = extractedPreferencesSchema.safeParse(JSON.parse(content));
-    if (!parsed.success) {
+    const rawParsed = JSON.parse(content);
+    const merged = normalizeAndMergeCriteria(rawParsed, baseline);
+    if (!merged) {
+      logOpenAiFallback("extractRenterPreferences", "Schema normalization failed");
       return { preferences: baseline, provider: "deterministic-fallback" };
     }
-    return { preferences: parsed.data, provider: "openai" };
-  } catch {
+    return { preferences: merged, provider: "openai" };
+  } catch (err) {
+    logOpenAiFallback("extractRenterPreferences", err);
     return { preferences: baseline, provider: "deterministic-fallback" };
   }
 }
 
 /**
  * 2. generateFollowUpQuestions
- * Generates at most 2-3 concise follow-up questions for missing high-value criteria.
+ * Generates at most 1-2 concise, non-repetitive follow-up questions for missing high-value criteria.
  */
 export async function generateFollowUpQuestions(
-  preferences: ExtractedSearchCriteria
+  preferences: ExtractedSearchCriteria,
+  history?: ChatHistoryItem[]
 ): Promise<{
   questions: string[];
   missing_critical_fields: string[];
   provider: AiProviderMode;
 }> {
+  const alreadyAsked = detectTopicsAskedInHistory(history);
   const missing: string[] = [];
   const deterministicQuestions: string[] = [];
 
-  if (preferences.budget_max === null) {
+  if (preferences.budget_max === null && !alreadyAsked.has("budget_max")) {
     missing.push("budget_max");
     deterministicQuestions.push(
       "What monthly base-rent ceiling would you like to stay under?"
     );
   }
-  if (preferences.bedroom_count === null) {
+  if (preferences.bedroom_count === null && !alreadyAsked.has("bedroom_count")) {
     missing.push("bedroom_count");
     deterministicQuestions.push(
       "Are you looking for a studio, 1-bedroom, or 2+ bedroom layout?"
@@ -310,26 +553,39 @@ export async function generateFollowUpQuestions(
   if (
     preferences.preferred_cities.length === 0 &&
     preferences.preferred_neighborhoods.length === 0 &&
-    !preferences.commute_destination
+    !preferences.commute_destination &&
+    !alreadyAsked.has("location")
   ) {
     missing.push("location");
     deterministicQuestions.push(
       "Which part of Dallas–Fort Worth or work commute hub do you want to be near?"
     );
   }
-  if (!preferences.move_in_date && deterministicQuestions.length < 3) {
+  if (!preferences.move_in_date && !alreadyAsked.has("move_in_date")) {
     missing.push("move_in_date");
     deterministicQuestions.push("When are you planning to move in?");
   }
-  if (!preferences.pet_requirements && deterministicQuestions.length < 2) {
+  if (!preferences.pet_requirements && !alreadyAsked.has("pet_requirements")) {
     missing.push("pet_requirements");
     deterministicQuestions.push(
       "Will you be moving with any pets so we can check breed and weight policies?"
     );
   }
 
+  const knownCoreCount = [
+    preferences.budget_max !== null,
+    preferences.bedroom_count !== null,
+    preferences.preferred_cities.length > 0 ||
+      preferences.preferred_neighborhoods.length > 0 ||
+      Boolean(preferences.commute_destination),
+    Boolean(preferences.move_in_date),
+    Boolean(preferences.pet_requirements),
+  ].filter(Boolean).length;
+
+  const maxQuestions = knownCoreCount >= 3 ? 1 : 2;
+
   const fallback = followUpQuestionsSchema.parse({
-    questions: deterministicQuestions.slice(0, 2),
+    questions: deterministicQuestions.slice(0, maxQuestions),
     missing_critical_fields: missing,
   });
 
@@ -346,26 +602,35 @@ export async function generateFollowUpQuestions(
       messages: [
         {
           role: "system",
-          content:
-            'You are a friendly Dallas–Fort Worth apartment concierge assistant. Given current extracted preferences and missing fields, return JSON {"questions": string[], "missing_critical_fields": string[]} with at most 2 brief, conversational follow-up questions. Never overwhelm the renter.',
+          content: `You are a friendly Dallas–Fort Worth apartment concierge assistant. Given current extracted preferences, topics_already_asked, and missing_critical_fields, return JSON {"questions": string[], "missing_critical_fields": string[]} with at most ${maxQuestions} brief, conversational follow-up question(s). NEVER repeat any topic in topics_already_asked or ask about criteria already set in preferences.`,
         },
         {
           role: "user",
           content: JSON.stringify({
             preferences,
+            topics_already_asked: Array.from(alreadyAsked),
             missing_critical_fields: missing,
           }),
         },
       ],
     });
     const raw = completion.choices[0]?.message?.content;
-    if (!raw) return { ...fallback, provider: "deterministic-fallback" };
-    const validated = followUpQuestionsSchema.safeParse(JSON.parse(raw));
-    if (!validated.success) {
+    if (!raw) {
+      logOpenAiFallback("generateFollowUpQuestions", "Empty completion content");
       return { ...fallback, provider: "deterministic-fallback" };
     }
-    return { ...validated.data, provider: "openai" };
-  } catch {
+    const validated = followUpQuestionsSchema.safeParse(JSON.parse(raw));
+    if (!validated.success) {
+      logOpenAiFallback("generateFollowUpQuestions", validated.error.message);
+      return { ...fallback, provider: "deterministic-fallback" };
+    }
+    return {
+      questions: validated.data.questions.slice(0, maxQuestions),
+      missing_critical_fields: validated.data.missing_critical_fields,
+      provider: "openai",
+    };
+  } catch (err) {
+    logOpenAiFallback("generateFollowUpQuestions", err);
     return { ...fallback, provider: "deterministic-fallback" };
   }
 }
@@ -468,6 +733,7 @@ STRICT RULES:
     });
     const raw = completion.choices[0]?.message?.content;
     if (!raw) {
+      logOpenAiFallback("explainPropertyMatch", "Empty completion content");
       return {
         explanation: match.match_explanation,
         provider: "deterministic-fallback",
@@ -475,13 +741,15 @@ STRICT RULES:
     }
     const parsed = matchExplanationSchema.safeParse(JSON.parse(raw));
     if (!parsed.success) {
+      logOpenAiFallback("explainPropertyMatch", parsed.error.message);
       return {
         explanation: match.match_explanation,
         provider: "deterministic-fallback",
       };
     }
     return { explanation: parsed.data.explanation, provider: "openai" };
-  } catch {
+  } catch (err) {
+    logOpenAiFallback("explainPropertyMatch", err);
     return {
       explanation: match.match_explanation,
       provider: "deterministic-fallback",
@@ -632,13 +900,18 @@ export async function generateComparisonReport(
       ],
     });
     const raw = completion.choices[0]?.message?.content;
-    if (!raw) return { ...fallback, provider: "deterministic-fallback" };
+    if (!raw) {
+      logOpenAiFallback("generateComparisonReport", "Empty completion content");
+      return { ...fallback, provider: "deterministic-fallback" };
+    }
     const parsed = comparisonSynthesisSchema.safeParse(JSON.parse(raw));
     if (!parsed.success) {
+      logOpenAiFallback("generateComparisonReport", parsed.error.message);
       return { ...fallback, provider: "deterministic-fallback" };
     }
     return { ...parsed.data, provider: "openai" };
-  } catch {
+  } catch (err) {
+    logOpenAiFallback("generateComparisonReport", err);
     return { ...fallback, provider: "deterministic-fallback" };
   }
 }
@@ -759,11 +1032,254 @@ export async function draftClientFollowUp(
     });
     const text = completion.choices[0]?.message?.content?.trim();
     if (!text) {
+      logOpenAiFallback("draftClientFollowUp", "Empty completion content");
       return { draft: deterministicDraft, provider: "deterministic-fallback" };
     }
     return { draft: text, provider: "openai" };
-  } catch {
+  } catch (err) {
+    logOpenAiFallback("draftClientFollowUp", err);
     return { draft: deterministicDraft, provider: "deterministic-fallback" };
+  }
+}
+
+function buildDeterministicConciergeReply(input: {
+  agent: { full_name: string; business_name?: string | null; market_focus: string };
+  message: string;
+  history: ChatHistoryItem[];
+  previousCriteria?: Partial<ExtractedSearchCriteria>;
+  criteria: ExtractedSearchCriteria;
+  matches: ApartmentMatchResult[];
+  followUpQuestions: string[];
+}): string {
+  const prev = input.previousCriteria;
+  const curr = input.criteria;
+  const newlyCaptured: string[] = [];
+
+  if (
+    curr.bedroom_count !== null &&
+    curr.bedroom_count !== (prev?.bedroom_count ?? null)
+  ) {
+    newlyCaptured.push(
+      curr.bedroom_count === 0 ? "Studio layout" : `${curr.bedroom_count}-bedroom`
+    );
+  }
+  if (curr.budget_max && curr.budget_max !== (prev?.budget_max ?? null)) {
+    newlyCaptured.push(`under $${curr.budget_max.toLocaleString()}/mo`);
+  }
+  if (
+    curr.pet_requirements &&
+    curr.pet_requirements !== (prev?.pet_requirements ?? null)
+  ) {
+    newlyCaptured.push(curr.pet_requirements.toLowerCase());
+  }
+  if (
+    curr.parking_requirements &&
+    curr.parking_requirements !== (prev?.parking_requirements ?? null)
+  ) {
+    newlyCaptured.push(`${curr.parking_requirements.toLowerCase()} parking`);
+  }
+  if (curr.move_in_date && curr.move_in_date !== (prev?.move_in_date ?? null)) {
+    newlyCaptured.push(`${curr.move_in_date} move-in`);
+  }
+  if (
+    curr.commute_destination &&
+    curr.commute_destination !== (prev?.commute_destination ?? null)
+  ) {
+    newlyCaptured.push(`commute near ${curr.commute_destination}`);
+  }
+  const prevAreas = new Set([
+    ...(prev?.preferred_cities ?? []),
+    ...(prev?.preferred_neighborhoods ?? []),
+  ]);
+  const newAreas = [
+    ...curr.preferred_neighborhoods,
+    ...curr.preferred_cities,
+  ].filter((a) => !prevAreas.has(a));
+  if (newAreas.length > 0) {
+    newlyCaptured.push(newAreas.join(", "));
+  }
+  const prevAmenities = new Set(prev?.amenities ?? []);
+  const newAmenities = curr.amenities.filter((a) => !prevAmenities.has(a));
+  if (newAmenities.length > 0) {
+    newlyCaptured.push(newAmenities.join(", "));
+  }
+
+  const priorAssistantMatchTurns = input.history.filter(
+    (m, idx) =>
+      m.role === "assistant" &&
+      (idx > 0 || m.content.includes("?")) &&
+      !/couldn't process|network/i.test(m.content)
+  ).length;
+
+  const lowerMsg = input.message.toLowerCase();
+  const topMatches = input.matches.slice(0, 3);
+  const strongMatches = input.matches.filter((m) => m.hard_requirement_passed);
+
+  // Check if renter is asking a specific follow-up question about properties / specials / parking / pets
+  const mentionedMatch = input.matches.find((m) =>
+    lowerMsg.includes(m.property.property_name.toLowerCase())
+  );
+  const asksSpecials = /\b(special|deal|concession|free\s+rent|move-in\s+cost)\b/i.test(
+    input.message
+  );
+  const asksParking = /\b(parking|garage|carport|covered)\b/i.test(input.message);
+  const asksPets = /\b(pet|dog|cat|breed|weight)\b/i.test(input.message);
+
+  const paragraphs: string[] = [];
+
+  if (mentionedMatch && (asksSpecials || asksParking || asksPets || /\?/.test(input.message))) {
+    const p = mentionedMatch.property;
+    const minRent =
+      mentionedMatch.matching_floor_plans[0]?.pricing_min ?? p.min_rent;
+    const rentPart = minRent ? `starting around $${minRent.toLocaleString()}/mo` : "pricing on request";
+    const details: string[] = [];
+    if (p.parking_information) details.push(`Parking: ${p.parking_information}`);
+    if (p.pet_policy) details.push(`Pets: ${p.pet_policy}`);
+    if (p.active_special) details.push(`Special: ${p.active_special}`);
+    paragraphs.push(
+      `Here is what we have on file for ${p.property_name} (${p.neighborhood || p.city}, ${rentPart}, status: ${mentionedMatch.verification_status.replace("_", " ")}): ${details.join(" · ") || p.amenities.slice(0, 4).join(", ")}.`
+    );
+  } else if ((asksSpecials || asksParking) && newlyCaptured.length === 0 && topMatches.length > 0) {
+    const breakdown = topMatches
+      .map((m) => {
+        const p = m.property;
+        const bits: string[] = [];
+        if (asksParking && p.parking_information) {
+          bits.push(`Parking: ${p.parking_information}`);
+        }
+        if (asksSpecials) {
+          bits.push(
+            p.active_special
+              ? `Special: ${p.active_special}`
+              : "No active concession currently recorded"
+          );
+        }
+        return `• ${p.property_name} (${p.neighborhood || p.city}): ${bits.join(" · ")}`;
+      })
+      .join("\n");
+    paragraphs.push(
+      `Here is how your top matches compare from our verified database records:\n${breakdown}`
+    );
+  } else if (priorAssistantMatchTurns === 0) {
+    const highlights = topMatches
+      .map((m) => {
+        const rent =
+          m.matching_floor_plans[0]?.pricing_min ?? m.property.min_rent;
+        const rentStr = rent ? `est. from $${rent.toLocaleString()}/mo` : "pricing on request";
+        return `${m.property.property_name} (${m.property.neighborhood || m.property.city}, ${rentStr})`;
+      })
+      .join("; ");
+    const leadLine =
+      strongMatches.length > 0
+        ? `I found ${strongMatches.length} DFW ${strongMatches.length === 1 ? "community" : "communities"} fitting your search — top options include ${highlights}.`
+        : `Here are ${topMatches.length} closest DFW options to compare based on what you shared: ${highlights}.`;
+    paragraphs.push(leadLine);
+    paragraphs.push(
+      "Note: listed rents reflect recorded snapshots (marked VERIFIED, NEEDS CONFIRMATION, or OUTDATED below) and are confirmed live with each leasing desk before you apply."
+    );
+  } else if (newlyCaptured.length > 0) {
+    const topPick = topMatches[0];
+    const topStr = topPick
+      ? ` ${strongMatches.length} ${strongMatches.length === 1 ? "community" : "communities"} fit best right now, led by ${topPick.property.property_name} (${topPick.property.neighborhood || topPick.property.city}${(topPick.matching_floor_plans[0]?.pricing_min ?? topPick.property.min_rent) ? `, est. from $${(topPick.matching_floor_plans[0]?.pricing_min ?? topPick.property.min_rent)!.toLocaleString()}/mo` : ""}).`
+      : "";
+    paragraphs.push(`Got it — updated your search with ${newlyCaptured.join(", ")}.${topStr}`);
+  } else {
+    const topPick = topMatches[0];
+    paragraphs.push(
+      topPick
+        ? `Your shortlist is dialed in with ${strongMatches.length || topMatches.length} DFW options below, led by ${topPick.property.property_name}. Feel free to ask about parking, specials, or neighborhood trade-offs for any property.`
+        : "Your search summary is up to date. Share any other priorities (commute time, amenities, or target move-in date) and I'll refine the list."
+    );
+  }
+
+  if (input.followUpQuestions.length > 0) {
+    paragraphs.push(`One quick question: ${input.followUpQuestions[0]}`);
+  } else {
+    paragraphs.push(
+      `Check "Compare" on any favorites below or share your info on the right so ${input.agent.full_name} can verify today's specials and set up tours.`
+    );
+  }
+
+  return paragraphs.join("\n\n");
+}
+
+/**
+ * 9. generateConciergeReply
+ * Generates a natural, non-repetitive conversational reply grounded strictly in
+ * verified property records and current multi-turn history.
+ */
+export async function generateConciergeReply(input: {
+  agent: { full_name: string; business_name?: string | null; market_focus: string };
+  message: string;
+  history: ChatHistoryItem[];
+  previousCriteria?: Partial<ExtractedSearchCriteria>;
+  criteria: ExtractedSearchCriteria;
+  matches: ApartmentMatchResult[];
+  followUpQuestions: string[];
+}): Promise<{ reply: string; provider: AiProviderMode }> {
+  const deterministicReply = buildDeterministicConciergeReply(input);
+  const client = getOpenAiClient();
+  if (!client) {
+    return { reply: deterministicReply, provider: "deterministic-fallback" };
+  }
+
+  const priorAssistantTurns = getPriorAssistantMessages(input.history).length;
+  const compactMatches = input.matches.slice(0, 4).map((m) => ({
+    property_name: m.property.property_name,
+    neighborhood: m.property.neighborhood,
+    city: m.property.city,
+    starting_rent:
+      m.matching_floor_plans[0]?.pricing_min ?? m.property.min_rent,
+    max_rent:
+      m.matching_floor_plans[0]?.pricing_max ?? m.property.max_rent,
+    verification_status: m.verification_status,
+    active_special: m.property.active_special,
+    parking_information: m.property.parking_information,
+    pet_policy: m.property.pet_policy,
+    amenities: m.property.amenities.slice(0, 6),
+    hard_requirement_passed: m.hard_requirement_passed,
+    mismatch_reasons: m.mismatch_reasons,
+  }));
+
+  try {
+    const completion = await client.chat.completions.create({
+      model: getModelName(),
+      temperature: 0.35,
+      messages: [
+        {
+          role: "system",
+          content: `You are the warm, helpful AI Apartment Concierge assisting licensed locator ${input.agent.full_name} (${input.agent.business_name || "independent DFW locator"}) in ${input.agent.market_focus}.
+STRICT RULES:
+- Respond directly and naturally to the renter's latest message while building on recent_history. NEVER repeat your previous message structure or opening sentence verbatim.
+- Ground every property name, rent range, special, parking detail, and pet policy STRICTLY in grounded_matches. NEVER fabricate prices, availability, concessions, or fees.
+- On the first results turn (prior_assistant_turns === 0) or if a top match is NEEDS_CONFIRMATION or OUTDATED, briefly mention in one natural sentence that listed prices are database snapshots subject to leasing-office confirmation. Do NOT paste a long repetitive disclaimer on subsequent turns.
+- Highlight 2-3 specific communities from grounded_matches by name with starting rent and key fit/trade-off when relevant.
+- Ask at most ONE brief follow-up question ONLY if suggested_follow_ups is non-empty; otherwise invite the renter to ask about specific communities, compare favorites below, or submit their contact info on the right for live rate checks and tours.
+- Fair Housing compliant. Keep response crisp and mobile-friendly (under 115 words).`,
+        },
+        {
+          role: "user",
+          content: JSON.stringify({
+            prior_assistant_turns: priorAssistantTurns,
+            recent_history: input.history.slice(-8),
+            latest_renter_message: input.message,
+            current_criteria: input.criteria,
+            grounded_matches: compactMatches,
+            suggested_follow_ups: input.followUpQuestions.slice(0, 1),
+          }),
+        },
+      ],
+    });
+
+    const text = completion.choices[0]?.message?.content?.trim();
+    if (!text) {
+      logOpenAiFallback("generateConciergeReply", "Empty completion content");
+      return { reply: deterministicReply, provider: "deterministic-fallback" };
+    }
+    return { reply: text, provider: "openai" };
+  } catch (err) {
+    logOpenAiFallback("generateConciergeReply", err);
+    return { reply: deterministicReply, provider: "deterministic-fallback" };
   }
 }
 
