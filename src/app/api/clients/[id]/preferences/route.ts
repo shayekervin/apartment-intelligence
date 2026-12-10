@@ -1,0 +1,41 @@
+import { NextResponse } from "next/server";
+import { getCurrentAgentSession } from "@/lib/auth/service";
+import { upsertRenterPreferences } from "@/lib/services/crm";
+import { extractedPreferencesSchema } from "@/lib/validations/schemas";
+
+export async function PUT(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const session = await getCurrentAgentSession();
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { id } = await context.params;
+  try {
+    const body = await request.json();
+    const parsed = extractedPreferencesSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          error:
+            parsed.error.issues[0]?.message || "Invalid preferences payload.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const preferences = await upsertRenterPreferences(
+      session.authUserId,
+      session.profile.id,
+      id,
+      parsed.data
+    );
+    return NextResponse.json({ preferences });
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Failed to save preferences.";
+    return NextResponse.json({ error: message }, { status: 400 });
+  }
+}

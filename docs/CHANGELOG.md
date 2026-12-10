@@ -1,0 +1,43 @@
+# Development Changelog
+
+All notable architectural and feature milestones for **Project Apartment Intelligence** are recorded here.
+
+---
+
+## [1.2.0-trec-and-commissions] — 2026-12-10
+### Added & Verified
+- **Texas Real Estate Commission (TREC) Brokerage Compliance (`0006_trec_compliance_and_locator_commissions.sql`):**
+  - Added `trec_license_number`, `sponsoring_broker_name`, `iabs_url`, and `consumer_protection_url` to `public.profiles`, editable in `/dashboard/settings`.
+  - Added `<TrecComplianceFooter />` displaying agent license, sponsoring broker, TREC Consumer Protection Notice link, and TREC Information About Brokerage Services (IABS) link across `/search/[agentSlug]` and `/comparisons/[shareToken]`.
+- **Private Locator-Only Commission & Guest-Card Intelligence (`public.property_locator_notes`):**
+  - Added Send %, Escort %, flat bonus, management company, minimum income multiplier, and guest-card registration rules visible inside `/dashboard/properties`, `/dashboard/properties/[id]`, and `/dashboard/search`.
+  - Enforced `REVOKE ALL FROM anon` + `FORCE ROW LEVEL SECURITY` (`TO authenticated`) so renters can never read locator commission rates or payout rules.
+
+## [1.1.0-supabase-cloud] — 2026-12-09
+### Added & Verified
+- Provisioned dedicated Supabase Cloud project **`apartment-intelligence`** (`iyfsfnsmsqtktiihnvet`, region `us-east-2`) in organization **`ShayeOS`**.
+- Deployed 5 PostgreSQL migrations (`0001_initial_schema`, `0002_rls_policies`, `0003_seed_demo_dfw_properties`, `0004_supabase_auth_and_public_rpcs`, `0005_revoke_anon_private_table_grants`) to Supabase Cloud:
+  - Added `private.handle_new_auth_user` trigger on `auth.users` for atomic profile & unique slug creation upon Supabase Auth signup.
+  - Added capability-gated `public.get_public_agent_by_slug`, `public.get_public_comparison_by_token`, and consent-enforced `public.capture_public_concierge_lead` RPCs so zero `service_role` keys are required in application servers.
+  - Revoked default `anon` table privileges on all 11 private CRM and comparison tables for defense-in-depth alongside `FORCE ROW LEVEL SECURITY`.
+- Configured `.env.local` with `https://iyfsfnsmsqtktiihnvet.supabase.co` and modern publishable key (`sb_publishable_...`), wired all 7 server domain modules to `@supabase/ssr`, and verified live multi-account Supabase JWT RLS isolation (`Alpha clients: 1`, `Bravo clients: 0`, cross-tenant spoofed insert rejected by Postgres RLS).
+
+## [1.0.0-mvp] — 2026-12-09
+### Verified & Fixed (Sprint 6 UAT)
+- Completed automated Vitest integration & security verification (`tests/mvp-acceptance-and-security.test.ts`):
+  - Full 15-step end-to-end MVP workflow (Agent signup -> login -> empty dashboard -> Renter Concierge conversational intake -> consent lead capture -> CRM client & preferences -> AI search & matching -> property verification -> shareable comparison report -> public token read -> follow-up draft & persistence).
+  - Multi-agent PostgreSQL Row Level Security (`auth.uid()`) isolation tests proving cross-tenant reads return 0 rows, spoofed `agent_id` inserts throw RLS violations, and `DRAFT` comparison reports remain hidden from anonymous readers.
+  - Outdated pricing (`OUTDATED` >30d), missing property rent handling (zero fabricated pricing), archive-before-delete safeguard, and Zod validation tests.
+- Completed live browser User Acceptance Testing and `390x844` mobile viewport verification across `/`, `/signup`, `/dashboard`, `/search/[agentSlug]`, `/dashboard/clients/[id]`, `/dashboard/comparisons`, and `/comparisons/[shareToken]`.
+- Fixed 3 post-UAT polish items discovered during live browser testing:
+  1. Scoped `summarizeClientConversation` to renter turns / validated criteria and tightened pet-noun word boundaries so words like `"labeled"` or assistant greetings (`"Dallas–Fort Worth"`) never leak into activity brief summaries.
+  2. Aligned displayed match cards count with header count on `/dashboard/clients/[id]`.
+  3. Updated Tailwind `fontFamily.sans` stack (`Inter, Segoe UI, system-ui, sans-serif`) so browsers always render geometric sans-serif without falling back on undefined CSS custom properties.
+
+## [0.2.0-mvp-sprints-1-to-5] — 2026-12-09
+### Added
+- Implemented Sprints 1 through 5 across PostgreSQL schema + RLS migrations, Auth, CRM, AI Locator Engine, Property Intelligence Studio, Renter Concierge, Shareable Comparison Reports, and Public Marketing/Compliance routes.
+
+## [0.1.0-init] — 2026-12-09
+### Added
+- Initialized project workspace at `scratch/apartment-intelligence` and authored baseline `/docs/*` specification suite.

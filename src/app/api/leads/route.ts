@@ -1,0 +1,49 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { getCurrentAgentSession } from "@/lib/auth/service";
+import { listLeads, updateLeadStatus } from "@/lib/services/crm";
+
+const leadPatchSchema = z.object({
+  id: z.string().uuid(),
+  status: z.enum(["NEW", "CONTACTED", "QUALIFIED", "CONVERTED", "ARCHIVED"]),
+});
+
+export async function GET() {
+  const session = await getCurrentAgentSession();
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const leads = await listLeads(session.authUserId);
+  return NextResponse.json({ leads });
+}
+
+export async function PATCH(request: Request) {
+  const session = await getCurrentAgentSession();
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const body = await request.json();
+    const parsed = leadPatchSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Invalid lead update." },
+        { status: 400 }
+      );
+    }
+    const lead = await updateLeadStatus(
+      session.authUserId,
+      parsed.data.id,
+      parsed.data.status
+    );
+    if (!lead) {
+      return NextResponse.json({ error: "Lead not found." }, { status: 404 });
+    }
+    return NextResponse.json({ lead });
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Failed to update lead.";
+    return NextResponse.json({ error: message }, { status: 400 });
+  }
+}

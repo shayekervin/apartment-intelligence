@@ -1,0 +1,462 @@
+import { beforeAll, afterAll, describe, expect, it } from "vitest";
+import { resetPgDatabaseForTests, withAnonDb, withTenantDb } from "@/lib/db";
+import {
+  authenticateAgent,
+  getPublicAgentBySlug,
+  registerAgentAccount,
+  updateAgentProfile,
+} from "@/lib/auth/service";
+import {
+  addInteractionRecord,
+  createClientRecord,
+  deleteClientSafely,
+  getClientProfileBundle,
+  listClients,
+  listLeads,
+  updateClientRecord,
+} from "@/lib/services/crm";
+import {
+  draftClientFollowUp,
+  executeAndPersistAgentSearch,
+  extractRenterPreferences,
+} from "@/lib/services/ai-locator";
+import {
+  createSharedProperty,
+  listPublicActiveProperties,
+  listSharedPropertiesForAgent,
+  recordPropertyVerificationAndPricing,
+  upsertPropertyLocatorNotes,
+} from "@/lib/services/properties";
+import {
+  capturePublicConciergeLead,
+  runPublicConciergeTurn,
+} from "@/lib/services/concierge";
+import {
+  createComparisonReportRecord,
+  getPublicComparisonByShareToken,
+} from "@/lib/services/comparisons";
+import { getDashboardOverview } from "@/lib/services/dashboard";
+import {
+  conciergeLeadCaptureSchema,
+  signupSchema,
+} from "@/lib/validations/schemas";
+
+describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination Tests", () => {
+  beforeAll(async () => {
+    process.env.PAI_TEST_DB_URI = "memory://";
+    await resetPgDatabaseForTests();
+  });
+
+  afterAll(async () => {
+    await resetPgDatabaseForTests();
+  });
+
+  it("executes the complete 15-step MVP vertical slice end to end with persistence", async () => {
+    // 1. Agent registers
+    const registered = await registerAgentAccount(
+      {
+        fullName: "Hannah Brooks",
+        email: "hannah@dfwlocators.test",
+        password: "StrongPassword123!",
+        businessName: "Brooks DFW Apartment Locating",
+        phone: "(214) 555-0170",
+        agentSlug: "hannah-brooks",
+      },
+      { skipCookie: true }
+    );
+    expect(registered.profile.agent_slug).toBe("hannah-brooks");
+
+    // 2. Agent logs in
+    const loggedIn = await authenticateAgent(
+      "hannah@dfwlocators.test",
+      "StrongPassword123!",
+      { skipCookie: true }
+    );
+    expect(loggedIn.authUserId).toBe(registered.authUserId);
+
+    // 3. Agent accesses private dashboard (initially zeroed, no fake numbers)
+    const initialOverview = await getDashboardOverview(loggedIn.authUserId);
+    expect(initialOverview.counts.activeClients).toBe(0);
+    expect(initialOverview.counts.activeLeads).toBe(0);
+    expect(initialOverview.counts.sharedPropertiesCatalog).toBeGreaterThanOrEqual(8);
+
+    // 4. Public Renter Concierge link resolves only safe public branding fields
+    const publicProfile = await getPublicAgentBySlug("hannah-brooks");
+    expect(publicProfile).not.toBeNull();
+    expect(publicProfile?.full_name).toBe("Hannah Brooks");
+    expect((publicProfile as unknown as Record<string, unknown>)["auth_user_id"]).toBeUndefined();
+
+    // 5 & 6. Renter completes conversational intake & system extracts structured preferences
+    const intakeText =
+      "I’m moving to Dallas in February. I work downtown and want a one-bedroom under $1,500. I need covered parking and a gym.";
+    const conciergeTurn = await runPublicConciergeTurn({
+      agentSlug: "hannah-brooks",
+      message: intakeText,
+    });
+
+    expect(conciergeTurn.criteria.preferred_cities).toContain("Dallas");
+    expect(conciergeTurn.criteria.move_in_date).toBe("February");
+    expect(conciergeTurn.criteria.bedroom_count).toBe(1);
+    expect(conciergeTurn.criteria.budget_max).toBe(1500);
+    expect(conciergeTurn.criteria.parking_requirements).toBe("Covered");
+    expect(conciergeTurn.criteria.amenities).toContain("Gym");
+    expect(conciergeTurn.criteria.commute_destination).toBe("Downtown Dallas");
+    expect(conciergeTurn.matches.length).toBeGreaterThan(0);
+
+    const topMatchId = conciergeTurn.matches[0].property_id;
+
+    // Renter opts in with explicit consent & requests tour
+    const captured = await capturePublicConciergeLead({
+      agentSlug: "hannah-brooks",
+      fullName: "Marcus Vance",
+      email: "marcus.vance@renter.test",
+      phone: "(972) 555-0192",
+      consentGranted: true,
+      consentText:
+        "I consent to sharing my preferences and contact details with Hannah Brooks.",
+      criteria: conciergeTurn.criteria,
+      transcript: `Renter: ${intakeText}`,
+      requestedTourPropertyId: topMatchId,
+      preferredTourDate: "2027-02-05",
+    });
+    expect(captured.clientId).toBeTruthy();
+    expect(captured.tourId).toBeTruthy();
+
+    // 7. Agent sees the renter in their CRM & Leads queue
+    const leads = await listLeads(loggedIn.authUserId);
+    expect(leads.length).toBe(1);
+    expect(leads[0].client_name).toBe("Marcus Vance");
+    expect(leads[0].consent_status).toBe("GRANTED");
+
+    const bundle = await getClientProfileBundle(
+      loggedIn.authUserId,
+      captured.clientId
+    );
+    expect(bundle).not.toBeNull();
+    expect(bundle?.preferences?.budget_max).toBe(1500);
+    expect(bundle?.tours.length).toBe(1);
+
+    // 8, 9 & 10. Agent searches available properties, AI identifies matching apartments, agent reviews explanations
+    const searchExecution = await executeAndPersistAgentSearch(
+      loggedIn.authUserId,
+      loggedIn.profile.id,
+      {
+        clientId: captured.clientId,
+        rawConversation: intakeText,
+      }
+    );
+    expect(searchExecution.matches.length).toBeGreaterThan(0);
+    // Verify top matches pass hard requirements (<=$1500, 1BR, covered parking, gym)
+    const firstMatch = searchExecution.matches[0];
+    expect(firstMatch.hard_requirement_passed).toBe(true);
+    expect(firstMatch.match_explanation.length).toBeGreaterThan(20);
+
+    // 11. Agent verifies property information on a NEEDS_CONFIRMATION community
+    const allProps = await listSharedPropertiesForAgent(loggedIn.authUserId);
+    const needsConfProp = allProps.find(
+      (p) => p.effective_verification_status === "NEEDS_CONFIRMATION"
+    );
+    expect(needsConfProp).toBeDefined();
+
+    const verifiedProp = await recordPropertyVerificationAndPricing(
+      loggedIn.authUserId,
+      needsConfProp!.id,
+      {
+        verification_status: "VERIFIED",
+        source_name: "Direct Phone Audit with Leasing Manager",
+        source_type: "LEASING_OFFICE",
+        minimum_price: 1410,
+        maximum_price: 2050,
+        special_offer: "4 weeks free confirmed today",
+        fee_notes: "Verified: $65 app fee, $150 admin fee",
+      }
+    );
+    expect(verifiedProp?.effective_verification_status).toBe("VERIFIED");
+
+    // 12. Agent creates a shareable comparison report
+    const comparison = await createComparisonReportRecord(
+      loggedIn.authUserId,
+      loggedIn.profile.id,
+      {
+        client_id: captured.clientId,
+        title: "Marcus Vance — Downtown Dallas Commute Shortlist",
+        properties: [
+          {
+            property_id: firstMatch.property_id,
+            agent_notes: "Walking distance to Katy Trail and includes covered garage.",
+          },
+          {
+            property_id: verifiedProp!.id,
+            agent_notes: "Freshly confirmed 4 weeks free concession today.",
+          },
+        ],
+      }
+    );
+    expect(comparison.share_token.length).toBeGreaterThanOrEqual(24);
+
+    // 13. Renter opens the public report using share_token
+    const publicReport = await getPublicComparisonByShareToken(
+      comparison.share_token
+    );
+    expect(publicReport).not.toBeNull();
+    expect(publicReport?.items.length).toBe(2);
+    expect(publicReport?.items[0].agent_notes).toContain("Katy Trail");
+    expect(publicReport?.agent?.full_name).toBe("Hannah Brooks");
+
+    // 14. Agent drafts & records follow-up activity
+    const followUpDraft = await draftClientFollowUp(
+      bundle!.client,
+      searchExecution.matches.map((m) => ({
+        property_name: m.property.property_name,
+        city: m.property.city,
+        verification_status: m.verification_status,
+      })),
+      "sms"
+    );
+    expect(followUpDraft.draft).toContain("Marcus");
+
+    await addInteractionRecord(loggedIn.authUserId, loggedIn.profile.id, {
+      client_id: captured.clientId,
+      interaction_type: "SMS",
+      content: followUpDraft.draft,
+    });
+
+    // 15. Verify all records persist accurately in Dashboard Overview
+    const finalOverview = await getDashboardOverview(loggedIn.authUserId);
+    expect(finalOverview.counts.activeLeads).toBe(1);
+    expect(finalOverview.counts.activeClients).toBe(1);
+    expect(finalOverview.counts.searchesInProgress).toBeGreaterThanOrEqual(2);
+    expect(finalOverview.counts.upcomingTours).toBe(1);
+    expect(finalOverview.recentActivity.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("enforces strict PostgreSQL Row Level Security (RLS) isolation between two agent accounts", async () => {
+    const agentA = await registerAgentAccount(
+      {
+        fullName: "Agent Alpha",
+        email: "alpha@isolation.test",
+        password: "PasswordAlpha123!",
+        agentSlug: "agent-alpha",
+      },
+      { skipCookie: true }
+    );
+
+    const agentB = await registerAgentAccount(
+      {
+        fullName: "Agent Bravo",
+        email: "bravo@isolation.test",
+        password: "PasswordBravo123!",
+        agentSlug: "agent-bravo",
+      },
+      { skipCookie: true }
+    );
+
+    const alphaClient = await createClientRecord(
+      agentA.authUserId,
+      agentA.profile.id,
+      {
+        full_name: "Private Alpha Renter",
+        email: "secret@alpha.test",
+        budget_max: 1800,
+        notes: "Confidential client notes owned by Agent Alpha",
+      }
+    );
+
+    // Agent B listing clients sees ZERO of Agent A's records
+    const bravoClients = await listClients(agentB.authUserId, {
+      includeArchived: true,
+    });
+    expect(bravoClients.length).toBe(0);
+
+    // Agent B attempting to load Agent A's client by UUID receives null
+    const crossRead = await getClientProfileBundle(
+      agentB.authUserId,
+      alphaClient.id
+    );
+    expect(crossRead).toBeNull();
+
+    // Agent B attempting a raw SQL query inside their authenticated RLS transaction gets 0 rows
+    const rawSelect = await withTenantDb(agentB.authUserId, (tx) =>
+      tx.query("SELECT * FROM public.clients WHERE id = $1", [alphaClient.id])
+    );
+    expect(rawSelect.rows.length).toBe(0);
+
+    // Agent B attempting to spoof Agent A's agent_id on INSERT is rejected by PostgreSQL RLS!
+    await expect(
+      withTenantDb(agentB.authUserId, (tx) =>
+        tx.query(
+          "INSERT INTO public.clients (agent_id, full_name) VALUES ($1, $2)",
+          [agentA.profile.id, "Spoofed Insert"]
+        )
+      )
+    ).rejects.toThrow(/row-level security/i);
+
+    // Anonymous role (`anon`) attempting to read `clients` or `leads` is denied
+    await expect(
+      withAnonDb((tx) => tx.query("SELECT * FROM public.clients"))
+    ).rejects.toThrow();
+
+    // Draft comparisons are invisible on public share token endpoint
+    const sharedProps = await listSharedPropertiesForAgent(agentA.authUserId);
+    const draftComp = await createComparisonReportRecord(
+      agentA.authUserId,
+      agentA.profile.id,
+      {
+        title: "Private Draft Comparison",
+        status: "DRAFT",
+        properties: [{ property_id: sharedProps[0].id }],
+      }
+    );
+    const anonDraftAttempt = await getPublicComparisonByShareToken(
+      draftComp.share_token
+    );
+    expect(anonDraftAttempt).toBeNull();
+
+    // TREC disclosures expose cleanly on public slug, while private locator
+    // commissions are strictly hidden from anon/renters!
+    await updateAgentProfile(agentA.authUserId, {
+      fullName: "Agent Alpha",
+      agentSlug: "agent-alpha",
+      trecLicenseNumber: "0812345",
+      sponsoringBrokerName: "Lone Star Brokerage LLC",
+      iabsUrl: "https://example.com/alpha-iabs.pdf",
+    });
+    const pubAlpha = await getPublicAgentBySlug("agent-alpha");
+    expect(pubAlpha?.trec_license_number).toBe("0812345");
+    expect(pubAlpha?.sponsoring_broker_name).toBe("Lone Star Brokerage LLC");
+    expect(pubAlpha?.iabs_url).toBe("https://example.com/alpha-iabs.pdf");
+
+    await upsertPropertyLocatorNotes(agentA.authUserId, sharedProps[0].id, {
+      management_company: "Cortland",
+      send_commission_pct: 50,
+      escort_commission_pct: 125,
+      guest_card_rules: "Confidential locator payout rule",
+    });
+
+    const agentViewProps = await listSharedPropertiesForAgent(agentA.authUserId);
+    const targetAgentProp = agentViewProps.find((p) => p.id === sharedProps[0].id);
+    expect(targetAgentProp?.locator_notes?.escort_commission_pct).toBe(125);
+
+    const publicProps = await listPublicActiveProperties();
+    const targetPublicProp = publicProps.find((p) => p.id === sharedProps[0].id);
+    expect(targetPublicProp?.locator_notes).toBeUndefined();
+
+    // Direct SQL query on property_locator_notes under ROLE anon is blocked
+    await expect(
+      withAnonDb((tx) => tx.query("SELECT * FROM public.property_locator_notes"))
+    ).rejects.toThrow();
+  });
+
+  it("flags outdated pricing, missing property pricing, archive safeguards, and invalid inputs without hallucinating", async () => {
+    const agent = await registerAgentAccount(
+      {
+        fullName: "Compliance Tester",
+        email: "compliance@dfw.test",
+        password: "CompliancePassword123!",
+      },
+      { skipCookie: true }
+    );
+
+    // Create a property with NO floor-plan pricing to test missing-data resilience
+    const unpriced = await createSharedProperty(agent.authUserId, {
+      property_name: "Unpriced Oak Lawn Flats",
+      address: "4100 Oak Lawn Ave",
+      city: "Dallas",
+      postal_code: "75219",
+      neighborhood: "Oak Lawn",
+      amenities: ["Gym", "Covered Parking"],
+      verification_status: "NEEDS_CONFIRMATION",
+    });
+    expect(unpriced.min_rent).toBeNull();
+
+    // Run search against catalog (includes OUTDATED Addison Circle seed + unpriced community)
+    const searchRes = await executeAndPersistAgentSearch(
+      agent.authUserId,
+      agent.profile.id,
+      {
+        criteriaOverrides: {
+          budget_max: 1500,
+          amenities: ["Gym"],
+        },
+      }
+    );
+
+    // Verify Addison Circle (>45 days stale) is explicitly flagged OUTDATED
+    const outdatedMatch = searchRes.matches.find((m) =>
+      m.property.property_name.includes("Addison Circle Parkside")
+    );
+    expect(outdatedMatch).toBeDefined();
+    expect(outdatedMatch?.verification_status).toBe("OUTDATED");
+    expect(
+      outdatedMatch?.mismatch_reasons.some((r) => r.includes("OUTDATED"))
+    ).toBe(true);
+
+    // Verify unpriced property never invents a fake rent number
+    const unpricedMatch = searchRes.matches.find(
+      (m) => m.property_id === unpriced.id
+    );
+    expect(unpricedMatch).toBeDefined();
+    expect(unpricedMatch?.property.min_rent).toBeNull();
+    expect(
+      unpricedMatch?.mismatch_reasons.some((r) =>
+        r.toLowerCase().includes("pricing is missing")
+      )
+    ).toBe(true);
+
+    // Verify every matched property_id actually exists in database (zero hallucinated communities)
+    const catalogIds = new Set(
+      (await listSharedPropertiesForAgent(agent.authUserId)).map((p) => p.id)
+    );
+    for (const m of searchRes.matches) {
+      expect(catalogIds.has(m.property_id)).toBe(true);
+    }
+
+    // Verify archive-before-delete safeguard
+    const testClient = await createClientRecord(
+      agent.authUserId,
+      agent.profile.id,
+      { full_name: "Safeguard Client" }
+    );
+    const prematureDelete = await deleteClientSafely(
+      agent.authUserId,
+      testClient.id
+    );
+    expect(prematureDelete.deleted).toBe(false);
+
+    await updateClientRecord(agent.authUserId, testClient.id, {
+      is_archived: true,
+    });
+    const archivedDelete = await deleteClientSafely(
+      agent.authUserId,
+      testClient.id
+    );
+    expect(archivedDelete.deleted).toBe(true);
+
+    // Verify invalid inputs & missing consent are rejected by Zod schemas
+    expect(
+      signupSchema.safeParse({
+        fullName: "A",
+        email: "not-an-email",
+        password: "short",
+      }).success
+    ).toBe(false);
+
+    // Regression check: words like "labeled" must never false-match "lab" pet,
+    // and AI Assistant greetings must not leak into renter brief summaries
+    const trickyExtract = await extractRenterPreferences(
+      "Rates are labeled verified for a 1-bedroom in Dallas under $1,500."
+    );
+    expect(trickyExtract.preferences.pet_requirements).toBeNull();
+
+    const extracted = await extractRenterPreferences("1BR in Dallas under $1500");
+    expect(
+      conciergeLeadCaptureSchema.safeParse({
+        fullName: "No Consent User",
+        email: "noconsent@test.com",
+        consentGranted: false,
+        consentText: "Declined",
+        criteria: extracted.preferences,
+      }).success
+    ).toBe(false);
+  });
+});

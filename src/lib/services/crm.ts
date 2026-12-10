@@ -1,0 +1,1151 @@
+import { withTenantDb } from "@/lib/db";
+import {
+  createSupabaseServerClient,
+  isSupabaseServerConfigured,
+} from "@/lib/supabase/server";
+import type {
+  ClientRecord,
+  ClientStatus,
+  ComparisonReportRecord,
+  ExtractedSearchCriteria,
+  InteractionRecord,
+  LeadRecord,
+  LeadStatus,
+  RenterPreferencesRecord,
+  SearchRecord,
+  TaskRecord,
+  TaskStatus,
+  TourRecord,
+  TourStatus,
+} from "@/types/domain";
+
+export interface ListClientsOptions {
+  search?: string;
+  status?: string;
+  includeArchived?: boolean;
+}
+
+export async function listClients(
+  authUserId: string,
+  options: ListClientsOptions = {}
+): Promise<ClientRecord[]> {
+  if (isSupabaseServerConfigured()) {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) return [];
+
+    let query = supabase
+      .from("clients")
+      .select("*")
+      .order("updated_at", { ascending: false });
+
+    if (!options.includeArchived) {
+      query = query.eq("is_archived", false);
+    }
+    if (options.status && options.status !== "ALL") {
+      query = query.eq("status", options.status);
+    }
+
+    const { data, error } = await query;
+    if (error || !data) return [];
+
+    let rows = (data as ClientRecord[]).map((r) => ({
+      ...r,
+      bedroom_count: r.bedroom_count !== null ? Number(r.bedroom_count) : null,
+      bathroom_count: r.bathroom_count !== null ? Number(r.bathroom_count) : null,
+    }));
+
+    if (options.search && options.search.trim()) {
+      const q = options.search.trim().toLowerCase();
+      rows = rows.filter((r) =>
+        `${r.full_name} ${r.email || ""} ${r.phone || ""}`
+          .toLowerCase()
+          .includes(q)
+      );
+    }
+    return rows;
+  }
+
+  return withTenantDb(authUserId, async (tx) => {
+    const conditions: string[] = [];
+    const params: unknown[] = [];
+
+    if (!options.includeArchived) {
+      conditions.push("is_archived = FALSE");
+    }
+    if (options.status && options.status !== "ALL") {
+      params.push(options.status);
+      conditions.push(`status = $${params.length}`);
+    }
+    if (options.search && options.search.trim()) {
+      params.push(`%${options.search.trim()}%`);
+      conditions.push(
+        `(full_name ILIKE $${params.length} OR COALESCE(email, '') ILIKE $${params.length} OR COALESCE(phone, '') ILIKE $${params.length})`
+      );
+    }
+
+    const whereClause =
+      conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
+    const res = await tx.query<ClientRecord>(
+      `SELECT * FROM public.clients ${whereClause} ORDER BY updated_at DESC`,
+      params
+    );
+    return res.rows.map((r) => ({
+      ...r,
+      bedroom_count: r.bedroom_count !== null ? Number(r.bedroom_count) : null,
+      bathroom_count: r.bathroom_count !== null ? Number(r.bathroom_count) : null,
+    }));
+  });
+}
+
+export async function createClientRecord(
+  authUserId: string,
+  agentId: string,
+  input: {
+    full_name: string;
+    email?: string | null;
+    phone?: string | null;
+    status?: string;
+    move_in_date?: string | null;
+    budget_min?: number | null;
+    budget_max?: number | null;
+    preferred_locations?: string[];
+    bedroom_count?: number | null;
+    bathroom_count?: number | null;
+    notes?: string | null;
+  }
+): Promise<ClientRecord> {
+  if (isSupabaseServerConfigured()) {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) throw new Error("Supabase client unavailable.");
+
+    const { data: client, error } = await supabase
+      .from("clients")
+      .insert({
+        agent_id: agentId,
+        full_name: input.full_name.trim(),
+        email: input.email?.trim() || null,
+        phone: input.phone?.trim() || null,
+        status: input.status || "New Lead",
+        move_in_date: input.move_in_date?.trim() || null,
+        budget_min: input.budget_min ?? null,
+        budget_max: input.budget_max ?? null,
+        preferred_locations: input.preferred_locations ?? [],
+        bedroom_count: input.bedroom_count ?? null,
+        bathroom_count: input.bathroom_count ?? null,
+        notes: input.notes?.trim() || null,
+      })
+      .select("*")
+      .single();
+
+    if (error || !client) {
+      throw new Error(error?.message || "Failed to create client.");
+    }
+
+    await supabase.from("renter_preferences").upsert(
+      {
+        client_id: client.id,
+        agent_id: agentId,
+        preferred_neighborhoods: input.preferred_locations ?? [],
+        budget_min: input.budget_min ?? null,
+        budget_max: input.budget_max ?? null,
+        bedroom_count: input.bedroom_count ?? null,
+        bathroom_count: input.bathroom_count ?? null,
+        move_in_date: input.move_in_date?.trim() || null,
+        additional_requirements: input.notes?.trim() || null,
+      },
+      { onConflict: "client_id" }
+    );
+
+    await supabase.from("leads").insert({
+      agent_id: agentId,
+      client_id: client.id,
+      source: "MANUAL",
+      status: "NEW",
+      consent_status: "GRANTED",
+      consent_text: "Agent direct CRM entry",
+      intake_transcript: input.notes?.trim() || "Manual CRM client entry",
+    });
+
+    if (input.notes?.trim()) {
+      await supabase.from("interactions").insert({
+        agent_id: agentId,
+        client_id: client.id,
+        interaction_type: "NOTE",
+        content: input.notes.trim(),
+      });
+    }
+
+    return client as ClientRecord;
+  }
+
+  return withTenantDb(authUserId, async (tx) => {
+    const res = await tx.query<ClientRecord>(
+      `INSERT INTO public.clients (
+         agent_id, full_name, email, phone, status, move_in_date,
+         budget_min, budget_max, preferred_locations, bedroom_count,
+         bathroom_count, notes
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+       RETURNING *`,
+      [
+        agentId,
+        input.full_name.trim(),
+        input.email?.trim() || null,
+        input.phone?.trim() || null,
+        input.status || "New Lead",
+        input.move_in_date?.trim() || null,
+        input.budget_min ?? null,
+        input.budget_max ?? null,
+        input.preferred_locations ?? [],
+        input.bedroom_count ?? null,
+        input.bathroom_count ?? null,
+        input.notes?.trim() || null,
+      ]
+    );
+    const client = res.rows[0];
+
+    await tx.query(
+      `INSERT INTO public.renter_preferences (
+         client_id, agent_id, preferred_neighborhoods, budget_min, budget_max,
+         bedroom_count, bathroom_count, move_in_date, additional_requirements
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       ON CONFLICT (client_id) DO NOTHING`,
+      [
+        client.id,
+        agentId,
+        input.preferred_locations ?? [],
+        input.budget_min ?? null,
+        input.budget_max ?? null,
+        input.bedroom_count ?? null,
+        input.bathroom_count ?? null,
+        input.move_in_date?.trim() || null,
+        input.notes?.trim() || null,
+      ]
+    );
+
+    await tx.query(
+      `INSERT INTO public.leads (
+         agent_id, client_id, source, status, consent_status, consent_text, intake_transcript
+       ) VALUES ($1, $2, 'MANUAL', 'NEW', 'GRANTED', 'Agent direct CRM entry', $3)`,
+      [agentId, client.id, input.notes?.trim() || "Manual CRM client entry"]
+    );
+
+    if (input.notes?.trim()) {
+      await tx.query(
+        `INSERT INTO public.interactions (
+           agent_id, client_id, interaction_type, content
+         ) VALUES ($1, $2, 'NOTE', $3)`,
+        [agentId, client.id, input.notes.trim()]
+      );
+    }
+
+    return client;
+  });
+}
+
+export interface ClientProfileBundle {
+  client: ClientRecord;
+  preferences: RenterPreferencesRecord | null;
+  searches: Array<
+    SearchRecord & {
+      matches: Array<{
+        id: string;
+        property_id: string;
+        property_name: string;
+        city: string;
+        neighborhood: string | null;
+        match_score: number;
+        match_explanation: string;
+        mismatch_reasons: string[];
+        verification_status: string;
+      }>;
+    }
+  >;
+  interactions: InteractionRecord[];
+  tasks: TaskRecord[];
+  tours: TourRecord[];
+  comparisons: Array<
+    Pick<
+      ComparisonReportRecord,
+      "id" | "title" | "share_token" | "status" | "created_at"
+    >
+  >;
+}
+
+export async function getClientProfileBundle(
+  authUserId: string,
+  clientId: string
+): Promise<ClientProfileBundle | null> {
+  if (isSupabaseServerConfigured()) {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) return null;
+
+    const { data: client } = await supabase
+      .from("clients")
+      .select("*")
+      .eq("id", clientId)
+      .maybeSingle();
+
+    if (!client) return null;
+
+    const [prefRes, searchesRes, interactionsRes, tasksRes, toursRes, compRes] =
+      await Promise.all([
+        supabase
+          .from("renter_preferences")
+          .select("*")
+          .eq("client_id", clientId)
+          .maybeSingle(),
+        supabase
+          .from("searches")
+          .select("*")
+          .eq("client_id", clientId)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("interactions")
+          .select("*")
+          .eq("client_id", clientId)
+          .order("interaction_date", { ascending: false }),
+        supabase
+          .from("tasks")
+          .select("*")
+          .eq("client_id", clientId)
+          .order("status", { ascending: true })
+          .order("due_date", { ascending: true }),
+        supabase
+          .from("tours")
+          .select("*, properties(property_name)")
+          .eq("client_id", clientId)
+          .order("scheduled_at", { ascending: false }),
+        supabase
+          .from("comparisons")
+          .select("id, title, share_token, status, created_at")
+          .eq("client_id", clientId)
+          .order("created_at", { ascending: false }),
+      ]);
+
+    const searchesWithMatches: ClientProfileBundle["searches"] = [];
+    for (const s of (searchesRes.data ?? []) as SearchRecord[]) {
+      const { data: mData } = await supabase
+        .from("matches")
+        .select(
+          "id, property_id, match_score, match_explanation, mismatch_reasons, verification_status, properties(property_name, city, neighborhood)"
+        )
+        .eq("search_id", s.id)
+        .order("match_score", { ascending: false });
+
+      searchesWithMatches.push({
+        ...s,
+        matches: (mData ?? []).map((m: Record<string, unknown>) => {
+          const p = m.properties as {
+            property_name?: string;
+            city?: string;
+            neighborhood?: string | null;
+          } | null;
+          return {
+            id: String(m.id),
+            property_id: String(m.property_id),
+            property_name: p?.property_name || "Apartment Community",
+            city: p?.city || "DFW",
+            neighborhood: p?.neighborhood ?? null,
+            match_score: Number(m.match_score),
+            match_explanation: String(m.match_explanation),
+            mismatch_reasons: (m.mismatch_reasons as string[]) ?? [],
+            verification_status: String(m.verification_status),
+          };
+        }),
+      });
+    }
+
+    return {
+      client: {
+        ...(client as ClientRecord),
+        bedroom_count:
+          client.bedroom_count !== null ? Number(client.bedroom_count) : null,
+        bathroom_count:
+          client.bathroom_count !== null ? Number(client.bathroom_count) : null,
+      },
+      preferences: (prefRes.data as RenterPreferencesRecord) ?? null,
+      searches: searchesWithMatches,
+      interactions: (interactionsRes.data ?? []) as InteractionRecord[],
+      tasks: (tasksRes.data ?? []) as TaskRecord[],
+      tours: (toursRes.data ?? []).map((tr: Record<string, unknown>) => {
+        const p = tr.properties as { property_name?: string } | null;
+        return {
+          ...(tr as unknown as TourRecord),
+          property_name: p?.property_name ?? null,
+        };
+      }),
+      comparisons: (compRes.data ?? []) as ClientProfileBundle["comparisons"],
+    };
+  }
+
+  return withTenantDb(authUserId, async (tx) => {
+    const clientRes = await tx.query<ClientRecord>(
+      "SELECT * FROM public.clients WHERE id = $1 LIMIT 1",
+      [clientId]
+    );
+    const client = clientRes.rows[0];
+    if (!client) return null;
+
+    const prefRes = await tx.query<RenterPreferencesRecord>(
+      "SELECT * FROM public.renter_preferences WHERE client_id = $1 LIMIT 1",
+      [clientId]
+    );
+
+    const searchesRes = await tx.query<SearchRecord>(
+      "SELECT * FROM public.searches WHERE client_id = $1 ORDER BY created_at DESC",
+      [clientId]
+    );
+
+    const searchesWithMatches: ClientProfileBundle["searches"] = [];
+    for (const s of searchesRes.rows) {
+      const mRes = await tx.query<{
+        id: string;
+        property_id: string;
+        property_name: string;
+        city: string;
+        neighborhood: string | null;
+        match_score: number;
+        match_explanation: string;
+        mismatch_reasons: string[];
+        verification_status: string;
+      }>(
+        `SELECT m.id, m.property_id, p.property_name, p.city, p.neighborhood,
+                m.match_score, m.match_explanation, m.mismatch_reasons, m.verification_status
+         FROM public.matches m
+         JOIN public.properties p ON p.id = m.property_id
+         WHERE m.search_id = $1
+         ORDER BY m.match_score DESC`,
+        [s.id]
+      );
+      searchesWithMatches.push({
+        ...s,
+        matches: mRes.rows,
+      });
+    }
+
+    const interactionsRes = await tx.query<InteractionRecord>(
+      "SELECT * FROM public.interactions WHERE client_id = $1 ORDER BY interaction_date DESC",
+      [clientId]
+    );
+
+    const tasksRes = await tx.query<TaskRecord>(
+      "SELECT * FROM public.tasks WHERE client_id = $1 ORDER BY status ASC, due_date ASC NULLS LAST",
+      [clientId]
+    );
+
+    const toursRes = await tx.query<TourRecord>(
+      `SELECT tr.*, p.property_name
+       FROM public.tours tr
+       JOIN public.properties p ON p.id = tr.property_id
+       WHERE tr.client_id = $1
+       ORDER BY tr.scheduled_at DESC`,
+      [clientId]
+    );
+
+    const compRes = await tx.query<
+      Pick<
+        ComparisonReportRecord,
+        "id" | "title" | "share_token" | "status" | "created_at"
+      >
+    >(
+      `SELECT id, title, share_token, status, created_at
+       FROM public.comparisons
+       WHERE client_id = $1
+       ORDER BY created_at DESC`,
+      [clientId]
+    );
+
+    return {
+      client: {
+        ...client,
+        bedroom_count:
+          client.bedroom_count !== null ? Number(client.bedroom_count) : null,
+        bathroom_count:
+          client.bathroom_count !== null ? Number(client.bathroom_count) : null,
+      },
+      preferences: prefRes.rows[0] ?? null,
+      searches: searchesWithMatches,
+      interactions: interactionsRes.rows,
+      tasks: tasksRes.rows,
+      tours: toursRes.rows,
+      comparisons: compRes.rows,
+    };
+  });
+}
+
+export async function updateClientRecord(
+  authUserId: string,
+  clientId: string,
+  updates: Partial<{
+    full_name: string;
+    email: string | null;
+    phone: string | null;
+    status: ClientStatus;
+    move_in_date: string | null;
+    budget_min: number | null;
+    budget_max: number | null;
+    preferred_locations: string[];
+    bedroom_count: number | null;
+    bathroom_count: number | null;
+    notes: string | null;
+    is_archived: boolean;
+  }>
+): Promise<ClientRecord | null> {
+  if (isSupabaseServerConfigured()) {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) return null;
+    const patch: Record<string, unknown> = {};
+    if (updates.full_name !== undefined)
+      patch.full_name = updates.full_name.trim();
+    if (updates.email !== undefined)
+      patch.email = updates.email?.trim() || null;
+    if (updates.phone !== undefined)
+      patch.phone = updates.phone?.trim() || null;
+    if (updates.status !== undefined) patch.status = updates.status;
+    if (updates.move_in_date !== undefined)
+      patch.move_in_date = updates.move_in_date?.trim() || null;
+    if (updates.budget_min !== undefined) patch.budget_min = updates.budget_min;
+    if (updates.budget_max !== undefined) patch.budget_max = updates.budget_max;
+    if (updates.preferred_locations !== undefined)
+      patch.preferred_locations = updates.preferred_locations;
+    if (updates.bedroom_count !== undefined)
+      patch.bedroom_count = updates.bedroom_count;
+    if (updates.bathroom_count !== undefined)
+      patch.bathroom_count = updates.bathroom_count;
+    if (updates.notes !== undefined) patch.notes = updates.notes;
+    if (updates.is_archived !== undefined)
+      patch.is_archived = updates.is_archived;
+
+    const { data } = await supabase
+      .from("clients")
+      .update(patch)
+      .eq("id", clientId)
+      .select("*")
+      .maybeSingle();
+    return (data as ClientRecord) ?? null;
+  }
+
+  return withTenantDb(authUserId, async (tx) => {
+    const existingRes = await tx.query<ClientRecord>(
+      "SELECT * FROM public.clients WHERE id = $1 LIMIT 1",
+      [clientId]
+    );
+    const current = existingRes.rows[0];
+    if (!current) return null;
+
+    const res = await tx.query<ClientRecord>(
+      `UPDATE public.clients
+       SET full_name = $1,
+           email = $2,
+           phone = $3,
+           status = $4,
+           move_in_date = $5,
+           budget_min = $6,
+           budget_max = $7,
+           preferred_locations = $8,
+           bedroom_count = $9,
+           bathroom_count = $10,
+           notes = $11,
+           is_archived = $12
+       WHERE id = $13
+       RETURNING *`,
+      [
+        updates.full_name?.trim() ?? current.full_name,
+        updates.email !== undefined
+          ? updates.email?.trim() || null
+          : current.email,
+        updates.phone !== undefined
+          ? updates.phone?.trim() || null
+          : current.phone,
+        updates.status ?? current.status,
+        updates.move_in_date !== undefined
+          ? updates.move_in_date?.trim() || null
+          : current.move_in_date,
+        updates.budget_min !== undefined
+          ? updates.budget_min
+          : current.budget_min,
+        updates.budget_max !== undefined
+          ? updates.budget_max
+          : current.budget_max,
+        updates.preferred_locations ?? current.preferred_locations,
+        updates.bedroom_count !== undefined
+          ? updates.bedroom_count
+          : current.bedroom_count,
+        updates.bathroom_count !== undefined
+          ? updates.bathroom_count
+          : current.bathroom_count,
+        updates.notes !== undefined ? updates.notes : current.notes,
+        updates.is_archived !== undefined
+          ? updates.is_archived
+          : current.is_archived,
+        clientId,
+      ]
+    );
+    return res.rows[0] ?? null;
+  });
+}
+
+export async function deleteClientSafely(
+  authUserId: string,
+  clientId: string
+): Promise<{ deleted: boolean; reason?: string }> {
+  if (isSupabaseServerConfigured()) {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) return { deleted: false, reason: "Supabase unavailable." };
+
+    const { data: row } = await supabase
+      .from("clients")
+      .select("id, is_archived")
+      .eq("id", clientId)
+      .maybeSingle();
+
+    if (!row) {
+      return { deleted: false, reason: "Client not found." };
+    }
+    if (!row.is_archived) {
+      return {
+        deleted: false,
+        reason:
+          "Archive the client before permanently deleting to prevent accidental data loss.",
+      };
+    }
+    const { error } = await supabase
+      .from("clients")
+      .delete()
+      .eq("id", clientId);
+    if (error) {
+      return { deleted: false, reason: error.message };
+    }
+    return { deleted: true };
+  }
+
+  return withTenantDb(authUserId, async (tx) => {
+    const check = await tx.query<{ id: string; is_archived: boolean }>(
+      "SELECT id, is_archived FROM public.clients WHERE id = $1 LIMIT 1",
+      [clientId]
+    );
+    const row = check.rows[0];
+    if (!row) {
+      return { deleted: false, reason: "Client not found." };
+    }
+    if (!row.is_archived) {
+      return {
+        deleted: false,
+        reason:
+          "Archive the client before permanently deleting to prevent accidental data loss.",
+      };
+    }
+    await tx.query("DELETE FROM public.clients WHERE id = $1", [clientId]);
+    return { deleted: true };
+  });
+}
+
+export async function upsertRenterPreferences(
+  authUserId: string,
+  agentId: string,
+  clientId: string,
+  criteria: ExtractedSearchCriteria
+): Promise<RenterPreferencesRecord> {
+  if (isSupabaseServerConfigured()) {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) throw new Error("Supabase client unavailable.");
+
+    const { data, error } = await supabase
+      .from("renter_preferences")
+      .upsert(
+        {
+          client_id: clientId,
+          agent_id: agentId,
+          preferred_cities: criteria.preferred_cities,
+          preferred_neighborhoods: criteria.preferred_neighborhoods,
+          commute_destination: criteria.commute_destination,
+          maximum_commute_minutes: criteria.maximum_commute_minutes,
+          budget_min: criteria.budget_min,
+          budget_max: criteria.budget_max,
+          bedroom_count: criteria.bedroom_count,
+          bathroom_count: criteria.bathroom_count,
+          amenities: criteria.amenities,
+          pet_requirements: criteria.pet_requirements,
+          parking_requirements: criteria.parking_requirements,
+          lifestyle_preferences: criteria.lifestyle_preferences,
+          move_in_date: criteria.move_in_date,
+          additional_requirements: criteria.additional_requirements,
+        },
+        { onConflict: "client_id" }
+      )
+      .select("*")
+      .single();
+
+    if (error || !data) {
+      throw new Error(error?.message || "Client not found or access denied.");
+    }
+
+    const locations = [
+      ...criteria.preferred_neighborhoods,
+      ...criteria.preferred_cities,
+    ];
+    const clientSync: Record<string, unknown> = {};
+    if (criteria.budget_min !== null) clientSync.budget_min = criteria.budget_min;
+    if (criteria.budget_max !== null) clientSync.budget_max = criteria.budget_max;
+    if (criteria.bedroom_count !== null)
+      clientSync.bedroom_count = criteria.bedroom_count;
+    if (criteria.bathroom_count !== null)
+      clientSync.bathroom_count = criteria.bathroom_count;
+    if (criteria.move_in_date !== null)
+      clientSync.move_in_date = criteria.move_in_date;
+    if (locations.length > 0) clientSync.preferred_locations = locations;
+
+    if (Object.keys(clientSync).length > 0) {
+      await supabase.from("clients").update(clientSync).eq("id", clientId);
+    }
+
+    return data as RenterPreferencesRecord;
+  }
+
+  return withTenantDb(authUserId, async (tx) => {
+    const ownerCheck = await tx.query<{ id: string }>(
+      "SELECT id FROM public.clients WHERE id = $1 LIMIT 1",
+      [clientId]
+    );
+    if (ownerCheck.rows.length === 0) {
+      throw new Error("Client not found or access denied.");
+    }
+
+    const res = await tx.query<RenterPreferencesRecord>(
+      `INSERT INTO public.renter_preferences (
+         client_id, agent_id, preferred_cities, preferred_neighborhoods,
+         commute_destination, maximum_commute_minutes, budget_min, budget_max,
+         bedroom_count, bathroom_count, amenities, pet_requirements,
+         parking_requirements, lifestyle_preferences, move_in_date, additional_requirements
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+       ON CONFLICT (client_id) DO UPDATE SET
+         preferred_cities = EXCLUDED.preferred_cities,
+         preferred_neighborhoods = EXCLUDED.preferred_neighborhoods,
+         commute_destination = EXCLUDED.commute_destination,
+         maximum_commute_minutes = EXCLUDED.maximum_commute_minutes,
+         budget_min = EXCLUDED.budget_min,
+         budget_max = EXCLUDED.budget_max,
+         bedroom_count = EXCLUDED.bedroom_count,
+         bathroom_count = EXCLUDED.bathroom_count,
+         amenities = EXCLUDED.amenities,
+         pet_requirements = EXCLUDED.pet_requirements,
+         parking_requirements = EXCLUDED.parking_requirements,
+         lifestyle_preferences = EXCLUDED.lifestyle_preferences,
+         move_in_date = EXCLUDED.move_in_date,
+         additional_requirements = EXCLUDED.additional_requirements
+       RETURNING *`,
+      [
+        clientId,
+        agentId,
+        criteria.preferred_cities,
+        criteria.preferred_neighborhoods,
+        criteria.commute_destination,
+        criteria.maximum_commute_minutes,
+        criteria.budget_min,
+        criteria.budget_max,
+        criteria.bedroom_count,
+        criteria.bathroom_count,
+        criteria.amenities,
+        criteria.pet_requirements,
+        criteria.parking_requirements,
+        criteria.lifestyle_preferences,
+        criteria.move_in_date,
+        criteria.additional_requirements,
+      ]
+    );
+
+    await tx.query(
+      `UPDATE public.clients
+       SET budget_min = COALESCE($1, budget_min),
+           budget_max = COALESCE($2, budget_max),
+           bedroom_count = COALESCE($3, bedroom_count),
+           bathroom_count = COALESCE($4, bathroom_count),
+           move_in_date = COALESCE($5, move_in_date),
+           preferred_locations = CASE
+             WHEN array_length($6::text[], 1) > 0 THEN $6::text[]
+             ELSE preferred_locations
+           END
+       WHERE id = $7`,
+      [
+        criteria.budget_min,
+        criteria.budget_max,
+        criteria.bedroom_count,
+        criteria.bathroom_count,
+        criteria.move_in_date,
+        [...criteria.preferred_neighborhoods, ...criteria.preferred_cities],
+        clientId,
+      ]
+    );
+
+    return res.rows[0];
+  });
+}
+
+export async function addInteractionRecord(
+  authUserId: string,
+  agentId: string,
+  input: {
+    client_id: string;
+    interaction_type: InteractionRecord["interaction_type"];
+    content: string;
+  }
+): Promise<InteractionRecord> {
+  if (isSupabaseServerConfigured()) {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) throw new Error("Supabase client unavailable.");
+    const { data, error } = await supabase
+      .from("interactions")
+      .insert({
+        agent_id: agentId,
+        client_id: input.client_id,
+        interaction_type: input.interaction_type,
+        content: input.content.trim(),
+      })
+      .select("*")
+      .single();
+    if (error || !data) {
+      throw new Error(error?.message || "Failed to save interaction.");
+    }
+    return data as InteractionRecord;
+  }
+
+  return withTenantDb(authUserId, async (tx) => {
+    const res = await tx.query<InteractionRecord>(
+      `INSERT INTO public.interactions (agent_id, client_id, interaction_type, content)
+       VALUES ($1, $2, $3, $4)
+       RETURNING *`,
+      [agentId, input.client_id, input.interaction_type, input.content.trim()]
+    );
+    return res.rows[0];
+  });
+}
+
+export async function listLeads(authUserId: string): Promise<LeadRecord[]> {
+  if (isSupabaseServerConfigured()) {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) return [];
+    const { data } = await supabase
+      .from("leads")
+      .select("*, clients(full_name, email, phone)")
+      .order("created_at", { ascending: false });
+
+    return (data ?? []).map((r: Record<string, unknown>) => {
+      const c = r.clients as {
+        full_name?: string;
+        email?: string;
+        phone?: string;
+      } | null;
+      return {
+        ...(r as unknown as LeadRecord),
+        client_name: c?.full_name ?? null,
+        client_email: c?.email ?? null,
+        client_phone: c?.phone ?? null,
+      };
+    });
+  }
+
+  return withTenantDb(authUserId, async (tx) => {
+    const res = await tx.query<LeadRecord>(
+      `SELECT l.*, c.full_name AS client_name, c.email AS client_email, c.phone AS client_phone
+       FROM public.leads l
+       JOIN public.clients c ON c.id = l.client_id
+       ORDER BY l.created_at DESC`
+    );
+    return res.rows;
+  });
+}
+
+export async function updateLeadStatus(
+  authUserId: string,
+  leadId: string,
+  status: LeadStatus
+): Promise<LeadRecord | null> {
+  if (isSupabaseServerConfigured()) {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) return null;
+    const { data } = await supabase
+      .from("leads")
+      .update({ status })
+      .eq("id", leadId)
+      .select("*")
+      .maybeSingle();
+    return (data as LeadRecord) ?? null;
+  }
+
+  return withTenantDb(authUserId, async (tx) => {
+    const res = await tx.query<LeadRecord>(
+      `UPDATE public.leads SET status = $1 WHERE id = $2 RETURNING *`,
+      [status, leadId]
+    );
+    return res.rows[0] ?? null;
+  });
+}
+
+export async function listTasks(authUserId: string): Promise<TaskRecord[]> {
+  if (isSupabaseServerConfigured()) {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) return [];
+    const { data } = await supabase
+      .from("tasks")
+      .select("*, clients(full_name)")
+      .order("due_date", { ascending: true })
+      .order("created_at", { ascending: false });
+
+    const mapped = (data ?? []).map((r: Record<string, unknown>) => {
+      const c = r.clients as { full_name?: string } | null;
+      return {
+        ...(r as unknown as TaskRecord),
+        client_name: c?.full_name ?? null,
+      };
+    });
+    return mapped.sort((a, b) => {
+      const aDone = a.status === "COMPLETED" ? 1 : 0;
+      const bDone = b.status === "COMPLETED" ? 1 : 0;
+      return aDone - bDone;
+    });
+  }
+
+  return withTenantDb(authUserId, async (tx) => {
+    const res = await tx.query<TaskRecord>(
+      `SELECT t.*, c.full_name AS client_name
+       FROM public.tasks t
+       LEFT JOIN public.clients c ON c.id = t.client_id
+       ORDER BY
+         CASE WHEN t.status = 'COMPLETED' THEN 1 ELSE 0 END ASC,
+         t.due_date ASC NULLS LAST,
+         t.created_at DESC`
+    );
+    return res.rows;
+  });
+}
+
+export async function createTaskRecord(
+  authUserId: string,
+  agentId: string,
+  input: {
+    client_id?: string | null;
+    title: string;
+    description?: string | null;
+    due_date?: string | null;
+    status?: TaskStatus;
+  }
+): Promise<TaskRecord> {
+  const dueDate =
+    input.due_date && input.due_date.trim()
+      ? new Date(input.due_date).toISOString()
+      : null;
+
+  if (isSupabaseServerConfigured()) {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) throw new Error("Supabase client unavailable.");
+    const { data, error } = await supabase
+      .from("tasks")
+      .insert({
+        agent_id: agentId,
+        client_id: input.client_id || null,
+        title: input.title.trim(),
+        description: input.description?.trim() || null,
+        due_date: dueDate,
+        status: input.status || "PENDING",
+      })
+      .select("*")
+      .single();
+    if (error || !data) {
+      throw new Error(error?.message || "Failed to create task.");
+    }
+    return data as TaskRecord;
+  }
+
+  return withTenantDb(authUserId, async (tx) => {
+    const res = await tx.query<TaskRecord>(
+      `INSERT INTO public.tasks (agent_id, client_id, title, description, due_date, status)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING *`,
+      [
+        agentId,
+        input.client_id || null,
+        input.title.trim(),
+        input.description?.trim() || null,
+        dueDate,
+        input.status || "PENDING",
+      ]
+    );
+    return res.rows[0];
+  });
+}
+
+export async function updateTaskStatus(
+  authUserId: string,
+  taskId: string,
+  status: TaskStatus
+): Promise<TaskRecord | null> {
+  if (isSupabaseServerConfigured()) {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) return null;
+    const { data } = await supabase
+      .from("tasks")
+      .update({ status })
+      .eq("id", taskId)
+      .select("*")
+      .maybeSingle();
+    return (data as TaskRecord) ?? null;
+  }
+
+  return withTenantDb(authUserId, async (tx) => {
+    const res = await tx.query<TaskRecord>(
+      `UPDATE public.tasks SET status = $1 WHERE id = $2 RETURNING *`,
+      [status, taskId]
+    );
+    return res.rows[0] ?? null;
+  });
+}
+
+export async function listTours(authUserId: string): Promise<TourRecord[]> {
+  if (isSupabaseServerConfigured()) {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) return [];
+    const { data } = await supabase
+      .from("tours")
+      .select("*, clients(full_name), properties(property_name)")
+      .order("scheduled_at", { ascending: true });
+
+    return (data ?? []).map((r: Record<string, unknown>) => {
+      const c = r.clients as { full_name?: string } | null;
+      const p = r.properties as { property_name?: string } | null;
+      return {
+        ...(r as unknown as TourRecord),
+        client_name: c?.full_name ?? null,
+        property_name: p?.property_name ?? null,
+      };
+    });
+  }
+
+  return withTenantDb(authUserId, async (tx) => {
+    const res = await tx.query<TourRecord>(
+      `SELECT tr.*, c.full_name AS client_name, p.property_name
+       FROM public.tours tr
+       JOIN public.clients c ON c.id = tr.client_id
+       JOIN public.properties p ON p.id = tr.property_id
+       ORDER BY tr.scheduled_at ASC`
+    );
+    return res.rows;
+  });
+}
+
+export async function createTourRecord(
+  authUserId: string,
+  agentId: string,
+  input: {
+    client_id: string;
+    property_id: string;
+    scheduled_at: string;
+    status?: TourStatus;
+    notes?: string | null;
+  }
+): Promise<TourRecord> {
+  const scheduledIso = new Date(input.scheduled_at).toISOString();
+
+  if (isSupabaseServerConfigured()) {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) throw new Error("Supabase client unavailable.");
+    const { data: tour, error } = await supabase
+      .from("tours")
+      .insert({
+        agent_id: agentId,
+        client_id: input.client_id,
+        property_id: input.property_id,
+        scheduled_at: scheduledIso,
+        status: input.status || "CONFIRMED",
+        notes: input.notes?.trim() || null,
+      })
+      .select("*")
+      .single();
+    if (error || !tour) {
+      throw new Error(error?.message || "Failed to schedule tour.");
+    }
+
+    await supabase
+      .from("clients")
+      .update({ status: "Tour Scheduled" })
+      .eq("id", input.client_id)
+      .in("status", ["New Lead", "Contacted", "Searching", "Shortlist Sent"]);
+
+    await supabase.from("interactions").insert({
+      agent_id: agentId,
+      client_id: input.client_id,
+      interaction_type: "TOUR_UPDATE",
+      content: `Scheduled property tour for ${new Date(
+        scheduledIso
+      ).toLocaleString("en-US")}.`,
+    });
+
+    return tour as TourRecord;
+  }
+
+  return withTenantDb(authUserId, async (tx) => {
+    const res = await tx.query<TourRecord>(
+      `INSERT INTO public.tours (agent_id, client_id, property_id, scheduled_at, status, notes)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING *`,
+      [
+        agentId,
+        input.client_id,
+        input.property_id,
+        scheduledIso,
+        input.status || "CONFIRMED",
+        input.notes?.trim() || null,
+      ]
+    );
+
+    await tx.query(
+      `UPDATE public.clients
+       SET status = CASE
+         WHEN status IN ('New Lead', 'Contacted', 'Searching', 'Shortlist Sent') THEN 'Tour Scheduled'
+         ELSE status
+       END
+       WHERE id = $1`,
+      [input.client_id]
+    );
+
+    await tx.query(
+      `INSERT INTO public.interactions (agent_id, client_id, interaction_type, content)
+       VALUES ($1, $2, 'TOUR_UPDATE', $3)`,
+      [
+        agentId,
+        input.client_id,
+        `Scheduled property tour for ${new Date(scheduledIso).toLocaleString(
+          "en-US"
+        )}.`,
+      ]
+    );
+
+    return res.rows[0];
+  });
+}
+
+export async function updateTourStatus(
+  authUserId: string,
+  tourId: string,
+  status: TourStatus
+): Promise<TourRecord | null> {
+  if (isSupabaseServerConfigured()) {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) return null;
+    const { data } = await supabase
+      .from("tours")
+      .update({ status })
+      .eq("id", tourId)
+      .select("*")
+      .maybeSingle();
+    return (data as TourRecord) ?? null;
+  }
+
+  return withTenantDb(authUserId, async (tx) => {
+    const res = await tx.query<TaskRecord>(
+      `UPDATE public.tours SET status = $1 WHERE id = $2 RETURNING *`,
+      [status, tourId]
+    );
+    return (res.rows[0] as unknown as TourRecord) ?? null;
+  });
+}
