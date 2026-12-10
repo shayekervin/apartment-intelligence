@@ -1,0 +1,9 @@
+.data/
+.next/
+node_modules/
+tests/
+docs/
+.env
+.env*.local
+pnpm-lock.yaml
+pnpm-workspace.yaml
