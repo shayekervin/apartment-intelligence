@@ -2,7 +2,9 @@ import React from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { PublicSiteShell } from "@/components/public/site-shell";
+import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 
 export default function HowItWorksPage() {
   const steps = [
@@ -32,13 +34,13 @@ export default function HowItWorksPage() {
     <PublicSiteShell>
       <div className="mx-auto max-w-5xl px-4 py-16 sm:px-6 space-y-12">
         <div className="max-w-2xl space-y-3">
-          <p className="text-xs font-semibold uppercase tracking-wider text-teal-800">
+          <p className="text-xs font-semibold uppercase tracking-wider text-brand-blue-hover">
             Product Workflow
           </p>
-          <h1 className="text-3xl font-semibold tracking-tight text-slate-950 sm:text-4xl">
+          <h1 className="text-3xl font-semibold tracking-tight text-brand-charcoal sm:text-4xl">
             How Apartment Intelligence connects locators and renters
           </h1>
-          <p className="text-base text-slate-600">
+          <p className="text-base text-brand-slate leading-relaxed">
             Two connected experiences — an operational SaaS workspace for independent locators and a zero-friction AI concierge for renters — powered by one verified property database.
           </p>
         </div>
@@ -47,30 +49,33 @@ export default function HowItWorksPage() {
           {steps.map((s) => (
             <Card key={s.step}>
               <CardHeader>
-                <span className="text-xs font-mono font-semibold text-teal-800">
+                <span className="text-xs font-mono font-semibold text-brand-blue-hover">
                   STEP {s.step}
                 </span>
                 <CardTitle className="text-lg">{s.title}</CardTitle>
               </CardHeader>
-              <CardContent className="text-sm text-slate-600 leading-relaxed">
+              <CardContent className="text-sm text-brand-slate leading-relaxed">
                 {s.body}
               </CardContent>
             </Card>
           ))}
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="rounded-xl border border-border bg-white p-6 sm:p-8 shadow-subtle flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="text-lg font-semibold text-slate-900">
+            <h2 className="text-lg font-semibold text-brand-charcoal">
               Ready to test the full workflow end to end?
             </h2>
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-brand-slate mt-0.5">
               Create an independent locator account in seconds and open your live Renter Concierge link.
             </p>
           </div>
           <Link
             href="/signup"
-            className="inline-flex items-center gap-2 rounded-lg bg-teal-800 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-900 shrink-0"
+            className={cn(
+              buttonVariants({ variant: "default", size: "lg" }),
+              "shrink-0"
+            )}
           >
             Create Workspace
             <ArrowRight className="h-4 w-4" />

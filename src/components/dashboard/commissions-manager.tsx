@@ -14,7 +14,9 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge, Input, Label, Select, Textarea } from "@/components/ui/primitives";
+import { Dialog } from "@/components/ui/dialog";
+import { Badge, Checkbox, Input, Label, Select, Textarea } from "@/components/ui/primitives";
+import { EmptyState, PageHeader, StatCard, StatusBanner } from "@/components/ui/workspace-primitives";
 import { formatCurrency, formatDateShort } from "@/lib/utils";
 import type {
   AgentProfile,
@@ -221,84 +223,49 @@ export function CommissionsManager({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            Commission Pipeline &amp; Invoicing
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Track pending move-ins, generate property invoices, calculate brokerage splits, and auto-schedule 75-day lease renewals.
-          </p>
-        </div>
-        <Button onClick={() => setShowForm((v) => !v)}>
-          <Plus className="h-4 w-4" />
-          {showForm ? "Close Form" : "Log Leased Deal"}
-        </Button>
-      </div>
+      <PageHeader
+        title="Commission Pipeline & Invoicing"
+        description="Track pending move-ins, generate property invoices, calculate brokerage splits, and auto-schedule 75-day lease renewals."
+        actions={
+          <Button onClick={() => setShowForm((v) => !v)}>
+            <Plus className="h-4 w-4" />
+            {showForm ? "Close Form" : "Log Leased Deal"}
+          </Button>
+        }
+      />
 
       {/* Real Pipeline KPIs */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardContent className="p-5">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Pending Move-In (Net)
-            </span>
-            <p className="mt-2 text-2xl font-semibold tabular-nums text-slate-900">
-              {formatCurrency(metrics.pending)}
-            </p>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Awaiting lease start / move-in verification
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-5">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Invoiced / Awaiting Payout
-            </span>
-            <p className="mt-2 text-2xl font-semibold tabular-nums text-teal-800">
-              {formatCurrency(metrics.invoiced)}
-            </p>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Sent to property accounting desks
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-5">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Paid Net Take-Home
-            </span>
-            <p className="mt-2 text-2xl font-semibold tabular-nums text-emerald-700">
-              {formatCurrency(metrics.paid)}
-            </p>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Cleared after brokerage split
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-5">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Overdue Follow-Ups
-            </span>
-            <p
-              className={`mt-2 text-2xl font-semibold tabular-nums ${
-                metrics.overdueCount > 0 ? "text-red-700" : "text-slate-900"
-              }`}
-            >
-              {metrics.overdueCount}
-            </p>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Deals requiring collections nudge
-            </p>
-          </CardContent>
-        </Card>
+        <StatCard
+          label="Pending Move-In (Net)"
+          value={formatCurrency(metrics.pending)}
+          hint="Awaiting lease start / move-in verification"
+        />
+        <StatCard
+          label="Invoiced / Awaiting Payout"
+          value={formatCurrency(metrics.invoiced)}
+          valueClassName="text-brand-blue-hover"
+          hint="Sent to property accounting desks"
+        />
+        <StatCard
+          label="Paid Net Take-Home"
+          value={formatCurrency(metrics.paid)}
+          valueClassName="text-emerald-700"
+          hint="Cleared after brokerage split"
+        />
+        <StatCard
+          label="Overdue Follow-Ups"
+          value={metrics.overdueCount}
+          valueClassName={
+            metrics.overdueCount > 0 ? "text-red-700" : "text-brand-charcoal"
+          }
+          hint="Deals requiring collections nudge"
+        />
       </div>
 
       {/* Log Leased Deal Form */}
       {showForm ? (
-        <Card className="border-teal-800/30">
+        <Card className="border-brand-blue-border">
           <CardHeader>
             <CardTitle>Record Leased Deal &amp; Commission</CardTitle>
             <CardDescription>
@@ -308,15 +275,14 @@ export function CommissionsManager({
           <CardContent>
             <form onSubmit={handleCreateCommission} className="space-y-4">
               {error ? (
-                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
-                  {error}
-                </div>
+                <StatusBanner variant="error">{error}</StatusBanner>
               ) : null}
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div>
-                  <Label>Client</Label>
+                  <Label htmlFor="c_client">Client</Label>
                   <Select
+                    id="c_client"
                     value={clientId}
                     onChange={(e) => setClientId(e.target.value)}
                   >
@@ -329,8 +295,9 @@ export function CommissionsManager({
                   </Select>
                 </div>
                 <div>
-                  <Label>Leased Community *</Label>
+                  <Label htmlFor="c_property">Leased Community *</Label>
                   <Select
+                    id="c_property"
                     value={propertyId}
                     onChange={(e) => {
                       setPropertyId(e.target.value);
@@ -345,8 +312,9 @@ export function CommissionsManager({
                   </Select>
                 </div>
                 <div>
-                  <Label>Unit #</Label>
+                  <Label htmlFor="c_unit">Unit #</Label>
                   <Input
+                    id="c_unit"
                     placeholder="412B"
                     value={unitNumber}
                     onChange={(e) => setUnitNumber(e.target.value)}
@@ -354,10 +322,11 @@ export function CommissionsManager({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-5">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
                 <div>
-                  <Label>Monthly Rent ($)</Label>
+                  <Label htmlFor="c_rent">Monthly Rent ($)</Label>
                   <Input
+                    id="c_rent"
                     type="number"
                     required
                     value={monthlyRent}
@@ -365,8 +334,9 @@ export function CommissionsManager({
                   />
                 </div>
                 <div>
-                  <Label>Referral Type</Label>
+                  <Label htmlFor="c_referral">Referral Type</Label>
                   <Select
+                    id="c_referral"
                     value={referralType}
                     onChange={(e) => {
                       const next = e.target.value as CommissionReferralType;
@@ -380,8 +350,9 @@ export function CommissionsManager({
                   </Select>
                 </div>
                 <div>
-                  <Label>Commission (%)</Label>
+                  <Label htmlFor="c_pct">Commission (%)</Label>
                   <Input
+                    id="c_pct"
                     type="number"
                     step="5"
                     disabled={referralType === "FLAT"}
@@ -390,16 +361,18 @@ export function CommissionsManager({
                   />
                 </div>
                 <div>
-                  <Label>Flat Fee / Bonus ($)</Label>
+                  <Label htmlFor="c_bonus">Flat Fee / Bonus ($)</Label>
                   <Input
+                    id="c_bonus"
                     type="number"
                     value={flatBonus}
                     onChange={(e) => setFlatBonus(e.target.value)}
                   />
                 </div>
                 <div>
-                  <Label>Brokerage Split (%)</Label>
+                  <Label htmlFor="c_split">Brokerage Split (%)</Label>
                   <Input
+                    id="c_split"
                     type="number"
                     min="0"
                     max="100"
@@ -409,34 +382,40 @@ export function CommissionsManager({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div>
-                  <Label>Move-In Date</Label>
+                  <Label htmlFor="c_move_in">Move-In Date</Label>
                   <Input
+                    id="c_move_in"
                     type="date"
                     value={moveInDate}
                     onChange={(e) => setMoveInDate(e.target.value)}
                   />
                 </div>
                 <div>
-                  <Label>Lease End Date (Triggers 75d Renewal)</Label>
+                  <Label htmlFor="c_lease_end">
+                    Lease End Date (Triggers 75d Renewal)
+                  </Label>
                   <Input
+                    id="c_lease_end"
                     type="date"
                     value={leaseEndDate}
                     onChange={(e) => setLeaseEndDate(e.target.value)}
                   />
                 </div>
                 <div>
-                  <Label>Term (Months)</Label>
+                  <Label htmlFor="c_term">Term (Months)</Label>
                   <Input
+                    id="c_term"
                     type="number"
                     value={leaseTermMonths}
                     onChange={(e) => setLeaseTermMonths(e.target.value)}
                   />
                 </div>
                 <div>
-                  <Label>Property Accounting Email</Label>
+                  <Label htmlFor="c_ap_email">Property Accounting Email</Label>
                   <Input
+                    id="c_ap_email"
                     type="email"
                     placeholder="ap@managementco.com"
                     value={accountingEmail}
@@ -445,20 +424,24 @@ export function CommissionsManager({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <label className="flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer">
-                  <input
-                    type="checkbox"
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-brand-gray/45 p-4">
+                <label
+                  htmlFor="c_guest_card"
+                  className="flex items-center gap-2.5 text-xs font-medium text-brand-charcoal cursor-pointer"
+                >
+                  <Checkbox
+                    id="c_guest_card"
                     checked={guestCardConfirmed}
                     onChange={(e) => setGuestCardConfirmed(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 text-teal-800"
                   />
                   Guest card &amp; locator attribution confirmed on lease application
                 </label>
 
                 <div className="text-right text-xs">
-                  <span className="text-slate-500 block">Calculated Payout</span>
-                  <strong className="text-sm text-slate-900 tabular-nums">
+                  <span className="text-muted-foreground block">
+                    Calculated Payout
+                  </span>
+                  <strong className="text-sm text-brand-charcoal tabular-nums">
                     Gross {formatCurrency(liveMath.gross)} · Agent Net{" "}
                     <span className="text-emerald-700">
                       {formatCurrency(liveMath.net)}
@@ -468,8 +451,9 @@ export function CommissionsManager({
               </div>
 
               <div>
-                <Label>Invoicing / Verification Notes</Label>
+                <Label htmlFor="c_notes">Invoicing / Verification Notes</Label>
                 <Textarea
+                  id="c_notes"
                   rows={2}
                   placeholder="Confirmed lease execution with assistant manager..."
                   value={notes}
@@ -494,18 +478,27 @@ export function CommissionsManager({
         </Card>
       ) : null}
 
-      {/* Deals & Invoices Table */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Tracked Deals &amp; Invoices ({commissions.length})</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {commissions.length === 0 ? (
-            <div className="py-12 text-center text-sm text-slate-500">
-              <DollarSign className="mx-auto h-9 w-9 text-slate-300 mb-2" />
-              No leased deals logged yet. Click &ldquo;Log Leased Deal&rdquo; when a client applies or signs.
-            </div>
-          ) : (
+      {/* Deals & Invoices List */}
+      {commissions.length === 0 ? (
+        <EmptyState
+          icon={<DollarSign className="h-5 w-5" />}
+          title="No leased deals logged yet"
+          description='Click "Log Leased Deal" when a client applies or signs to generate invoices and track commission payouts.'
+          action={
+            !showForm ? (
+              <Button onClick={() => setShowForm(true)}>
+                <Plus className="h-4 w-4" />
+                Log Leased Deal
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <Card>
+          <CardHeader>
+            <CardTitle>Tracked Deals &amp; Invoices ({commissions.length})</CardTitle>
+          </CardHeader>
+          <CardContent>
             <div className="space-y-3">
               {commissions.map((c) => {
                 const prop = properties.find((p) => p.id === c.property_id);
@@ -516,14 +509,14 @@ export function CommissionsManager({
                 return (
                   <div
                     key={c.id}
-                    className="rounded-xl border border-slate-200 p-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between"
+                    className="rounded-xl border border-border bg-white p-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between"
                   >
-                    <div className="space-y-1">
+                    <div className="space-y-1.5 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs font-semibold text-teal-800">
+                        <span className="font-mono text-xs font-semibold text-brand-blue-hover">
                           {c.invoice_number}
                         </span>
-                        <span className="font-semibold text-slate-900">
+                        <span className="font-semibold text-brand-charcoal">
                           {c.property_name || "DFW Community"}
                         </span>
                         {c.unit_number ? (
@@ -536,7 +529,7 @@ export function CommissionsManager({
                               : c.status === "OVERDUE" || c.status === "DISPUTED"
                               ? "red"
                               : c.status === "INVOICE_SENT"
-                              ? "teal"
+                              ? "blue"
                               : "amber"
                           }
                         >
@@ -557,17 +550,27 @@ export function CommissionsManager({
                           </Badge>
                         ) : null}
                       </div>
-                      <p className="text-xs text-slate-600">
-                        Client: <strong>{c.client_name || "External"}</strong> · Rent{" "}
-                        {formatCurrency(c.monthly_rent)}/mo · {c.referral_type}
+                      <p className="text-xs text-brand-slate">
+                        Client:{" "}
+                        <strong className="text-brand-charcoal">
+                          {c.client_name || "External"}
+                        </strong>{" "}
+                        · Rent{" "}
+                        <span className="tabular-nums">
+                          {formatCurrency(c.monthly_rent)}/mo
+                        </span>{" "}
+                        · {c.referral_type}
                         {c.commission_pct ? ` (${c.commission_pct}%)` : ""} · Gross{" "}
-                        <strong>{formatCurrency(c.gross_commission_amount)}</strong> → Your Net{" "}
-                        <strong className="text-emerald-700">
+                        <strong className="text-brand-charcoal tabular-nums">
+                          {formatCurrency(c.gross_commission_amount)}
+                        </strong>{" "}
+                        → Your Net{" "}
+                        <strong className="text-emerald-700 tabular-nums">
                           {formatCurrency(c.agent_net_amount)}
                         </strong>{" "}
                         ({c.brokerage_split_pct}% split)
                       </p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="type-supporting">
                         {c.move_in_date ? `Move-in ${c.move_in_date}` : "Move-in TBD"}
                         {c.lease_end_date ? ` · Lease ends ${c.lease_end_date}` : ""}
                         {c.invoice_sent_at
@@ -576,7 +579,7 @@ export function CommissionsManager({
                       </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
                       <Button
                         type="button"
                         size="sm"
@@ -590,7 +593,8 @@ export function CommissionsManager({
                         Invoice
                       </Button>
                       <Select
-                        className="w-40 h-9 text-xs"
+                        aria-label={`Update commission status for ${c.invoice_number}`}
+                        className="w-44 h-9 text-xs"
                         value={c.status}
                         onChange={(e) =>
                           handleStatusUpdate(
@@ -612,23 +616,24 @@ export function CommissionsManager({
                 );
               })}
             </div>
-          )}
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      )}
 
-      {/* Printable / Copyable Invoice Modal */}
-      {invoiceTarget ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <Card className="w-full max-w-xl bg-white shadow-2xl">
-            <CardHeader className="border-b border-slate-200 flex flex-row items-center justify-between">
-              <div>
-                <CardTitle>
-                  Commission Invoice · {invoiceTarget.invoice_number}
-                </CardTitle>
-                <CardDescription>
-                  Ready to print to PDF or paste into property accounting email
-                </CardDescription>
-              </div>
+      {/* Printable / Copyable Invoice Dialog */}
+      <Dialog
+        open={Boolean(invoiceTarget)}
+        onClose={() => setInvoiceTarget(null)}
+        maxWidthClass="max-w-xl"
+        title={
+          invoiceTarget
+            ? `Commission Invoice · ${invoiceTarget.invoice_number}`
+            : ""
+        }
+        description="Ready to print to PDF or paste into property accounting email"
+        footer={
+          invoiceTarget ? (
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <Button
                 type="button"
                 variant="outline"
@@ -637,48 +642,47 @@ export function CommissionsManager({
               >
                 Close
               </Button>
-            </CardHeader>
-            <CardContent className="p-6 space-y-4">
-              <pre className="whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-4 font-sans text-xs text-slate-800 leading-relaxed">
-                {buildInvoicePlainText(invoiceTarget)}
-              </pre>
-              <div className="flex flex-wrap justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    navigator.clipboard.writeText(
-                      buildInvoicePlainText(invoiceTarget)
-                    );
-                    setCopiedInvoice(true);
-                  }}
-                >
-                  {copiedInvoice ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-emerald-700" />
-                      Copied Invoice Text
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" />
-                      Copy Invoice Email
-                    </>
-                  )}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => window.print()}
-                >
-                  <Printer className="h-3.5 w-3.5" />
-                  Print / Save PDF
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  navigator.clipboard.writeText(
+                    buildInvoicePlainText(invoiceTarget)
+                  );
+                  setCopiedInvoice(true);
+                }}
+              >
+                {copiedInvoice ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-700" />
+                    Copied Invoice Text
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    Copy Invoice Email
+                  </>
+                )}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => window.print()}
+              >
+                <Printer className="h-3.5 w-3.5" />
+                Print / Save PDF
+              </Button>
+            </div>
+          ) : null
+        }
+      >
+        {invoiceTarget ? (
+          <pre className="whitespace-pre-wrap rounded-lg border border-border bg-brand-gray/45 p-4 font-sans text-xs text-brand-charcoal leading-relaxed">
+            {buildInvoicePlainText(invoiceTarget)}
+          </pre>
+        ) : null}
+      </Dialog>
     </div>
   );
 }

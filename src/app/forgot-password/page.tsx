@@ -2,10 +2,11 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Building2, ArrowLeft, MailCheck } from "lucide-react";
+import { Building2, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/primitives";
+import { SkipToContentLink, StatusBanner } from "@/components/ui/workspace-primitives";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
@@ -38,14 +39,16 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md">
+    <div className="min-h-screen bg-background text-brand-charcoal flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8">
+      <SkipToContentLink />
+
+      <main id="main-content" className="sm:mx-auto sm:w-full sm:max-w-md">
         <Link
           href="/"
-          className="inline-flex items-center gap-2.5 text-slate-900 font-semibold text-lg mb-6"
+          className="inline-flex items-center gap-2.5 text-brand-charcoal font-semibold text-lg mb-6"
         >
-          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-800 text-white">
-            <Building2 className="h-5 w-5" />
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-charcoal text-white">
+            <Building2 className="h-5 w-5 text-brand-blue-subtle" />
           </span>
           <span>Apartment Intelligence</span>
         </Link>
@@ -60,13 +63,10 @@ export default function ForgotPasswordPage() {
           <CardContent>
             {message ? (
               <div className="space-y-4">
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 flex gap-3">
-                  <MailCheck className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" />
-                  <div>{message}</div>
-                </div>
+                <StatusBanner variant="success">{message}</StatusBanner>
                 <Link
                   href="/login"
-                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-teal-800 hover:underline"
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-blue-hover hover:underline"
                 >
                   <ArrowLeft className="h-4 w-4" />
                   Return to sign in
@@ -74,11 +74,7 @@ export default function ForgotPasswordPage() {
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4">
-                {error ? (
-                  <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800">
-                    {error}
-                  </div>
-                ) : null}
+                {error ? <StatusBanner variant="error">{error}</StatusBanner> : null}
 
                 <div>
                   <Label htmlFor="email">Work Email</Label>
@@ -99,7 +95,7 @@ export default function ForgotPasswordPage() {
                 <div className="pt-2">
                   <Link
                     href="/login"
-                    className="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900"
+                    className="inline-flex items-center gap-1.5 text-sm text-brand-slate hover:text-brand-charcoal"
                   >
                     <ArrowLeft className="h-4 w-4" />
                     Back to sign in
@@ -109,7 +105,7 @@ export default function ForgotPasswordPage() {
             )}
           </CardContent>
         </Card>
-      </div>
+      </main>
     </div>
   );
 }

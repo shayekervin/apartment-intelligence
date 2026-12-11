@@ -1,26 +1,33 @@
 "use client";
 
 import React, { useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft,
   CheckCircle2,
   ExternalLink,
   MapPin,
   Plus,
-  ShieldAlert,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import {
   Badge,
+  Checkbox,
   Input,
   Label,
   Select,
   Textarea,
   VerificationBadge,
 } from "@/components/ui/primitives";
+import { PageHeader, StatusBanner } from "@/components/ui/workspace-primitives";
 import { formatCurrency, formatDateShort } from "@/lib/utils";
 import type {
   PayoutSpeedRating,
@@ -136,6 +143,14 @@ export function PropertyDetailStudio({
   );
   const [restrictedBreeds, setRestrictedBreeds] = useState(
     property.locator_notes?.restricted_dog_breeds || ""
+  );
+  const [showScreening, setShowScreening] = useState(
+    Boolean(
+      property.locator_notes?.accepts_broken_leases ||
+        property.locator_notes?.accepts_evictions ||
+        property.locator_notes?.accepts_criminal_background ||
+        property.locator_notes?.restricted_dog_breeds
+    )
   );
   const [savingLocatorNotes, setSavingLocatorNotes] = useState(false);
 
@@ -278,75 +293,65 @@ export function PropertyDetailStudio({
 
   return (
     <div className="space-y-6">
-      <div>
-        <Link
-          href="/dashboard/properties"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Back to DFW Catalog
-        </Link>
-        <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-2xl font-semibold text-slate-900">
-                {property.property_name}
-              </h1>
-              <VerificationBadge
-                status={property.effective_verification_status}
-                daysSinceVerified={property.days_since_verified}
-              />
-              {property.is_demo_seed ? (
-                <Badge variant="slate">DEMO SEED</Badge>
-              ) : null}
-            </div>
-            <p className="mt-1 text-sm text-slate-600 flex flex-wrap items-center gap-2">
-              <span>
-                {property.address}, {property.city}, {property.state}{" "}
-                {property.postal_code}
-                {property.neighborhood ? ` · ${property.neighborhood}` : ""}
-              </span>
+      <PageHeader
+        backHref="/dashboard/properties"
+        backLabel="Back to DFW Catalog"
+        title={property.property_name}
+        badges={
+          <>
+            <VerificationBadge
+              status={property.effective_verification_status}
+              daysSinceVerified={property.days_since_verified}
+            />
+            {property.is_demo_seed ? (
+              <Badge variant="slate">DEMO SEED</Badge>
+            ) : null}
+            {bannerMsg ? <Badge variant="blue">{bannerMsg}</Badge> : null}
+          </>
+        }
+        description={
+          <span className="flex flex-wrap items-center gap-2.5 text-sm text-brand-slate">
+            <span>
+              {property.address}, {property.city}, {property.state}{" "}
+              {property.postal_code}
+              {property.neighborhood ? ` · ${property.neighborhood}` : ""}
+            </span>
+            <a
+              href={mapsSearchUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-brand-blue-hover hover:underline"
+            >
+              <MapPin className="h-3.5 w-3.5" />
+              Open in Google Maps
+            </a>
+            {property.website_url ? (
               <a
-                href={mapsSearchUrl}
+                href={property.website_url}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-teal-800 hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-brand-blue-hover hover:underline"
               >
-                <MapPin className="h-3.5 w-3.5" />
-                Open in Google Maps
+                Official Website
+                <ExternalLink className="h-3.5 w-3.5" />
               </a>
-              {property.website_url ? (
-                <a
-                  href={property.website_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-teal-800 hover:underline"
-                >
-                  Official Website
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              ) : null}
-            </p>
-          </div>
-          {bannerMsg ? <Badge variant="teal">{bannerMsg}</Badge> : null}
-        </div>
-      </div>
+            ) : null}
+          </span>
+        }
+      />
 
       {/* Prominent Accuracy Disclaimer */}
       {property.effective_verification_status !== "VERIFIED" ? (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 flex items-start gap-3 text-sm text-amber-950">
-          <ShieldAlert className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
-          <div>
-            <p className="font-semibold">
-              {property.effective_verification_status === "OUTDATED"
-                ? "Pricing & Availability Record is OUTDATED"
-                : "Pricing & Availability Require Confirmation"}
-            </p>
-            <p className="text-xs text-amber-900 mt-0.5">
-              Do not represent recorded pricing as guaranteed rates. Contact the leasing office ({property.phone || "see official site"}) and log a fresh verification audit below before quoting move-in totals.
-            </p>
-          </div>
-        </div>
+        <StatusBanner
+          variant="warning"
+          title={
+            property.effective_verification_status === "OUTDATED"
+              ? "Pricing & Availability Record is OUTDATED"
+              : "Pricing & Availability Require Confirmation"
+          }
+        >
+          Do not represent recorded pricing as guaranteed rates. Contact the leasing office ({property.phone || "see official site"}) and log a fresh verification audit below before quoting move-in totals.
+        </StatusBanner>
       ) : null}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
@@ -355,125 +360,198 @@ export function PropertyDetailStudio({
           {/* Floor Plans Table & Entry */}
           <Card>
             <CardHeader>
-              <CardTitle>Floor Plans & Recorded Pricing</CardTitle>
+              <CardTitle>Floor Plans &amp; Recorded Pricing</CardTitle>
               <CardDescription>
                 Estimated base rent ranges from authorized sources (non-guaranteed).
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-5">
               {property.floor_plans.length === 0 ? (
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-muted-foreground">
                   No floor plans recorded yet. Add one below.
                 </p>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="min-w-full divide-y divide-slate-200 text-xs">
-                    <thead className="bg-slate-50 text-left font-semibold uppercase text-slate-500">
-                      <tr>
-                        <th className="px-3 py-2.5">Plan</th>
-                        <th className="px-3 py-2.5">Layout</th>
-                        <th className="px-3 py-2.5">Sq Ft</th>
-                        <th className="px-3 py-2.5">Recorded Base Rent (Est.)</th>
-                        <th className="px-3 py-2.5">Availability</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {property.floor_plans.map((fp) => (
-                        <tr key={fp.id}>
-                          <td className="px-3 py-2.5 font-semibold text-slate-900">
+                <>
+                  {/* Mobile Floor Plan Cards */}
+                  <div className="space-y-2.5 sm:hidden">
+                    {property.floor_plans.map((fp) => (
+                      <div
+                        key={fp.id}
+                        className="rounded-lg border border-border bg-brand-gray-canvas p-3 text-xs space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-brand-charcoal">
                             {fp.floor_plan_name}
-                          </td>
-                          <td className="px-3 py-2.5 text-slate-700">
+                          </span>
+                          <Badge
+                            variant={
+                              fp.availability_status === "AVAILABLE"
+                                ? "blue"
+                                : fp.availability_status === "LIMITED"
+                                ? "amber"
+                                : "slate"
+                            }
+                          >
+                            {fp.availability_status}
+                          </Badge>
+                        </div>
+                        <div className="flex items-center justify-between text-brand-slate">
+                          <span>
                             {fp.bedrooms === 0 ? "Studio" : `${fp.bedrooms} BR`} /{" "}
                             {fp.bathrooms} BA
-                          </td>
-                          <td className="px-3 py-2.5 tabular-nums text-slate-700">
-                            {fp.square_feet ? `${fp.square_feet} sf` : "—"}
-                          </td>
-                          <td className="px-3 py-2.5 tabular-nums font-semibold text-slate-900">
+                            {fp.square_feet ? ` · ${fp.square_feet} sf` : ""}
+                          </span>
+                          <strong className="tabular-nums text-brand-charcoal">
                             {formatCurrency(fp.pricing_min)}
                             {fp.pricing_max && fp.pricing_max !== fp.pricing_min
                               ? ` – ${formatCurrency(fp.pricing_max)}`
                               : ""}
-                          </td>
-                          <td className="px-3 py-2.5">
-                            <Badge
-                              variant={
-                                fp.availability_status === "AVAILABLE"
-                                  ? "teal"
-                                  : fp.availability_status === "LIMITED"
-                                  ? "amber"
-                                  : "slate"
-                              }
-                            >
-                              {fp.availability_status}
-                            </Badge>
-                          </td>
+                          </strong>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Tablet & Desktop Table */}
+                  <div className="hidden sm:block overflow-x-auto rounded-lg border border-border">
+                    <table className="min-w-full divide-y divide-border text-xs">
+                      <thead className="bg-brand-gray-canvas text-left font-semibold text-muted-foreground">
+                        <tr>
+                          <th className="px-3 py-2.5">Plan</th>
+                          <th className="px-3 py-2.5">Layout</th>
+                          <th className="px-3 py-2.5">Sq Ft</th>
+                          <th className="px-3 py-2.5">
+                            Recorded Base Rent (Est.)
+                          </th>
+                          <th className="px-3 py-2.5">Availability</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody className="divide-y divide-border/70 bg-white">
+                        {property.floor_plans.map((fp) => (
+                          <tr key={fp.id}>
+                            <td className="px-3 py-2.5 font-semibold text-brand-charcoal">
+                              {fp.floor_plan_name}
+                            </td>
+                            <td className="px-3 py-2.5 text-brand-slate">
+                              {fp.bedrooms === 0
+                                ? "Studio"
+                                : `${fp.bedrooms} BR`}{" "}
+                              / {fp.bathrooms} BA
+                            </td>
+                            <td className="px-3 py-2.5 tabular-nums text-brand-slate">
+                              {fp.square_feet ? `${fp.square_feet} sf` : "—"}
+                            </td>
+                            <td className="px-3 py-2.5 tabular-nums font-semibold text-brand-charcoal">
+                              {formatCurrency(fp.pricing_min)}
+                              {fp.pricing_max &&
+                              fp.pricing_max !== fp.pricing_min
+                                ? ` – ${formatCurrency(fp.pricing_max)}`
+                                : ""}
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <Badge
+                                variant={
+                                  fp.availability_status === "AVAILABLE"
+                                    ? "blue"
+                                    : fp.availability_status === "LIMITED"
+                                    ? "amber"
+                                    : "slate"
+                                }
+                              >
+                                {fp.availability_status}
+                              </Badge>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
 
               <form
                 onSubmit={handleAddFloorPlan}
-                className="rounded-lg border border-slate-200 bg-slate-50/70 p-4 space-y-3"
+                className="rounded-xl border border-border bg-brand-gray-canvas p-4 space-y-3"
               >
-                <p className="text-xs font-semibold text-slate-800">
+                <p className="text-xs font-semibold text-brand-charcoal">
                   Add Floor Plan Record
                 </p>
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
-                  <Input
-                    className="sm:col-span-2"
-                    placeholder="A3 - 1BR Den"
-                    value={fpName}
-                    onChange={(e) => setFpName(e.target.value)}
-                  />
-                  <Input
-                    type="number"
-                    placeholder="Beds"
-                    value={fpBeds}
-                    onChange={(e) => setFpBeds(e.target.value)}
-                  />
-                  <Input
-                    type="number"
-                    step="0.5"
-                    placeholder="Baths"
-                    value={fpBaths}
-                    onChange={(e) => setFpBaths(e.target.value)}
-                  />
-                  <Input
-                    type="number"
-                    placeholder="Sq Ft"
-                    value={fpSqft}
-                    onChange={(e) => setFpSqft(e.target.value)}
-                  />
-                  <Select
-                    value={fpAvail}
-                    onChange={(e) => setFpAvail(e.target.value)}
-                  >
-                    <option value="AVAILABLE">AVAILABLE</option>
-                    <option value="LIMITED">LIMITED</option>
-                    <option value="WAITLIST">WAITLIST</option>
-                    <option value="UNKNOWN">UNKNOWN</option>
-                  </Select>
+                  <div className="col-span-2">
+                    <Label htmlFor="fp_name">Plan Name *</Label>
+                    <Input
+                      id="fp_name"
+                      placeholder="A3 - 1BR Den"
+                      value={fpName}
+                      onChange={(e) => setFpName(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="fp_beds">Beds</Label>
+                    <Input
+                      id="fp_beds"
+                      type="number"
+                      placeholder="1"
+                      value={fpBeds}
+                      onChange={(e) => setFpBeds(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="fp_baths">Baths</Label>
+                    <Input
+                      id="fp_baths"
+                      type="number"
+                      step="0.5"
+                      placeholder="1"
+                      value={fpBaths}
+                      onChange={(e) => setFpBaths(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="fp_sqft">Sq Ft</Label>
+                    <Input
+                      id="fp_sqft"
+                      type="number"
+                      placeholder="745"
+                      value={fpSqft}
+                      onChange={(e) => setFpSqft(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="fp_avail">Availability</Label>
+                    <Select
+                      id="fp_avail"
+                      value={fpAvail}
+                      onChange={(e) => setFpAvail(e.target.value)}
+                    >
+                      <option value="AVAILABLE">AVAILABLE</option>
+                      <option value="LIMITED">LIMITED</option>
+                      <option value="WAITLIST">WAITLIST</option>
+                      <option value="UNKNOWN">UNKNOWN</option>
+                    </Select>
+                  </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <Input
-                    className="w-36"
-                    type="number"
-                    placeholder="Min Rent ($)"
-                    value={fpMin}
-                    onChange={(e) => setFpMin(e.target.value)}
-                  />
-                  <Input
-                    className="w-36"
-                    type="number"
-                    placeholder="Max Rent ($)"
-                    value={fpMax}
-                    onChange={(e) => setFpMax(e.target.value)}
-                  />
+                <div className="flex flex-wrap items-end gap-3">
+                  <div className="w-36">
+                    <Label htmlFor="fp_min">Min Rent ($)</Label>
+                    <Input
+                      id="fp_min"
+                      type="number"
+                      placeholder="1420"
+                      value={fpMin}
+                      onChange={(e) => setFpMin(e.target.value)}
+                    />
+                  </div>
+                  <div className="w-36">
+                    <Label htmlFor="fp_max">Max Rent ($)</Label>
+                    <Input
+                      id="fp_max"
+                      type="number"
+                      placeholder="1590"
+                      value={fpMax}
+                      onChange={(e) => setFpMax(e.target.value)}
+                    />
+                  </div>
                   <Button type="submit" size="sm">
                     <Plus className="h-3.5 w-3.5" />
                     Add Plan
@@ -486,13 +564,13 @@ export function PropertyDetailStudio({
           {/* Edit Policies & Amenities */}
           <Card>
             <CardHeader>
-              <CardTitle>Policies, Amenities & Map Context</CardTitle>
+              <CardTitle>Policies, Amenities &amp; Map Context</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               {googleMapsApiKey && property.latitude && property.longitude ? (
                 <iframe
                   title={`${property.property_name} map`}
-                  className="h-52 w-full rounded-lg border border-slate-200"
+                  className="h-52 w-full rounded-lg border border-border"
                   loading="lazy"
                   src={`https://www.google.com/maps/embed/v1/place?key=${googleMapsApiKey}&q=${encodeURIComponent(
                     `${property.address}, ${property.city}, ${property.state}`
@@ -502,31 +580,37 @@ export function PropertyDetailStudio({
 
               <form onSubmit={handleSaveCore} className="space-y-4">
                 <div>
-                  <Label>Official Website URL</Label>
+                  <Label htmlFor="pd_website">Official Website URL</Label>
                   <Input
+                    id="pd_website"
                     value={websiteUrl}
                     onChange={(e) => setWebsiteUrl(e.target.value)}
                   />
                 </div>
                 <div>
-                  <Label>Parking Information</Label>
+                  <Label htmlFor="pd_parking">Parking Information</Label>
                   <Textarea
+                    id="pd_parking"
                     rows={2}
                     value={parkingInfo}
                     onChange={(e) => setParkingInfo(e.target.value)}
                   />
                 </div>
                 <div>
-                  <Label>Pet Policy</Label>
+                  <Label htmlFor="pd_pet">Pet Policy</Label>
                   <Textarea
+                    id="pd_pet"
                     rows={2}
                     value={petPolicy}
                     onChange={(e) => setPetPolicy(e.target.value)}
                   />
                 </div>
                 <div>
-                  <Label>Amenities (comma-separated)</Label>
+                  <Label htmlFor="pd_amenities">
+                    Amenities (comma-separated)
+                  </Label>
                   <Input
+                    id="pd_amenities"
                     value={amenitiesText}
                     onChange={(e) => setAmenitiesText(e.target.value)}
                   />
@@ -543,11 +627,11 @@ export function PropertyDetailStudio({
 
         {/* Right Column: Verification Audit Studio & Source History */}
         <div className="space-y-6">
-          <Card className="border-teal-800/25">
+          <Card className="border-brand-blue-border">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-teal-800" />
-                Record Verification & Pricing
+                <CheckCircle2 className="h-4 w-4 text-brand-blue" />
+                Record Verification &amp; Pricing
               </CardTitle>
               <CardDescription>
                 Stamp a fresh source verification date and update active concessions or verified fee notes.
@@ -556,35 +640,44 @@ export function PropertyDetailStudio({
             <CardContent>
               <form onSubmit={handleRecordVerification} className="space-y-3">
                 <div>
-                  <Label>Verification Status</Label>
+                  <Label htmlFor="pv_status">Verification Status</Label>
                   <Select
+                    id="pv_status"
                     value={verStatus}
                     onChange={(e) =>
                       setVerStatus(e.target.value as VerificationStatus)
                     }
                   >
                     <option value="VERIFIED">VERIFIED (Confirmed Today)</option>
-                    <option value="NEEDS_CONFIRMATION">NEEDS CONFIRMATION</option>
+                    <option value="NEEDS_CONFIRMATION">
+                      NEEDS CONFIRMATION
+                    </option>
                     <option value="OUTDATED">OUTDATED</option>
                   </Select>
                 </div>
 
                 <div>
-                  <Label>Source Type</Label>
+                  <Label htmlFor="pv_source_type">Source Type</Label>
                   <Select
+                    id="pv_source_type"
                     value={sourceType}
                     onChange={(e) => setSourceType(e.target.value)}
                   >
-                    <option value="LEASING_OFFICE">Leasing Office Direct</option>
-                    <option value="PROPERTY_WEBSITE">Official Property Website</option>
+                    <option value="LEASING_OFFICE">
+                      Leasing Office Direct
+                    </option>
+                    <option value="PROPERTY_WEBSITE">
+                      Official Property Website
+                    </option>
                     <option value="AGENT_TOUR">Agent On-Site Tour</option>
                     <option value="AUTHORIZED_FEED">Authorized Feed</option>
                   </Select>
                 </div>
 
                 <div>
-                  <Label>Source Attribution *</Label>
+                  <Label htmlFor="pv_source_name">Source Attribution *</Label>
                   <Input
+                    id="pv_source_name"
                     required
                     value={sourceName}
                     onChange={(e) => setSourceName(e.target.value)}
@@ -593,16 +686,18 @@ export function PropertyDetailStudio({
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <Label>Min Rent ($)</Label>
+                    <Label htmlFor="pv_min">Min Rent ($)</Label>
                     <Input
+                      id="pv_min"
                       type="number"
                       value={minPrice}
                       onChange={(e) => setMinPrice(e.target.value)}
                     />
                   </div>
                   <div>
-                    <Label>Max Rent ($)</Label>
+                    <Label htmlFor="pv_max">Max Rent ($)</Label>
                     <Input
+                      id="pv_max"
                       type="number"
                       value={maxPrice}
                       onChange={(e) => setMaxPrice(e.target.value)}
@@ -611,8 +706,9 @@ export function PropertyDetailStudio({
                 </div>
 
                 <div>
-                  <Label>Special / Concession</Label>
+                  <Label htmlFor="pv_special">Special / Concession</Label>
                   <Input
+                    id="pv_special"
                     placeholder="4 weeks free on 13+ mo lease"
                     value={specialOffer}
                     onChange={(e) => setSpecialOffer(e.target.value)}
@@ -620,8 +716,11 @@ export function PropertyDetailStudio({
                 </div>
 
                 <div>
-                  <Label>Verified Fee Notes (Only confirmed fees)</Label>
+                  <Label htmlFor="pv_fees">
+                    Verified Fee Notes (Only confirmed fees)
+                  </Label>
                   <Textarea
+                    id="pv_fees"
                     rows={2}
                     placeholder="$75 app fee, $175 admin fee, $25/mo trash..."
                     value={feeNotes}
@@ -630,8 +729,9 @@ export function PropertyDetailStudio({
                 </div>
 
                 <div>
-                  <Label>Audit Note</Label>
+                  <Label htmlFor="pv_note">Audit Note</Label>
                   <Input
+                    id="pv_note"
                     placeholder="Spoke with leasing consultant..."
                     value={verNotes}
                     onChange={(e) => setVerNotes(e.target.value)}
@@ -646,13 +746,13 @@ export function PropertyDetailStudio({
           </Card>
 
           {/* Private Locator-Only Commission & Guest-Card Rules */}
-          <Card className="border-slate-900/20">
+          <Card className="border-brand-charcoal/25">
             <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <CardTitle className="text-sm">
                   Locator Commission &amp; Guest-Card Rules
                 </CardTitle>
-                <Badge variant="slate">Agents Only</Badge>
+                <Badge variant="charcoal">Agents Only</Badge>
               </div>
               <CardDescription className="text-xs">
                 Protected by RLS — never exposed on public Renter Concierge or shared reports.
@@ -661,8 +761,9 @@ export function PropertyDetailStudio({
             <CardContent>
               <form onSubmit={handleSaveLocatorNotes} className="space-y-3">
                 <div>
-                  <Label>Management Company</Label>
+                  <Label htmlFor="ln_mgmt">Management Company</Label>
                   <Input
+                    id="ln_mgmt"
                     placeholder="e.g. Greystar / Cortland / Bell Partners"
                     value={mgmtCompany}
                     onChange={(e) => setMgmtCompany(e.target.value)}
@@ -670,8 +771,9 @@ export function PropertyDetailStudio({
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   <div>
-                    <Label>Send (%)</Label>
+                    <Label htmlFor="ln_send">Send (%)</Label>
                     <Input
+                      id="ln_send"
                       type="number"
                       step="5"
                       placeholder="50"
@@ -680,8 +782,9 @@ export function PropertyDetailStudio({
                     />
                   </div>
                   <div>
-                    <Label>Escort (%)</Label>
+                    <Label htmlFor="ln_escort">Escort (%)</Label>
                     <Input
+                      id="ln_escort"
                       type="number"
                       step="5"
                       placeholder="100"
@@ -690,8 +793,9 @@ export function PropertyDetailStudio({
                     />
                   </div>
                   <div>
-                    <Label>Bonus ($)</Label>
+                    <Label htmlFor="ln_bonus">Bonus ($)</Label>
                     <Input
+                      id="ln_bonus"
                       type="number"
                       placeholder="0"
                       value={flatBonus}
@@ -701,8 +805,9 @@ export function PropertyDetailStudio({
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <Label>Min Income Multiplier</Label>
+                    <Label htmlFor="ln_income">Min Income Multiplier</Label>
                     <Input
+                      id="ln_income"
                       type="number"
                       step="0.1"
                       value={incomeMult}
@@ -710,8 +815,9 @@ export function PropertyDetailStudio({
                     />
                   </div>
                   <div>
-                    <Label>Min Credit Score</Label>
+                    <Label htmlFor="ln_credit">Min Credit Score</Label>
                     <Input
+                      id="ln_credit"
                       type="number"
                       placeholder="600"
                       value={minCreditScore}
@@ -720,96 +826,145 @@ export function PropertyDetailStudio({
                   </div>
                 </div>
                 <div>
-                  <Label>Commission Payout Speed Rating</Label>
+                  <Label htmlFor="ln_payout">
+                    Commission Payout Speed Rating
+                  </Label>
                   <Select
+                    id="ln_payout"
                     value={payoutSpeed}
                     onChange={(e) => setPayoutSpeed(e.target.value)}
                   >
                     <option value="">Not rated yet</option>
-                    <option value="FAST_UNDER_30D">Fast (Under 30 Days)</option>
-                    <option value="STANDARD_30_60D">Standard (30–60 Days)</option>
+                    <option value="FAST_UNDER_30D">
+                      Fast (Under 30 Days)
+                    </option>
+                    <option value="STANDARD_30_60D">
+                      Standard (30–60 Days)
+                    </option>
                     <option value="SLOW_60_90D">Slow (60–90 Days)</option>
-                    <option value="DIFFICULT">Difficult / Needs Escalation</option>
+                    <option value="DIFFICULT">
+                      Difficult / Needs Escalation
+                    </option>
                   </Select>
                 </div>
-                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
-                  <p className="font-semibold text-slate-800">
-                    Second-Chance &amp; Screening Guidelines
-                  </p>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={acceptsBrokenLeases}
-                      onChange={(e) => setAcceptsBrokenLeases(e.target.checked)}
-                    />
-                    Accepts Broken Leases
-                  </label>
-                  {acceptsBrokenLeases ? (
-                    <Input
-                      className="h-8 text-xs bg-white"
-                      placeholder="Conditions (e.g. > 24 months or zero balance)..."
-                      value={brokenLeaseCond}
-                      onChange={(e) => setBrokenLeaseCond(e.target.value)}
-                    />
-                  ) : null}
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={acceptsEvictions}
-                      onChange={(e) => setAcceptsEvictions(e.target.checked)}
-                    />
-                    Accepts Prior Evictions
-                  </label>
-                  {acceptsEvictions ? (
-                    <Input
-                      className="h-8 text-xs bg-white"
-                      placeholder="Eviction conditions..."
-                      value={evictionCond}
-                      onChange={(e) => setEvictionCond(e.target.value)}
-                    />
-                  ) : null}
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={acceptsCriminal}
-                      onChange={(e) => setAcceptsCriminal(e.target.checked)}
-                    />
-                    Case-by-Case Background Review
-                  </label>
-                  {acceptsCriminal ? (
-                    <Input
-                      className="h-8 text-xs bg-white"
-                      placeholder="Background lookback conditions..."
-                      value={criminalCond}
-                      onChange={(e) => setCriminalCond(e.target.value)}
-                    />
-                  ) : null}
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={acceptsCoSigners}
-                      onChange={(e) => setAcceptsCoSigners(e.target.checked)}
-                    />
-                    Accepts Guarantors / Co-Signers
-                  </label>
-                </div>
+
                 <div>
-                  <Label>Restricted Dog Breeds</Label>
-                  <Input
-                    placeholder="Pit Bull, Rottweiler, Doberman..."
-                    value={restrictedBreeds}
-                    onChange={(e) => setRestrictedBreeds(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <Label>Guest-Card Registration Instructions</Label>
+                  <Label htmlFor="ln_rules">
+                    Guest-Card Registration Instructions
+                  </Label>
                   <Textarea
+                    id="ln_rules"
                     rows={2}
                     placeholder="Submit guest card 24h before tour; renter must list locator on application..."
                     value={guestCardRules}
                     onChange={(e) => setGuestCardRules(e.target.value)}
                   />
                 </div>
+
+                {/* Progressive Disclosure for Screening Criteria */}
+                <div className="border-t border-border pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowScreening((v) => !v)}
+                    aria-expanded={showScreening}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-brand-blue-hover hover:underline"
+                  >
+                    {showScreening ? (
+                      <>
+                        <ChevronUp className="h-3.5 w-3.5" />
+                        Hide second-chance &amp; breed screening
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="h-3.5 w-3.5" />
+                        Show second-chance &amp; breed screening
+                      </>
+                    )}
+                  </button>
+
+                  {showScreening ? (
+                    <div className="mt-3 space-y-3">
+                      <div className="rounded-lg border border-border bg-brand-gray-canvas p-3 space-y-2 text-xs">
+                        <p className="font-semibold text-brand-charcoal">
+                          Second-Chance &amp; Screening Guidelines
+                        </p>
+                        <label className="flex items-center gap-2 cursor-pointer">
+                          <Checkbox
+                            checked={acceptsBrokenLeases}
+                            onChange={(e) =>
+                              setAcceptsBrokenLeases(e.target.checked)
+                            }
+                          />
+                          Accepts Broken Leases
+                        </label>
+                        {acceptsBrokenLeases ? (
+                          <Input
+                            aria-label="Broken lease conditions"
+                            className="h-8 text-xs bg-white"
+                            placeholder="Conditions (e.g. > 24 months or zero balance)..."
+                            value={brokenLeaseCond}
+                            onChange={(e) => setBrokenLeaseCond(e.target.value)}
+                          />
+                        ) : null}
+                        <label className="flex items-center gap-2 cursor-pointer">
+                          <Checkbox
+                            checked={acceptsEvictions}
+                            onChange={(e) =>
+                              setAcceptsEvictions(e.target.checked)
+                            }
+                          />
+                          Accepts Prior Evictions
+                        </label>
+                        {acceptsEvictions ? (
+                          <Input
+                            aria-label="Eviction conditions"
+                            className="h-8 text-xs bg-white"
+                            placeholder="Eviction conditions..."
+                            value={evictionCond}
+                            onChange={(e) => setEvictionCond(e.target.value)}
+                          />
+                        ) : null}
+                        <label className="flex items-center gap-2 cursor-pointer">
+                          <Checkbox
+                            checked={acceptsCriminal}
+                            onChange={(e) =>
+                              setAcceptsCriminal(e.target.checked)
+                            }
+                          />
+                          Case-by-Case Background Review
+                        </label>
+                        {acceptsCriminal ? (
+                          <Input
+                            aria-label="Background lookback conditions"
+                            className="h-8 text-xs bg-white"
+                            placeholder="Background lookback conditions..."
+                            value={criminalCond}
+                            onChange={(e) => setCriminalCond(e.target.value)}
+                          />
+                        ) : null}
+                        <label className="flex items-center gap-2 cursor-pointer">
+                          <Checkbox
+                            checked={acceptsCoSigners}
+                            onChange={(e) =>
+                              setAcceptsCoSigners(e.target.checked)
+                            }
+                          />
+                          Accepts Guarantors / Co-Signers
+                        </label>
+                      </div>
+                      <div>
+                        <Label htmlFor="ln_breeds">Restricted Dog Breeds</Label>
+                        <Input
+                          id="ln_breeds"
+                          placeholder="Pit Bull, Rottweiler, Doberman..."
+                          value={restrictedBreeds}
+                          onChange={(e) => setRestrictedBreeds(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+
                 <Button
                   type="submit"
                   variant="secondary"
@@ -829,30 +984,30 @@ export function PropertyDetailStudio({
           <Card>
             <CardHeader>
               <CardTitle className="text-sm">
-                Source & Verification Trail ({property.sources.length})
+                Source &amp; Verification Trail ({property.sources.length})
               </CardTitle>
             </CardHeader>
             <CardContent>
               {property.sources.length === 0 ? (
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-muted-foreground">
                   No verification sources logged yet.
                 </p>
               ) : (
-                <ul className="divide-y divide-slate-100 text-xs space-y-2.5">
+                <ul className="divide-y divide-border/70 text-xs space-y-2.5">
                   {property.sources.map((src) => (
                     <li key={src.id} className="pt-2.5 first:pt-0 space-y-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-900">
+                        <span className="font-semibold text-brand-charcoal">
                           {src.source_name}
                         </span>
                         <VerificationBadge status={src.verification_status} />
                       </div>
-                      <p className="text-slate-500">
+                      <p className="text-muted-foreground">
                         {src.source_type} · Checked{" "}
                         {formatDateShort(src.last_checked_at)}
                       </p>
                       {src.verification_notes ? (
-                        <p className="text-slate-700">
+                        <p className="text-brand-slate">
                           {src.verification_notes}
                         </p>
                       ) : null}

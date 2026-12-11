@@ -1,10 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft,
   Sparkles,
   Archive,
   Trash2,
@@ -14,9 +13,19 @@ import {
   CalendarClock,
   ExternalLink,
   Wand2,
+  ChevronDown,
+  ChevronUp,
+  ArrowRight,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Dialog } from "@/components/ui/dialog";
 import {
   Badge,
   Input,
@@ -25,7 +34,8 @@ import {
   Textarea,
   VerificationBadge,
 } from "@/components/ui/primitives";
-import { formatCurrency, formatDateShort } from "@/lib/utils";
+import { PageHeader, StatusBanner } from "@/components/ui/workspace-primitives";
+import { formatDateShort } from "@/lib/utils";
 import {
   CLIENT_STATUSES,
   type ClientStatus,
@@ -56,9 +66,14 @@ export function ClientDetailView({
   );
   const [savingLease, setSavingLease] = useState(false);
 
-  // Status & archive state
+  // Status & feedback state
   const [status, setStatus] = useState<ClientStatus>(client.status);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  // Permanent delete dialog state
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   // Preferences form
   const pref = bundle.preferences;
@@ -99,19 +114,87 @@ export function ClientDetailView({
   const [additional, setAdditional] = useState(
     pref?.additional_requirements || ""
   );
+  const [showAdvancedPrefs, setShowAdvancedPrefs] = useState(
+    Boolean(
+      pref?.budget_min ||
+        pref?.bathroom_count ||
+        pref?.commute_destination ||
+        pref?.maximum_commute_minutes ||
+        pref?.additional_requirements
+    )
+  );
   const [prefSaving, setPrefSaving] = useState(false);
 
   // Interaction logger & AI Follow-Up Assistant
   const [interactionType, setInteractionType] = useState("NOTE");
   const [interactionText, setInteractionText] = useState("");
   const [draftLoading, setDraftLoading] = useState(false);
+  const [savingInteraction, setSavingInteraction] = useState(false);
 
   // Quick Task
   const [taskTitle, setTaskTitle] = useState("");
   const [taskDue, setTaskDue] = useState("");
 
+  // Layer 3 Contextual AI Guidance (derived strictly from live client state)
+  const contextualGuidance = useMemo(() => {
+    const missingFields: string[] = [];
+    if (!budgetMax) missingFields.push("max budget");
+    if (bedrooms === "") missingFields.push("bedroom count");
+    if (!cities && !neighborhoods) missingFields.push("target DFW area");
+    if (!moveIn) missingFields.push("move-in date");
+    if (!pets) missingFields.push("pet policy");
+
+    if (bundle.searches.length === 0) {
+      return {
+        headline: "Ready for grounded property matching",
+        detail:
+          missingFields.length > 0
+            ? `Missing ${missingFields.slice(0, 3).join(", ")} — confirm with ${
+                client.full_name.split(" ")[0]
+              } or run an AI Match Search with current criteria.`
+            : "Core criteria are populated. Run an AI Match Search to score DFW communities and verify concessions.",
+        ctaLabel: "Run AI Match Search",
+        ctaHref: `/dashboard/search?clientId=${client.id}`,
+      };
+    }
+
+    if (bundle.comparisons.length === 0) {
+      return {
+        headline: `${bundle.searches[0].matches.length} matched properties available for shortlist`,
+        detail:
+          "Package the verified top matches into an interactive Comparison Report so the client can react with Love / Like / Pass.",
+        ctaLabel: "Build Comparison Report",
+        ctaHref: `/dashboard/comparisons?clientId=${client.id}`,
+      };
+    }
+
+    return {
+      headline: `${bundle.comparisons.length} comparison ${
+        bundle.comparisons.length === 1 ? "report" : "reports"
+      } active`,
+      detail:
+        missingFields.length > 0
+          ? `Consider confirming ${missingFields.join(", ")} or drafting a grounded follow-up below.`
+          : "All core criteria captured. Use AI Draft Follow-up below to send tour times with rate caveats.",
+      ctaLabel: "Open Tours",
+      ctaHref: "/dashboard/tours",
+    };
+  }, [
+    budgetMax,
+    bedrooms,
+    cities,
+    neighborhoods,
+    moveIn,
+    pets,
+    bundle.searches,
+    bundle.comparisons.length,
+    client.full_name,
+    client.id,
+  ]);
+
   async function handleStatusChange(nextStatus: ClientStatus) {
     setStatus(nextStatus);
+    setActionError(null);
     const res = await fetch(`/api/clients/${client.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -121,12 +204,15 @@ export function ClientDetailView({
       setStatusMsg(`Updated status to ${nextStatus}`);
       setTimeout(() => setStatusMsg(null), 2500);
       router.refresh();
+    } else {
+      setActionError("Unable to update client status.");
     }
   }
 
   async function handleSavePreferences(e: React.FormEvent) {
     e.preventDefault();
     setPrefSaving(true);
+    setActionError(null);
     try {
       const res = await fetch(`/api/clients/${client.id}/preferences`, {
         method: "PUT",
@@ -161,6 +247,8 @@ export function ClientDetailView({
         setStatusMsg("Renter preferences saved.");
         setTimeout(() => setStatusMsg(null), 2500);
         router.refresh();
+      } else {
+        setActionError("Unable to save renter preferences.");
       }
     } finally {
       setPrefSaving(false);
@@ -170,28 +258,37 @@ export function ClientDetailView({
   async function handleAddInteraction(e: React.FormEvent) {
     e.preventDefault();
     if (!interactionText.trim()) return;
-    const res = await fetch("/api/interactions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        client_id: client.id,
-        interaction_type: interactionType,
-        content: interactionText,
-      }),
-    });
-    const data = await res.json();
-    if (res.ok && data.interaction) {
-      setBundle((prev) => ({
-        ...prev,
-        interactions: [data.interaction, ...prev.interactions],
-      }));
-      setInteractionText("");
-      router.refresh();
+    setSavingInteraction(true);
+    setActionError(null);
+    try {
+      const res = await fetch("/api/interactions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          client_id: client.id,
+          interaction_type: interactionType,
+          content: interactionText,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.interaction) {
+        setBundle((prev) => ({
+          ...prev,
+          interactions: [data.interaction, ...prev.interactions],
+        }));
+        setInteractionText("");
+        router.refresh();
+      } else {
+        setActionError(data.error || "Unable to save activity entry.");
+      }
+    } finally {
+      setSavingInteraction(false);
     }
   }
 
   async function handleDraftFollowUp() {
     setDraftLoading(true);
+    setActionError(null);
     try {
       const res = await fetch("/api/ai/follow-up", {
         method: "POST",
@@ -204,6 +301,8 @@ export function ClientDetailView({
       const data = await res.json();
       if (res.ok && data.draft) {
         setInteractionText(data.draft);
+      } else {
+        setActionError(data.error || "Unable to draft AI follow-up.");
       }
     } finally {
       setDraftLoading(false);
@@ -237,6 +336,7 @@ export function ClientDetailView({
   async function handleSaveLeaseRenewal(e: React.FormEvent) {
     e.preventDefault();
     setSavingLease(true);
+    setActionError(null);
     try {
       const res = await fetch(`/api/clients/${client.id}`, {
         method: "PATCH",
@@ -259,6 +359,8 @@ export function ClientDetailView({
         );
         setTimeout(() => setStatusMsg(null), 3500);
         router.refresh();
+      } else {
+        setActionError(data.error || "Unable to update lease renewal dates.");
       }
     } finally {
       setSavingLease(false);
@@ -266,6 +368,7 @@ export function ClientDetailView({
   }
 
   async function handleToggleArchive() {
+    setActionError(null);
     const nextArchived = !bundle.client.is_archived;
     const res = await fetch(`/api/clients/${client.id}`, {
       method: "PATCH",
@@ -275,86 +378,119 @@ export function ClientDetailView({
     const data = await res.json();
     if (res.ok && data.client) {
       setBundle((prev) => ({ ...prev, client: data.client }));
+      setStatusMsg(
+        nextArchived ? "Client archived." : "Client restored from archive."
+      );
+      setTimeout(() => setStatusMsg(null), 2500);
       router.refresh();
+    } else {
+      setActionError(data.error || "Unable to update archive status.");
     }
   }
 
   async function handlePermanentDelete() {
-    if (
-      !window.confirm(
-        `Permanently delete ${client.full_name} and all linked interactions? This cannot be undone.`
-      )
-    ) {
-      return;
-    }
-    const res = await fetch(`/api/clients/${client.id}`, { method: "DELETE" });
-    const data = await res.json();
-    if (res.ok) {
-      router.push("/dashboard/clients");
-      router.refresh();
-    } else {
-      alert(data.error || "Archive client first before deleting.");
+    setDeleting(true);
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/clients/${client.id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setDeleteDialogOpen(false);
+        router.push("/dashboard/clients");
+        router.refresh();
+      } else {
+        setDeleteDialogOpen(false);
+        setActionError(data.error || "Archive client first before deleting.");
+      }
+    } finally {
+      setDeleting(false);
     }
   }
 
   return (
     <div className="space-y-6">
-      {/* Top Bar */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <Link
-            href="/dashboard/clients"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Back to Clients
-          </Link>
-          <div className="mt-1 flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-semibold text-slate-900">
-              {bundle.client.full_name}
-            </h1>
+      <PageHeader
+        backHref="/dashboard/clients"
+        backLabel="Back to Clients"
+        title={bundle.client.full_name}
+        badges={
+          <>
             {bundle.client.is_archived ? (
               <Badge variant="red">Archived</Badge>
             ) : null}
-            {statusMsg ? <Badge variant="teal">{statusMsg}</Badge> : null}
-          </div>
-          <p className="mt-0.5 text-sm text-slate-600">
-            {[bundle.client.email, bundle.client.phone]
-              .filter(Boolean)
-              .join(" · ") || "No email/phone recorded"}
-          </p>
-        </div>
+            {statusMsg ? <Badge variant="blue">{statusMsg}</Badge> : null}
+          </>
+        }
+        description={
+          [bundle.client.email, bundle.client.phone]
+            .filter(Boolean)
+            .join(" · ") || "No email/phone recorded"
+        }
+        actions={
+          <>
+            <Select
+              id="cd_pipeline_status"
+              className="w-full sm:w-44"
+              value={status}
+              onChange={(e) =>
+                handleStatusChange(e.target.value as ClientStatus)
+              }
+              aria-label="Client pipeline status"
+            >
+              {CLIENT_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </Select>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Select
-            className="w-44"
-            value={status}
-            onChange={(e) => handleStatusChange(e.target.value as ClientStatus)}
-            aria-label="Client pipeline status"
-          >
-            {CLIENT_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </Select>
+            <Link
+              href={`/dashboard/search?clientId=${client.id}`}
+              className={buttonVariants({ variant: "default" })}
+            >
+              <Sparkles className="h-4 w-4" />
+              Run AI Match Search
+            </Link>
 
-          <Link
-            href={`/dashboard/search?clientId=${client.id}`}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-teal-800 px-3.5 py-2 text-sm font-medium text-white hover:bg-teal-900"
-          >
+            <Link
+              href={`/dashboard/comparisons?clientId=${client.id}`}
+              className={buttonVariants({ variant: "outline" })}
+            >
+              <FileSpreadsheet className="h-4 w-4 text-brand-blue" />
+              Build Comparison
+            </Link>
+          </>
+        }
+      />
+
+      {actionError ? (
+        <StatusBanner variant="error">{actionError}</StatusBanner>
+      ) : null}
+
+      {/* Layer 3: Contextual AI Recommendation Strip */}
+      <div className="rounded-xl border border-brand-blue-border bg-brand-blue-subtle/70 p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-3">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-blue text-white">
             <Sparkles className="h-4 w-4" />
-            Run AI Match Search
-          </Link>
-
-          <Link
-            href={`/dashboard/comparisons?clientId=${client.id}`}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50"
-          >
-            <FileSpreadsheet className="h-4 w-4 text-teal-800" />
-            Build Comparison
-          </Link>
+          </span>
+          <div>
+            <p className="text-sm font-semibold text-brand-charcoal">
+              {contextualGuidance.headline}
+            </p>
+            <p className="text-xs text-brand-slate mt-0.5">
+              {contextualGuidance.detail}
+            </p>
+          </div>
         </div>
+        <Link
+          href={contextualGuidance.ctaHref}
+          className={buttonVariants({ variant: "secondary", size: "sm" })}
+        >
+          {contextualGuidance.ctaLabel}
+          <ArrowRight className="h-3.5 w-3.5" />
+        </Link>
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
@@ -371,16 +507,20 @@ export function ClientDetailView({
               <form onSubmit={handleSavePreferences} className="space-y-4">
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <Label>Preferred Cities</Label>
+                    <Label htmlFor="cd_cities">Preferred Cities</Label>
                     <Input
+                      id="cd_cities"
                       placeholder="Dallas, Irving, Frisco"
                       value={cities}
                       onChange={(e) => setCities(e.target.value)}
                     />
                   </div>
                   <div>
-                    <Label>Preferred Neighborhoods</Label>
+                    <Label htmlFor="cd_neighborhoods">
+                      Preferred Neighborhoods
+                    </Label>
                     <Input
+                      id="cd_neighborhoods"
                       placeholder="Uptown, Deep Ellum, Bishop Arts"
                       value={neighborhoods}
                       onChange={(e) => setNeighborhoods(e.target.value)}
@@ -388,19 +528,11 @@ export function ClientDetailView({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                   <div>
-                    <Label>Min Budget ($)</Label>
+                    <Label htmlFor="cd_budget_max">Max Budget ($/mo)</Label>
                     <Input
-                      type="number"
-                      placeholder="1200"
-                      value={budgetMin}
-                      onChange={(e) => setBudgetMin(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <Label>Max Budget ($)</Label>
-                    <Input
+                      id="cd_budget_max"
                       type="number"
                       placeholder="1500"
                       value={budgetMax}
@@ -408,8 +540,9 @@ export function ClientDetailView({
                     />
                   </div>
                   <div>
-                    <Label>Bedrooms</Label>
+                    <Label htmlFor="cd_bedrooms">Bedrooms</Label>
                     <Input
+                      id="cd_bedrooms"
                       type="number"
                       step="1"
                       placeholder="1"
@@ -418,38 +551,9 @@ export function ClientDetailView({
                     />
                   </div>
                   <div>
-                    <Label>Bathrooms</Label>
+                    <Label htmlFor="cd_movein">Move-In Timeframe</Label>
                     <Input
-                      type="number"
-                      step="0.5"
-                      placeholder="1"
-                      value={bathrooms}
-                      onChange={(e) => setBathrooms(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  <div>
-                    <Label>Commute Destination</Label>
-                    <Input
-                      placeholder="Downtown Dallas"
-                      value={commuteDest}
-                      onChange={(e) => setCommuteDest(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <Label>Max Commute (mins)</Label>
-                    <Input
-                      type="number"
-                      placeholder="25"
-                      value={commuteMax}
-                      onChange={(e) => setCommuteMax(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <Label>Move-In Timeframe</Label>
-                    <Input
+                      id="cd_movein"
                       placeholder="February 2027"
                       value={moveIn}
                       onChange={(e) => setMoveIn(e.target.value)}
@@ -459,24 +563,27 @@ export function ClientDetailView({
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                   <div>
-                    <Label>Required Amenities</Label>
+                    <Label htmlFor="cd_amenities">Required Amenities</Label>
                     <Input
+                      id="cd_amenities"
                       placeholder="Gym, In-Unit Washer/Dryer"
                       value={amenities}
                       onChange={(e) => setAmenities(e.target.value)}
                     />
                   </div>
                   <div>
-                    <Label>Parking Requirements</Label>
+                    <Label htmlFor="cd_parking">Parking Requirements</Label>
                     <Input
+                      id="cd_parking"
                       placeholder="Covered garage"
                       value={parking}
                       onChange={(e) => setParking(e.target.value)}
                     />
                   </div>
                   <div>
-                    <Label>Pet Requirements</Label>
+                    <Label htmlFor="cd_pets">Pet Requirements</Label>
                     <Input
+                      id="cd_pets"
                       placeholder="1 golden retriever (55 lbs)"
                       value={pets}
                       onChange={(e) => setPets(e.target.value)}
@@ -484,14 +591,90 @@ export function ClientDetailView({
                   </div>
                 </div>
 
-                <div>
-                  <Label>Additional Notes & Requirements</Label>
-                  <Textarea
-                    rows={2}
-                    placeholder="Prefers walkable trail access or quiet courtyard view..."
-                    value={additional}
-                    onChange={(e) => setAdditional(e.target.value)}
-                  />
+                {/* Progressive Disclosure for Secondary Preferences */}
+                <div className="border-t border-border pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowAdvancedPrefs((v) => !v)}
+                    aria-expanded={showAdvancedPrefs}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-brand-blue-hover hover:underline"
+                  >
+                    {showAdvancedPrefs ? (
+                      <>
+                        <ChevronUp className="h-3.5 w-3.5" />
+                        Hide advanced criteria (min budget, baths, commute, notes)
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="h-3.5 w-3.5" />
+                        Show advanced criteria (min budget, baths, commute, notes)
+                      </>
+                    )}
+                  </button>
+
+                  {showAdvancedPrefs ? (
+                    <div className="mt-4 space-y-4">
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+                        <div>
+                          <Label htmlFor="cd_budget_min">Min Budget ($)</Label>
+                          <Input
+                            id="cd_budget_min"
+                            type="number"
+                            placeholder="1200"
+                            value={budgetMin}
+                            onChange={(e) => setBudgetMin(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="cd_bathrooms">Bathrooms</Label>
+                          <Input
+                            id="cd_bathrooms"
+                            type="number"
+                            step="0.5"
+                            placeholder="1"
+                            value={bathrooms}
+                            onChange={(e) => setBathrooms(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="cd_commute_dest">
+                            Commute Destination
+                          </Label>
+                          <Input
+                            id="cd_commute_dest"
+                            placeholder="Downtown Dallas"
+                            value={commuteDest}
+                            onChange={(e) => setCommuteDest(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="cd_commute_max">
+                            Max Commute (mins)
+                          </Label>
+                          <Input
+                            id="cd_commute_max"
+                            type="number"
+                            placeholder="25"
+                            value={commuteMax}
+                            onChange={(e) => setCommuteMax(e.target.value)}
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <Label htmlFor="cd_additional">
+                          Additional Notes &amp; Requirements
+                        </Label>
+                        <Textarea
+                          id="cd_additional"
+                          rows={2}
+                          placeholder="Prefers walkable trail access or quiet courtyard view..."
+                          value={additional}
+                          onChange={(e) => setAdditional(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
 
                 <div className="flex justify-end">
@@ -505,27 +688,27 @@ export function ClientDetailView({
 
           {/* Saved Searches & Apartment Matches */}
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
+            <CardHeader className="flex flex-row items-center justify-between gap-2">
               <div>
-                <CardTitle>Apartment Searches & Matches</CardTitle>
+                <CardTitle>Apartment Searches &amp; Matches</CardTitle>
                 <CardDescription>
                   Grounded property matches linked to this client
                 </CardDescription>
               </div>
               <Link
                 href={`/dashboard/search?clientId=${client.id}`}
-                className="text-xs font-semibold text-teal-800 hover:underline"
+                className="text-xs font-semibold text-brand-blue-hover hover:underline shrink-0"
               >
                 + New Search
               </Link>
             </CardHeader>
             <CardContent>
               {bundle.searches.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
+                <div className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
                   No apartment searches run yet for {client.full_name}.{" "}
                   <Link
                     href={`/dashboard/search?clientId=${client.id}`}
-                    className="font-semibold text-teal-800 hover:underline"
+                    className="font-semibold text-brand-blue-hover hover:underline"
                   >
                     Launch AI Apartment Search
                   </Link>
@@ -535,22 +718,23 @@ export function ClientDetailView({
                   {bundle.searches.map((s) => (
                     <div
                       key={s.id}
-                      className="rounded-xl border border-slate-200 p-4 space-y-3"
+                      className="rounded-xl border border-border p-4 space-y-3"
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <div>
-                          <h4 className="font-semibold text-sm text-slate-900">
+                          <h4 className="font-semibold text-sm text-brand-charcoal">
                             {s.search_name}
                           </h4>
-                          <p className="text-xs text-slate-500">
-                            {formatDateShort(s.created_at)} · {s.matches.length} matched properties
+                          <p className="text-xs text-muted-foreground">
+                            {formatDateShort(s.created_at)} ·{" "}
+                            {s.matches.length} matched properties
                           </p>
                         </div>
-                        <Badge variant="teal">{s.status}</Badge>
+                        <Badge variant="blue">{s.status}</Badge>
                       </div>
 
                       {s.matches.length > 0 ? (
-                        <div className="divide-y divide-slate-100">
+                        <div className="divide-y divide-border/70">
                           {s.matches.map((m) => (
                             <div
                               key={m.id}
@@ -560,28 +744,35 @@ export function ClientDetailView({
                                 <div className="flex flex-wrap items-center gap-2">
                                   <Link
                                     href={`/dashboard/properties/${m.property_id}`}
-                                    className="font-semibold text-sm text-slate-900 hover:text-teal-800 hover:underline"
+                                    className="font-semibold text-sm text-brand-charcoal hover:text-brand-blue hover:underline"
                                   >
                                     {m.property_name}
                                   </Link>
-                                  <span className="text-xs text-slate-500">
-                                    {m.neighborhood ? `${m.neighborhood}, ` : ""}
+                                  <span className="text-xs text-muted-foreground">
+                                    {m.neighborhood
+                                      ? `${m.neighborhood}, `
+                                      : ""}
                                     {m.city}
                                   </span>
                                   <VerificationBadge
-                                    status={m.verification_status as VerificationStatus}
+                                    status={
+                                      m.verification_status as VerificationStatus
+                                    }
                                   />
                                 </div>
-                                <p className="text-xs text-slate-600">
+                                <p className="text-xs text-brand-slate">
                                   {m.match_explanation}
                                 </p>
                                 {m.mismatch_reasons?.length > 0 ? (
-                                  <p className="text-xs text-amber-800">
+                                  <p className="text-xs text-amber-900">
                                     Trade-offs: {m.mismatch_reasons.join(" · ")}
                                   </p>
                                 ) : null}
                               </div>
-                              <Badge variant="slate" className="shrink-0 tabular-nums">
+                              <Badge
+                                variant="charcoal"
+                                className="shrink-0 tabular-nums"
+                              >
                                 Fit Index: {m.match_score}/100
                               </Badge>
                             </div>
@@ -597,7 +788,7 @@ export function ClientDetailView({
 
           {/* Shared Comparison Reports */}
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
+            <CardHeader className="flex flex-row items-center justify-between gap-2">
               <div>
                 <CardTitle>Shared Comparison Reports</CardTitle>
                 <CardDescription>
@@ -606,35 +797,35 @@ export function ClientDetailView({
               </div>
               <Link
                 href={`/dashboard/comparisons?clientId=${client.id}`}
-                className="text-xs font-semibold text-teal-800 hover:underline"
+                className="text-xs font-semibold text-brand-blue-hover hover:underline shrink-0"
               >
                 + Create Report
               </Link>
             </CardHeader>
             <CardContent>
               {bundle.comparisons.length === 0 ? (
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-muted-foreground">
                   No comparison reports generated for this client yet.
                 </p>
               ) : (
-                <ul className="divide-y divide-slate-100">
+                <ul className="divide-y divide-border/70">
                   {bundle.comparisons.map((comp) => (
                     <li
                       key={comp.id}
-                      className="py-2.5 flex items-center justify-between"
+                      className="py-2.5 flex items-center justify-between gap-2"
                     >
                       <div>
-                        <p className="text-sm font-medium text-slate-900">
+                        <p className="text-sm font-medium text-brand-charcoal">
                           {comp.title}
                         </p>
-                        <p className="text-xs text-slate-500">
+                        <p className="text-xs text-muted-foreground">
                           Created {formatDateShort(comp.created_at)}
                         </p>
                       </div>
                       <Link
                         href={`/comparisons/${comp.share_token}`}
                         target="_blank"
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-teal-800 hover:underline"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-brand-blue-hover hover:underline shrink-0"
                       >
                         Open Report
                         <ExternalLink className="h-3.5 w-3.5" />
@@ -652,24 +843,29 @@ export function ClientDetailView({
           {/* Log Interaction / AI Follow-up Draft */}
           <Card>
             <CardHeader>
-              <CardTitle>Activity & Follow-up Log</CardTitle>
+              <CardTitle>Activity &amp; Follow-up Log</CardTitle>
               <CardDescription>
                 Record calls, texts, notes, or draft an AI follow-up
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <form onSubmit={handleAddInteraction} className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <Select
-                    value={interactionType}
-                    onChange={(e) => setInteractionType(e.target.value)}
-                    className="w-36"
-                  >
-                    <option value="NOTE">Internal Note</option>
-                    <option value="SMS">SMS / Text</option>
-                    <option value="EMAIL">Email</option>
-                    <option value="CALL">Phone Call</option>
-                  </Select>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="w-36">
+                    <Label htmlFor="cd_int_type" className="sr-only">
+                      Interaction Type
+                    </Label>
+                    <Select
+                      id="cd_int_type"
+                      value={interactionType}
+                      onChange={(e) => setInteractionType(e.target.value)}
+                    >
+                      <option value="NOTE">Internal Note</option>
+                      <option value="SMS">SMS / Text</option>
+                      <option value="EMAIL">Email</option>
+                      <option value="CALL">Phone Call</option>
+                    </Select>
+                  </div>
                   <Button
                     type="button"
                     variant="secondary"
@@ -677,40 +873,51 @@ export function ClientDetailView({
                     onClick={handleDraftFollowUp}
                     disabled={draftLoading}
                   >
-                    <Wand2 className="h-3.5 w-3.5 text-teal-800" />
+                    <Wand2 className="h-3.5 w-3.5 text-brand-blue" />
                     {draftLoading ? "Drafting..." : "AI Draft Follow-up"}
                   </Button>
                 </div>
-                <Textarea
-                  rows={3}
-                  placeholder="Log notes or click 'AI Draft Follow-up' to draft outreach from matched properties..."
-                  value={interactionText}
-                  onChange={(e) => setInteractionText(e.target.value)}
-                />
-                <Button type="submit" size="sm" className="w-full">
+                <div>
+                  <Label htmlFor="cd_int_text" className="sr-only">
+                    Activity Entry
+                  </Label>
+                  <Textarea
+                    id="cd_int_text"
+                    rows={3}
+                    placeholder="Log notes or click 'AI Draft Follow-up' to draft outreach from matched properties..."
+                    value={interactionText}
+                    onChange={(e) => setInteractionText(e.target.value)}
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  size="sm"
+                  className="w-full"
+                  disabled={savingInteraction || !interactionText.trim()}
+                >
                   <Send className="h-3.5 w-3.5" />
-                  Save Activity Entry
+                  {savingInteraction ? "Saving..." : "Save Activity Entry"}
                 </Button>
               </form>
 
-              <div className="pt-3 border-t border-slate-100 max-h-72 overflow-y-auto space-y-3">
+              <div className="pt-3 border-t border-border max-h-72 overflow-y-auto space-y-3">
                 {bundle.interactions.length === 0 ? (
-                  <p className="text-xs text-slate-500 text-center py-3">
+                  <p className="text-xs text-muted-foreground text-center py-3">
                     No activity recorded yet.
                   </p>
                 ) : (
                   bundle.interactions.map((i) => (
                     <div
                       key={i.id}
-                      className="rounded-lg bg-slate-50 p-3 text-xs space-y-1"
+                      className="rounded-lg border border-border/70 bg-brand-gray-canvas p-3 text-xs space-y-1"
                     >
-                      <div className="flex items-center justify-between text-slate-500">
-                        <span className="font-semibold text-teal-900">
+                      <div className="flex items-center justify-between text-muted-foreground">
+                        <span className="font-semibold text-brand-blue-hover">
                           {i.interaction_type}
                         </span>
                         <span>{formatDateShort(i.interaction_date)}</span>
                       </div>
-                      <p className="text-slate-700 whitespace-pre-line">
+                      <p className="text-brand-charcoal whitespace-pre-line">
                         {i.content}
                       </p>
                     </div>
@@ -724,45 +931,61 @@ export function ClientDetailView({
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2">
-                <CheckSquare className="h-4 w-4 text-teal-800" />
+                <CheckSquare className="h-4 w-4 text-brand-blue" />
                 Follow-up Tasks
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
               <form onSubmit={handleAddTask} className="space-y-2">
-                <Input
-                  placeholder="e.g., Confirm Uptown tour times"
-                  value={taskTitle}
-                  onChange={(e) => setTaskTitle(e.target.value)}
-                />
-                <div className="flex gap-2">
+                <div>
+                  <Label htmlFor="cd_task_title" className="sr-only">
+                    Task Title
+                  </Label>
                   <Input
-                    type="date"
-                    value={taskDue}
-                    onChange={(e) => setTaskDue(e.target.value)}
+                    id="cd_task_title"
+                    placeholder="e.g., Confirm Uptown tour times"
+                    value={taskTitle}
+                    onChange={(e) => setTaskTitle(e.target.value)}
                   />
+                </div>
+                <div className="flex gap-2">
+                  <div className="flex-1">
+                    <Label htmlFor="cd_task_due" className="sr-only">
+                      Due Date
+                    </Label>
+                    <Input
+                      id="cd_task_due"
+                      type="date"
+                      value={taskDue}
+                      onChange={(e) => setTaskDue(e.target.value)}
+                    />
+                  </div>
                   <Button type="submit" size="sm">
                     Add
                   </Button>
                 </div>
               </form>
               {bundle.tasks.length > 0 ? (
-                <ul className="divide-y divide-slate-100 text-xs">
+                <ul className="divide-y divide-border/70 text-xs">
                   {bundle.tasks.map((t) => (
                     <li
                       key={t.id}
-                      className="py-2 flex items-center justify-between"
+                      className="py-2 flex items-center justify-between gap-2"
                     >
                       <span
                         className={
                           t.status === "COMPLETED"
-                            ? "line-through text-slate-400"
-                            : "text-slate-800 font-medium"
+                            ? "line-through text-muted-foreground"
+                            : "text-brand-charcoal font-medium"
                         }
                       >
                         {t.title}
                       </span>
-                      <Badge variant="slate">{t.status}</Badge>
+                      <Badge
+                        variant={t.status === "COMPLETED" ? "emerald" : "slate"}
+                      >
+                        {t.status}
+                      </Badge>
                     </li>
                   ))}
                 </ul>
@@ -774,29 +997,31 @@ export function ClientDetailView({
           <Card>
             <CardHeader className="pb-3 flex flex-row items-center justify-between">
               <CardTitle className="flex items-center gap-2">
-                <CalendarClock className="h-4 w-4 text-teal-800" />
+                <CalendarClock className="h-4 w-4 text-brand-blue" />
                 Property Tours
               </CardTitle>
               <Link
                 href="/dashboard/tours"
-                className="text-xs font-semibold text-teal-800 hover:underline"
+                className="text-xs font-semibold text-brand-blue-hover hover:underline"
               >
                 Schedule
               </Link>
             </CardHeader>
             <CardContent>
               {bundle.tours.length === 0 ? (
-                <p className="text-xs text-slate-500">No tours scheduled.</p>
+                <p className="text-xs text-muted-foreground">
+                  No tours scheduled.
+                </p>
               ) : (
-                <ul className="divide-y divide-slate-100 text-xs">
+                <ul className="divide-y divide-border/70 text-xs">
                   {bundle.tours.map((tr) => (
                     <li key={tr.id} className="py-2 space-y-0.5">
-                      <div className="font-semibold text-slate-900">
+                      <div className="font-semibold text-brand-charcoal">
                         {tr.property_name}
                       </div>
-                      <div className="flex items-center justify-between text-slate-500">
+                      <div className="flex items-center justify-between text-muted-foreground">
                         <span>{formatDateShort(tr.scheduled_at)}</span>
-                        <Badge variant="teal">{tr.status}</Badge>
+                        <Badge variant="blue">{tr.status}</Badge>
                       </div>
                     </li>
                   ))}
@@ -806,7 +1031,7 @@ export function ClientDetailView({
           </Card>
 
           {/* Lease & 75-Day Renewal Tracker */}
-          <Card className="border-teal-800/20">
+          <Card className="border-brand-blue-border">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm">
                 Lease &amp; 75-Day Renewal Tracker
@@ -819,8 +1044,9 @@ export function ClientDetailView({
               <form onSubmit={handleSaveLeaseRenewal} className="space-y-3">
                 {properties.length > 0 ? (
                   <div>
-                    <Label>Leased Community</Label>
+                    <Label htmlFor="cd_leased_prop">Leased Community</Label>
                     <Select
+                      id="cd_leased_prop"
                       value={leasedPropId}
                       onChange={(e) => setLeasedPropId(e.target.value)}
                     >
@@ -835,16 +1061,18 @@ export function ClientDetailView({
                 ) : null}
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <Label>Lease Start</Label>
+                    <Label htmlFor="cd_lease_start">Lease Start</Label>
                     <Input
+                      id="cd_lease_start"
                       type="date"
                       value={leaseStartDate}
                       onChange={(e) => setLeaseStartDate(e.target.value)}
                     />
                   </div>
                   <div>
-                    <Label>Lease End *</Label>
+                    <Label htmlFor="cd_lease_end">Lease End *</Label>
                     <Input
+                      id="cd_lease_end"
                       type="date"
                       value={leaseEndDate}
                       onChange={(e) => setLeaseEndDate(e.target.value)}
@@ -867,9 +1095,11 @@ export function ClientDetailView({
           </Card>
 
           {/* Archive & Delete Safeguards */}
-          <Card className="border-slate-200">
+          <Card>
             <CardHeader className="pb-3">
-              <CardTitle className="text-sm">Record Lifecycle Safeguards</CardTitle>
+              <CardTitle className="text-sm">
+                Record Lifecycle Safeguards
+              </CardTitle>
               <CardDescription className="text-xs">
                 Clients must be archived before permanent deletion is unlocked.
               </CardDescription>
@@ -891,7 +1121,7 @@ export function ClientDetailView({
                   type="button"
                   variant="destructive"
                   size="sm"
-                  onClick={handlePermanentDelete}
+                  onClick={() => setDeleteDialogOpen(true)}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   Permanently Delete Archived Client
@@ -901,6 +1131,43 @@ export function ClientDetailView({
           </Card>
         </div>
       </div>
+
+      {/* Accessible Permanent Delete Confirmation Dialog */}
+      <Dialog
+        open={deleteDialogOpen}
+        onClose={() => {
+          if (!deleting) setDeleteDialogOpen(false);
+        }}
+        title={`Delete ${bundle.client.full_name}?`}
+        description="This permanently deletes the archived client profile along with linked preferences, interactions, and tasks. This action cannot be undone."
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={deleting}
+              onClick={() => setDeleteDialogOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={deleting}
+              onClick={handlePermanentDelete}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {deleting ? "Deleting..." : "Confirm Permanent Delete"}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-brand-slate">
+          If you only want to remove {bundle.client.full_name} from your active pipeline while preserving historical records, keep them archived instead.
+        </p>
+      </Dialog>
     </div>
   );
 }

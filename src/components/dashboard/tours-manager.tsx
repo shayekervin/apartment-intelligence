@@ -3,10 +3,36 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CalendarClock, Plus, Copy, Check, ExternalLink, ShieldCheck, Star } from "lucide-react";
+import {
+  CalendarClock,
+  Plus,
+  Copy,
+  Check,
+  ExternalLink,
+  ShieldCheck,
+  Star,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge, Input, Label, Select, Textarea } from "@/components/ui/primitives";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Badge,
+  Checkbox,
+  Input,
+  Label,
+  Select,
+  Textarea,
+} from "@/components/ui/primitives";
+import {
+  EmptyState,
+  PageHeader,
+  StatusBanner,
+} from "@/components/ui/workspace-primitives";
 import { formatDateShort } from "@/lib/utils";
 import type { ClientRecord, TourRecord, TourStatus } from "@/types/domain";
 
@@ -124,14 +150,10 @@ export function ToursManager({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-          Property Tours
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Coordinate apartment tours, confirm renter tour requests, and record guest-card registration notes.
-        </p>
-      </div>
+      <PageHeader
+        title="Property Tours"
+        description="Coordinate apartment tours, confirm renter tour requests, and record guest-card registration notes."
+      />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card>
@@ -143,9 +165,12 @@ export function ToursManager({
           </CardHeader>
           <CardContent>
             {clients.length === 0 ? (
-              <p className="text-xs text-slate-600">
+              <p className="text-xs text-muted-foreground">
                 Add a client in{" "}
-                <Link href="/dashboard/clients" className="font-semibold text-teal-800 underline">
+                <Link
+                  href="/dashboard/clients"
+                  className="font-semibold text-brand-blue-hover underline"
+                >
                   Clients
                 </Link>{" "}
                 before scheduling a property tour.
@@ -153,9 +178,7 @@ export function ToursManager({
             ) : (
               <form onSubmit={handleSchedule} className="space-y-4">
                 {error ? (
-                  <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
-                    {error}
-                  </div>
+                  <StatusBanner variant="error">{error}</StatusBanner>
                 ) : null}
                 <div>
                   <Label htmlFor="tr_client">Client *</Label>
@@ -186,7 +209,7 @@ export function ToursManager({
                   </Select>
                 </div>
                 <div>
-                  <Label htmlFor="tr_date">Date & Time *</Label>
+                  <Label htmlFor="tr_date">Date &amp; Time *</Label>
                   <Input
                     id="tr_date"
                     type="datetime-local"
@@ -195,7 +218,7 @@ export function ToursManager({
                     onChange={(e) => setScheduledAt(e.target.value)}
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <Label htmlFor="tr_leasing_name">Leasing Contact</Label>
                     <Input
@@ -215,12 +238,10 @@ export function ToursManager({
                     />
                   </div>
                 </div>
-                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
+                <label className="flex items-center gap-2 text-xs text-brand-slate cursor-pointer">
+                  <Checkbox
                     checked={guestCardRegistered}
                     onChange={(e) => setGuestCardRegistered(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 text-teal-800"
                   />
                   Pre-registered guest card with leasing desk
                 </label>
@@ -245,16 +266,19 @@ export function ToursManager({
 
         <Card className="lg:col-span-2">
           <CardHeader>
-            <CardTitle>Scheduled & Requested Tours ({tours.length})</CardTitle>
+            <CardTitle>
+              Scheduled &amp; Requested Tours ({tours.length})
+            </CardTitle>
           </CardHeader>
           <CardContent>
             {tours.length === 0 ? (
-              <div className="py-10 text-center text-sm text-slate-500">
-                <CalendarClock className="mx-auto h-8 w-8 text-slate-300 mb-2" />
-                No tours scheduled yet.
-              </div>
+              <EmptyState
+                icon={<CalendarClock className="h-5 w-5" />}
+                title="No tours scheduled yet"
+                description="Schedule an upcoming property tour on the left to generate a shareable Mobile Tour Passport."
+              />
             ) : (
-              <ul className="divide-y divide-slate-100">
+              <ul className="divide-y divide-border/70">
                 {tours.map((tour) => (
                   <li
                     key={tour.id}
@@ -264,7 +288,7 @@ export function ToursManager({
                       <div className="flex flex-wrap items-center gap-2">
                         <Link
                           href={`/dashboard/properties/${tour.property_id}`}
-                          className="text-sm font-semibold text-slate-900 hover:text-teal-800 hover:underline"
+                          className="text-sm font-semibold text-brand-charcoal hover:text-brand-blue hover:underline"
                         >
                           {tour.property_name}
                         </Link>
@@ -277,17 +301,17 @@ export function ToursManager({
                           <Badge variant="amber">Guest Card Unconfirmed</Badge>
                         )}
                         {tour.post_tour_rating ? (
-                          <Badge variant="teal">
+                          <Badge variant="blue">
                             <Star className="h-3 w-3 mr-1 fill-current" />
                             {tour.post_tour_rating}/5
                           </Badge>
                         ) : null}
                       </div>
-                      <p className="text-xs text-slate-600">
+                      <p className="text-xs text-brand-slate">
                         Client:{" "}
                         <Link
                           href={`/dashboard/clients/${tour.client_id}`}
-                          className="font-medium text-teal-800 hover:underline"
+                          className="font-medium text-brand-blue-hover hover:underline"
                         >
                           {tour.client_name}
                         </Link>{" "}
@@ -297,14 +321,16 @@ export function ToursManager({
                           : ""}
                       </p>
                       {tour.notes ? (
-                        <p className="text-xs text-slate-500">{tour.notes}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {tour.notes}
+                        </p>
                       ) : null}
                       {tour.post_tour_feedback ? (
-                        <p className="text-xs text-teal-900 bg-teal-50/70 rounded px-2 py-1">
+                        <p className="text-xs text-brand-charcoal bg-brand-blue-subtle border border-brand-blue-border rounded-md px-2.5 py-1">
                           Renter feedback: &ldquo;{tour.post_tour_feedback}&rdquo;
                         </p>
                       ) : null}
-                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-2.5 pt-1">
                         {tour.passport_token ? (
                           <>
                             <Button
@@ -330,7 +356,7 @@ export function ToursManager({
                             <Link
                               href={`/tours/${tour.passport_token}`}
                               target="_blank"
-                              className="inline-flex items-center gap-1 text-xs font-medium text-teal-800 hover:underline"
+                              className="inline-flex items-center gap-1 text-xs font-medium text-brand-blue-hover hover:underline"
                             >
                               Preview Passport
                               <ExternalLink className="h-3 w-3" />
@@ -345,7 +371,7 @@ export function ToursManager({
                               !tour.guest_card_registered
                             )
                           }
-                          className="text-xs font-medium text-slate-600 hover:text-slate-900 underline"
+                          className="text-xs font-medium text-brand-slate hover:text-brand-charcoal underline"
                         >
                           {tour.guest_card_registered
                             ? "Unmark Guest Card"
@@ -354,8 +380,11 @@ export function ToursManager({
                       </div>
                     </div>
                     <Select
-                      className="w-36 h-9 text-xs shrink-0"
+                      className="w-full sm:w-36 h-9 text-xs shrink-0"
                       value={tour.status}
+                      aria-label={`Tour status for ${
+                        tour.property_name || "property"
+                      }`}
                       onChange={(e) =>
                         handleStatusChange(tour.id, e.target.value as TourStatus)
                       }

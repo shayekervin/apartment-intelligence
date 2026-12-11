@@ -12,11 +12,12 @@ import {
   ShieldCheck,
   Star,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge, Label, Textarea } from "@/components/ui/primitives";
+import { SkipToContentLink, StatusBanner } from "@/components/ui/workspace-primitives";
 import { TrecComplianceFooter } from "@/components/public/trec-compliance-footer";
-import { formatDateShort } from "@/lib/utils";
+import { cn, formatDateShort } from "@/lib/utils";
 import type { PublicTourPassport } from "@/types/domain";
 
 export function TourPassportClient({
@@ -74,45 +75,47 @@ export function TourPassportClient({
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
-      <header className="border-b border-slate-200 bg-white">
+    <div className="min-h-screen bg-background text-brand-charcoal flex flex-col">
+      <SkipToContentLink />
+
+      <header className="border-b border-border bg-white/95 backdrop-blur sticky top-0 z-10">
         <div className="mx-auto max-w-2xl px-4 py-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-800 text-white">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-blue text-white">
               <Building2 className="h-5 w-5" />
             </span>
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-teal-800">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-blue-hover">
                 Mobile Tour Passport
               </p>
-              <h1 className="text-base font-semibold text-slate-900">
+              <h1 className="text-base font-semibold text-brand-charcoal truncate">
                 Hi {passport.client_first_name}, here is your tour check-in
               </h1>
             </div>
           </div>
-          <Badge variant="teal">{passport.status}</Badge>
+          <Badge variant="blue" className="shrink-0">
+            {passport.status}
+          </Badge>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-2xl flex-1 px-4 py-6 space-y-5">
+      <main
+        id="main-content"
+        className="mx-auto w-full max-w-2xl flex-1 px-4 py-6 space-y-5"
+      >
         {statusMsg ? (
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-900 flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 text-emerald-700" />
-            {statusMsg}
-          </div>
+          <StatusBanner variant="success">{statusMsg}</StatusBanner>
         ) : null}
         {error ? (
-          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-800">
-            {error}
-          </div>
+          <StatusBanner variant="error">{error}</StatusBanner>
         ) : null}
 
         {/* Prominent Guest-Card Attribution Safeguard */}
-        <Card className="border-teal-800/35 bg-gradient-to-br from-white to-teal-50/60">
+        <Card className="border-brand-blue-border bg-gradient-to-br from-white to-brand-blue-subtle/65">
           <CardHeader className="pb-2">
-            <div className="flex items-center justify-between gap-2">
-              <CardTitle className="text-base flex items-center gap-2 text-teal-950">
-                <ShieldCheck className="h-5 w-5 text-teal-800" />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle className="text-base flex items-center gap-2 text-brand-charcoal">
+                <ShieldCheck className="h-5 w-5 text-brand-blue" />
                 Guest-Card &amp; Application Check-In
               </CardTitle>
               {passport.guest_card_registered ? (
@@ -126,18 +129,18 @@ export function TourPassportClient({
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="rounded-lg border border-teal-800/20 bg-white p-3.5 text-xs space-y-1">
-              <p className="text-slate-500">
+            <div className="rounded-lg border border-brand-blue-border bg-white p-3.5 text-xs space-y-1">
+              <p className="text-muted-foreground">
                 When signing the guest card or digital application, enter:
               </p>
-              <p className="text-sm font-semibold text-slate-900">
+              <p className="text-sm font-semibold text-brand-charcoal">
                 Locator: {passport.agent.full_name}
                 {passport.agent.business_name
                   ? ` · ${passport.agent.business_name}`
                   : ""}
               </p>
               {passport.agent.sponsoring_broker_name ? (
-                <p className="text-slate-600">
+                <p className="text-brand-slate">
                   Brokerage: {passport.agent.sponsoring_broker_name}
                 </p>
               ) : null}
@@ -170,40 +173,48 @@ export function TourPassportClient({
               {passport.property.property_name}
             </CardTitle>
             <CardDescription className="flex items-center gap-1.5">
-              <CalendarClock className="h-3.5 w-3.5 text-teal-800" />
-              Scheduled: <strong>{formatDateShort(passport.scheduled_at)}</strong>
+              <CalendarClock className="h-3.5 w-3.5 text-brand-blue" />
+              Scheduled:{" "}
+              <strong className="text-brand-charcoal">
+                {formatDateShort(passport.scheduled_at)}
+              </strong>
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3 text-xs text-slate-700">
+          <CardContent className="space-y-3 text-xs text-brand-slate">
             <p>
-              <strong>Address:</strong> {passport.property.address},{" "}
-              {passport.property.city}, {passport.property.state}{" "}
-              {passport.property.postal_code}
+              <strong className="text-brand-charcoal">Address:</strong>{" "}
+              {passport.property.address}, {passport.property.city},{" "}
+              {passport.property.state} {passport.property.postal_code}
               {passport.property.neighborhood
                 ? ` (${passport.property.neighborhood})`
                 : ""}
             </p>
             {passport.leasing_contact_name || passport.leasing_contact_phone ? (
               <p>
-                <strong>Leasing Desk Contact:</strong>{" "}
+                <strong className="text-brand-charcoal">
+                  Leasing Desk Contact:
+                </strong>{" "}
                 {[passport.leasing_contact_name, passport.leasing_contact_phone]
                   .filter(Boolean)
                   .join(" · ")}
               </p>
             ) : passport.property.phone ? (
               <p>
-                <strong>Leasing Phone:</strong> {passport.property.phone}
+                <strong className="text-brand-charcoal">Leasing Phone:</strong>{" "}
+                {passport.property.phone}
               </p>
             ) : null}
             {passport.property.parking_information ? (
               <p>
-                <strong>Visitor / Resident Parking:</strong>{" "}
+                <strong className="text-brand-charcoal">
+                  Visitor / Resident Parking:
+                </strong>{" "}
                 {passport.property.parking_information}
               </p>
             ) : null}
             {passport.notes ? (
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <span className="font-semibold text-slate-900 block mb-0.5">
+              <div className="rounded-lg border border-border bg-brand-gray/45 p-3">
+                <span className="font-semibold text-brand-charcoal block mb-0.5">
                   Showing Notes from {passport.agent.full_name}
                 </span>
                 {passport.notes}
@@ -215,9 +226,9 @@ export function TourPassportClient({
                 href={mapsUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
               >
-                <MapPin className="h-3.5 w-3.5 text-teal-800" />
+                <MapPin className="h-3.5 w-3.5 text-brand-blue" />
                 Open Directions
               </a>
               {passport.property.website_url ? (
@@ -225,7 +236,7 @@ export function TourPassportClient({
                   href={passport.property.website_url}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                  className={buttonVariants({ variant: "outline", size: "sm" })}
                 >
                   Official Site
                   <ExternalLink className="h-3.5 w-3.5" />
@@ -234,7 +245,10 @@ export function TourPassportClient({
               {passport.agent.phone ? (
                 <a
                   href={`tel:${passport.agent.phone}`}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-50"
+                  className={cn(
+                    buttonVariants({ variant: "outline", size: "sm" }),
+                    "text-brand-blue-hover"
+                  )}
                 >
                   <Phone className="h-3.5 w-3.5" />
                   Call/Text {passport.agent.full_name.split(" ")[0]}
@@ -242,7 +256,10 @@ export function TourPassportClient({
               ) : null}
               <a
                 href={`mailto:${passport.agent.email}`}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-50"
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "sm" }),
+                  "text-brand-blue-hover"
+                )}
               >
                 <Mail className="h-3.5 w-3.5" />
                 Email Locator
@@ -262,16 +279,21 @@ export function TourPassportClient({
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="flex items-center gap-2">
+            <div
+              className="flex items-center gap-2"
+              role="group"
+              aria-label="Tour rating"
+            >
               {[1, 2, 3, 4, 5].map((star) => (
                 <button
                   key={star}
                   type="button"
+                  aria-pressed={rating >= star}
                   onClick={() => setRating(star)}
-                  className={`rounded-lg border p-2 transition-colors ${
+                  className={`rounded-lg border p-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue ${
                     rating >= star
                       ? "border-amber-400 bg-amber-50 text-amber-500"
-                      : "border-slate-200 bg-white text-slate-300 hover:text-amber-400"
+                      : "border-border bg-white text-brand-slate/45 hover:text-amber-500"
                   }`}
                   aria-label={`Rate ${star} out of 5`}
                 >
@@ -279,7 +301,7 @@ export function TourPassportClient({
                 </button>
               ))}
               {rating > 0 ? (
-                <span className="text-xs font-semibold text-slate-700 ml-1">
+                <span className="text-xs font-semibold text-brand-charcoal ml-1 tabular-nums">
                   {rating}/5
                 </span>
               ) : null}

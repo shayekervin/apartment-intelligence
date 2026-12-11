@@ -7,6 +7,7 @@ import { CheckSquare, Plus, CheckCircle2, Circle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge, Input, Label, Select, Textarea } from "@/components/ui/primitives";
+import { EmptyState, PageHeader, StatusBanner } from "@/components/ui/workspace-primitives";
 import { formatDateShort } from "@/lib/utils";
 import type { ClientRecord, TaskRecord, TaskStatus } from "@/types/domain";
 
@@ -24,11 +25,13 @@ export function TasksManager({
   const [clientId, setClientId] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim()) return;
     setSaving(true);
+    setError(null);
     try {
       const res = await fetch("/api/tasks", {
         method: "POST",
@@ -41,7 +44,9 @@ export function TasksManager({
         }),
       });
       const data = await res.json();
-      if (res.ok && data.task) {
+      if (!res.ok) {
+        setError(data.error || "Unable to create follow-up task.");
+      } else if (data.task) {
         const matchedClient = clients.find((c) => c.id === clientId);
         setTasks((prev) => [
           { ...data.task, client_name: matchedClient?.full_name || null },
@@ -74,14 +79,10 @@ export function TasksManager({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-          Follow-up Tasks
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Stay ahead of leasing office rate checks, tour confirmations, and application follow-ups.
-        </p>
-      </div>
+      <PageHeader
+        title="Follow-up Tasks"
+        description="Stay ahead of leasing office rate checks, tour confirmations, and application follow-ups."
+      />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card>
@@ -91,6 +92,7 @@ export function TasksManager({
           </CardHeader>
           <CardContent>
             <form onSubmit={handleCreate} className="space-y-4">
+              {error ? <StatusBanner variant="error">{error}</StatusBanner> : null}
               <div>
                 <Label htmlFor="t_title">Task Title *</Label>
                 <Input
@@ -143,18 +145,20 @@ export function TasksManager({
           </CardContent>
         </Card>
 
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Task Queue ({tasks.length})</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {tasks.length === 0 ? (
-              <div className="py-10 text-center text-sm text-slate-500">
-                <CheckSquare className="mx-auto h-8 w-8 text-slate-300 mb-2" />
-                No tasks yet. Create your first follow-up reminder on the left.
-              </div>
-            ) : (
-              <ul className="divide-y divide-slate-100">
+        {tasks.length === 0 ? (
+          <EmptyState
+            className="lg:col-span-2 self-start"
+            icon={<CheckSquare className="h-5 w-5" />}
+            title="No follow-up tasks yet"
+            description="Create your first follow-up reminder on the left to keep tours, specials, and applications on schedule."
+          />
+        ) : (
+          <Card className="lg:col-span-2">
+            <CardHeader>
+              <CardTitle>Task Queue ({tasks.length})</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ul className="divide-y divide-border">
                 {tasks.map((task) => {
                   const done = task.status === "COMPLETED";
                   return (
@@ -165,8 +169,13 @@ export function TasksManager({
                       <button
                         type="button"
                         onClick={() => toggleTask(task)}
-                        className="mt-0.5 text-slate-500 hover:text-teal-800"
-                        aria-label="Toggle task complete"
+                        className="mt-0.5 rounded-md text-brand-slate hover:text-brand-blue-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue"
+                        aria-label={
+                          done
+                            ? `Mark ${task.title} incomplete`
+                            : `Mark ${task.title} complete`
+                        }
+                        aria-pressed={done}
                       >
                         {done ? (
                           <CheckCircle2 className="h-5 w-5 text-emerald-700" />
@@ -174,40 +183,44 @@ export function TasksManager({
                           <Circle className="h-5 w-5" />
                         )}
                       </button>
-                      <div className="flex-1">
+                      <div className="flex-1 min-w-0">
                         <p
                           className={
                             done
-                              ? "text-sm line-through text-slate-400"
-                              : "text-sm font-semibold text-slate-900"
+                              ? "text-sm line-through text-muted-foreground"
+                              : "text-sm font-semibold text-brand-charcoal"
                           }
                         >
                           {task.title}
                         </p>
                         {task.description ? (
-                          <p className="mt-0.5 text-xs text-slate-600">
+                          <p className="mt-0.5 text-xs text-brand-slate">
                             {task.description}
                           </p>
                         ) : null}
                         {task.client_id && task.client_name ? (
                           <Link
                             href={`/dashboard/clients/${task.client_id}`}
-                            className="mt-1 inline-block text-xs font-medium text-teal-800 hover:underline"
+                            className="mt-1 inline-block text-xs font-medium text-brand-blue-hover hover:underline"
                           >
                             Client: {task.client_name}
                           </Link>
                         ) : null}
                       </div>
-                      <Badge variant={done ? "teal" : "amber"}>
+                      <Badge
+                        variant={
+                          done ? "emerald" : task.due_date ? "amber" : "default"
+                        }
+                      >
                         {task.due_date ? formatDateShort(task.due_date) : task.status}
                       </Badge>
                     </li>
                   );
                 })}
               </ul>
-            )}
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        )}
       </div>
     </div>
   );

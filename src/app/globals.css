@@ -4,26 +4,43 @@
 
 @layer base {
   :root {
-    --background: 210 20% 98%;
-    --foreground: 222 47% 11%;
+    /* Official Apartment Intelligence Color Palette (v1.0) */
+    --brand-charcoal: 225 15% 11%; /* #17191F */
+    --brand-slate: 220 13% 23%; /* #343943 */
+    --brand-electric-blue: 222 87% 55%; /* #2864F0 */
+    --brand-electric-blue-hover: 222 75% 47%; /* #1E54D4 */
+    --brand-electric-blue-subtle: 221 88% 97%; /* #EEF3FE */
+    --brand-electric-blue-border: 222 86% 88%; /* #C7D7FB */
+    --brand-light-gray: 220 38% 94%; /* #E9EDF5 */
+    --surface-canvas: 220 33% 97%; /* #F4F6FA */
+    --brand-white: 0 0% 100%; /* #FFFFFF */
+
+    /* Semantic Application Tokens */
+    --background: 220 33% 97%;
+    --foreground: 225 15% 11%;
     --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
+    --card-foreground: 225 15% 11%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222 47% 11%;
-    --primary: 173 80% 26%;
+    --popover-foreground: 225 15% 11%;
+    --primary: 222 87% 55%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 210 24% 94%;
-    --secondary-foreground: 222 47% 14%;
-    --muted: 210 20% 95%;
-    --muted-foreground: 215 16% 42%;
-    --accent: 172 45% 94%;
-    --accent-foreground: 174 84% 20%;
+    --secondary: 220 38% 94%;
+    --secondary-foreground: 225 15% 11%;
+    --muted: 220 38% 94%;
+    --muted-foreground: 220 13% 34%;
+    --accent: 221 88% 97%;
+    --accent-foreground: 222 75% 42%;
     --destructive: 0 72% 51%;
     --destructive-foreground: 0 0% 100%;
-    --border: 214 24% 89%;
-    --input: 214 24% 87%;
-    --ring: 173 80% 26%;
-    --radius: 0.625rem;
+    --border: 220 27% 89%;
+    --input: 220 23% 82%;
+    --ring: 222 87% 55%;
+    --radius: 0.5rem;
+
+    /* Semantic Status Tokens */
+    --status-success: 152 69% 31%;
+    --status-warning: 32 95% 44%;
+    --status-danger: 0 72% 51%;
   }
 
   * {
@@ -31,8 +48,46 @@
   }
 
   body {
-    @apply bg-background text-foreground antialiased selection:bg-teal-700/15 selection:text-teal-950;
+    @apply bg-background text-foreground antialiased selection:bg-[#2864F0]/15 selection:text-[#17191F];
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+  }
+}
+
+@layer components {
+  .type-page-title {
+    @apply text-xl sm:text-2xl font-semibold tracking-tight text-brand-charcoal leading-tight;
+  }
+
+  .type-section-heading {
+    @apply text-base sm:text-lg font-semibold tracking-tight text-brand-charcoal leading-snug;
+  }
+
+  .type-subheading {
+    @apply text-sm font-semibold text-brand-charcoal leading-snug;
+  }
+
+  .type-body {
+    @apply text-sm text-brand-slate leading-relaxed;
+  }
+
+  .type-supporting {
+    @apply text-xs text-muted-foreground leading-normal;
+  }
+
+  .type-label {
+    @apply text-xs font-medium text-brand-charcoal leading-none;
+  }
+
+  .type-nav {
+    @apply text-sm font-medium leading-5;
+  }
+
+  .type-data {
+    @apply tabular-nums font-semibold tracking-tight text-brand-charcoal;
   }
 }
 

@@ -2,6 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import { PublicSiteShell } from "@/components/public/site-shell";
+import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export default function ForLocatorsPage() {
@@ -36,19 +37,19 @@ export default function ForLocatorsPage() {
     <PublicSiteShell>
       <div className="mx-auto max-w-5xl px-4 py-16 sm:px-6 space-y-12">
         <div className="max-w-3xl space-y-4">
-          <p className="text-xs font-semibold uppercase tracking-wider text-teal-800">
+          <p className="text-xs font-semibold uppercase tracking-wider text-brand-blue-hover">
             For Independent Apartment Locators
           </p>
-          <h1 className="text-3xl font-semibold tracking-tight text-slate-950 sm:text-4xl">
+          <h1 className="text-3xl font-semibold tracking-tight text-brand-charcoal sm:text-4xl">
             Stop stitching together spreadsheets, DMs, and stale rate sheets.
           </h1>
-          <p className="text-base text-slate-600">
+          <p className="text-base text-brand-slate leading-relaxed">
             Built specifically for licensed apartment locators starting in Dallas–Fort Worth who want faster research, cleaner client deliverables, and 24/7 lead intake without sacrificing accuracy.
           </p>
           <div className="pt-2">
             <Link
               href="/signup"
-              className="inline-flex items-center gap-2 rounded-lg bg-teal-800 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-900"
+              className={buttonVariants({ variant: "default", size: "lg" })}
             >
               Launch Your Locator Workspace
               <ArrowRight className="h-4 w-4" />
@@ -63,10 +64,10 @@ export default function ForLocatorsPage() {
                 <CardTitle>{cap.title}</CardTitle>
               </CardHeader>
               <CardContent>
-                <ul className="space-y-2.5 text-sm text-slate-600">
+                <ul className="space-y-2.5 text-sm text-brand-slate">
                   {cap.points.map((pt) => (
                     <li key={pt} className="flex items-start gap-2">
-                      <CheckCircle2 className="h-4 w-4 text-teal-700 shrink-0 mt-0.5" />
+                      <CheckCircle2 className="h-4 w-4 text-brand-blue shrink-0 mt-0.5" />
                       <span>{pt}</span>
                     </li>
                   ))}

@@ -7,6 +7,7 @@ import { Building2, ArrowRight, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/primitives";
+import { SkipToContentLink, StatusBanner } from "@/components/ui/workspace-primitives";
 import { slugify } from "@/lib/utils";
 
 export default function SignupPage() {
@@ -72,14 +73,16 @@ export default function SignupPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8">
-      <div className="sm:mx-auto sm:w-full sm:max-w-lg">
+    <div className="min-h-screen bg-background text-brand-charcoal flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8">
+      <SkipToContentLink />
+
+      <main id="main-content" className="sm:mx-auto sm:w-full sm:max-w-lg">
         <Link
           href="/"
-          className="inline-flex items-center gap-2.5 text-slate-900 font-semibold text-lg mb-6"
+          className="inline-flex items-center gap-2.5 text-brand-charcoal font-semibold text-lg mb-6"
         >
-          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-800 text-white">
-            <Building2 className="h-5 w-5" />
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-charcoal text-white">
+            <Building2 className="h-5 w-5 text-brand-blue-subtle" />
           </span>
           <span>Apartment Intelligence</span>
         </Link>
@@ -94,24 +97,19 @@ export default function SignupPage() {
           <CardContent>
             <form onSubmit={handleSubmit} className="space-y-4">
               {confirmationNotice ? (
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-sm text-emerald-900 space-y-2">
-                  <p>{confirmationNotice}</p>
-                  <Link
-                    href="/login"
-                    className="inline-block font-semibold text-teal-800 underline"
-                  >
-                    Proceed to Sign In →
-                  </Link>
-                </div>
+                <StatusBanner variant="success">
+                  <div className="space-y-1.5">
+                    <p>{confirmationNotice}</p>
+                    <Link
+                      href="/login"
+                      className="inline-block font-semibold text-brand-blue-hover underline"
+                    >
+                      Proceed to Sign In →
+                    </Link>
+                  </div>
+                </StatusBanner>
               ) : null}
-              {error ? (
-                <div
-                  role="alert"
-                  className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800"
-                >
-                  {error}
-                </div>
-              ) : null}
+              {error ? <StatusBanner variant="error">{error}</StatusBanner> : null}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -162,13 +160,13 @@ export default function SignupPage() {
 
               <div>
                 <Label htmlFor="agentSlug">Your Renter Concierge Link Slug</Label>
-                <div className="flex items-center rounded-lg border border-slate-300 bg-slate-50 px-3">
-                  <span className="text-xs text-slate-500 select-none shrink-0">
+                <div className="flex items-center rounded-lg border border-input bg-brand-gray/45 px-3 transition-colors focus-within:ring-2 focus-within:ring-brand-blue/25 focus-within:border-brand-blue">
+                  <span className="text-xs text-muted-foreground select-none shrink-0">
                     /search/
                   </span>
                   <input
                     id="agentSlug"
-                    className="h-10 w-full bg-transparent px-1.5 text-sm text-slate-900 focus:outline-none"
+                    className="h-10 w-full bg-transparent px-1.5 text-sm text-brand-charcoal focus:outline-none"
                     placeholder="jordan-ellis"
                     value={agentSlug}
                     onChange={(e) => {
@@ -177,8 +175,8 @@ export default function SignupPage() {
                     }}
                   />
                 </div>
-                <p className="mt-1 text-xs text-slate-500 flex items-center gap-1">
-                  <Sparkles className="h-3 w-3 text-teal-700" />
+                <p className="mt-1.5 type-supporting flex items-center gap-1">
+                  <Sparkles className="h-3 w-3 text-brand-blue shrink-0" />
                   Share this link on Instagram, TikTok, or text so renters can start conversational intake 24/7.
                 </p>
               </div>
@@ -203,15 +201,18 @@ export default function SignupPage() {
               </Button>
             </form>
 
-            <div className="mt-6 pt-5 border-t border-slate-100 flex items-center justify-between text-sm text-slate-600">
+            <div className="mt-6 pt-5 border-t border-border flex items-center justify-between text-sm text-brand-slate">
               <span>Already have an account?</span>
-              <Link href="/login" className="font-semibold text-teal-800 hover:underline">
+              <Link
+                href="/login"
+                className="font-semibold text-brand-blue-hover hover:underline"
+              >
                 Sign in
               </Link>
             </div>
           </CardContent>
         </Card>
-      </div>
+      </main>
     </div>
   );
 }

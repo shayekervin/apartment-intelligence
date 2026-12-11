@@ -10,6 +10,22 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        brand: {
+          charcoal: "#17191F",
+          slate: "#343943",
+          blue: {
+            DEFAULT: "#2864F0",
+            hover: "#1E54D4",
+            subtle: "#EEF3FE",
+            border: "#C7D7FB",
+          },
+          gray: {
+            DEFAULT: "#E9EDF5",
+            canvas: "#F4F6FA",
+            border: "#DCE2EE",
+          },
+          white: "#FFFFFF",
+        },
         background: "hsl(var(--background))",
         foreground: "hsl(var(--foreground))",
         card: {
@@ -49,8 +65,13 @@ const config: Config = {
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",
       },
+      boxShadow: {
+        subtle: "0 1px 2px rgba(23, 25, 31, 0.05)",
+        elevated: "0 8px 24px rgba(23, 25, 31, 0.10)",
+      },
       fontFamily: {
         sans: [
+          "var(--font-inter)",
           "Inter",
           "Segoe UI",
           "system-ui",
