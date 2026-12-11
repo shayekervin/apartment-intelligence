@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import { getPublicAgentBySlug } from "@/lib/auth/service";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { capturePublicConciergeLead } from "@/lib/services/concierge";
+import { sendRenterConfirmationEmail } from "@/lib/services/email";
 import { conciergeLeadCaptureSchema } from "@/lib/validations/schemas";
 
 export async function POST(
@@ -44,7 +46,34 @@ export async function POST(
       preferredTourDate: parsed.data.preferredTourDate || null,
     });
 
-    return NextResponse.json({ ok: true, ...saved }, { status: 201 });
+    // Fire optional confirmation email without failing lead persistence
+    let confirmationEmail: { sent: boolean; provider: string } = {
+      sent: false,
+      provider: "unconfigured",
+    };
+    try {
+      const agent = await getPublicAgentBySlug(agentSlug);
+      if (agent) {
+        const result = await sendRenterConfirmationEmail({
+          agent,
+          renterName: parsed.data.fullName,
+          renterEmail: parsed.data.email,
+          criteria: parsed.data.criteria,
+          requestedTourDate: parsed.data.preferredTourDate || null,
+        });
+        confirmationEmail = {
+          sent: result.sent,
+          provider: result.provider,
+        };
+      }
+    } catch {
+      confirmationEmail = { sent: false, provider: "error" };
+    }
+
+    return NextResponse.json(
+      { ok: true, ...saved, confirmationEmail },
+      { status: 201 }
+    );
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Unable to submit inquiry.";

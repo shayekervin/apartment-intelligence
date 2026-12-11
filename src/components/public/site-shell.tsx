@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 const PUBLIC_LINKS = [
   { href: "/how-it-works", label: "How It Works" },
   { href: "/for-locators", label: "For Locators" },
+  { href: "/guides/move-in-checklist", label: "Renter Guides" },
 ];
 
 export function PublicSiteShell({ children }: { children: React.ReactNode }) {

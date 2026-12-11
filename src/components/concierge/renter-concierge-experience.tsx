@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   Bot,
   Send,
@@ -11,6 +12,9 @@ import {
   ExternalLink,
   CalendarClock,
   Scale,
+  ArrowRight,
+  Clock,
+  BookOpen,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -88,6 +92,7 @@ export function RenterConciergeExperience({
   const [consentChecked, setConsentChecked] = useState(false);
   const [submittingLead, setSubmittingLead] = useState(false);
   const [leadSubmitted, setLeadSubmitted] = useState(false);
+  const [confirmationEmailSent, setConfirmationEmailSent] = useState(false);
   const [leadError, setLeadError] = useState<string | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -193,6 +198,7 @@ export function RenterConciergeExperience({
       if (!res.ok) {
         setLeadError(data.error || "Unable to submit your request.");
       } else {
+        setConfirmationEmailSent(Boolean(data.confirmationEmail?.sent));
         setLeadSubmitted(true);
       }
     } catch {
@@ -691,14 +697,140 @@ export function RenterConciergeExperience({
               </CardHeader>
               <CardContent>
                 {leadSubmitted ? (
-                  <StatusBanner
-                    variant="success"
-                    title="Preferences & Request Sent!"
-                  >
-                    <p className="text-xs leading-relaxed">
-                      {agent.full_name} now has your apartment preferences and shortlist and will confirm current pricing and tour availability with you shortly.
-                    </p>
-                  </StatusBanner>
+                  <div className="space-y-4">
+                    <StatusBanner
+                      variant="success"
+                      title="You're one step closer to your next apartment!"
+                    >
+                      <p className="text-xs leading-relaxed">
+                        {agent.full_name} has received your preferences and shortlist
+                        {confirmationEmailSent
+                          ? ` — and we just sent a confirmation summary to ${email}.`
+                          : "."}
+                      </p>
+                    </StatusBanner>
+
+                    <div className="rounded-lg border border-brand-blue-border bg-brand-blue-subtle/60 p-3.5 text-xs text-brand-charcoal space-y-1.5">
+                      <p className="font-semibold flex items-center gap-1.5">
+                        <Clock className="h-3.5 w-3.5 text-brand-blue shrink-0" />
+                        Expect a text or email within 24 hours
+                      </p>
+                      <p className="text-brand-slate leading-relaxed">
+                        Not seeing a message? Check your email spam folder or unknown sender filter in your messaging app.
+                      </p>
+                    </div>
+
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        What to expect next
+                      </p>
+                      <ol className="space-y-2 text-xs text-brand-slate">
+                        <li className="flex items-start gap-2.5">
+                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-charcoal text-[10px] font-semibold text-white">
+                            1
+                          </span>
+                          <span>
+                            <strong className="text-brand-charcoal">Live verification:</strong>{" "}
+                            {agent.full_name} confirms current pricing, specials, and fees directly with leasing offices.
+                          </span>
+                        </li>
+                        <li className="flex items-start gap-2.5">
+                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-charcoal text-[10px] font-semibold text-white">
+                            2
+                          </span>
+                          <span>
+                            <strong className="text-brand-charcoal">Curated shortlist:</strong>{" "}
+                            You receive a mobile-friendly comparison report tailored to your priorities.
+                          </span>
+                        </li>
+                        <li className="flex items-start gap-2.5">
+                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-charcoal text-[10px] font-semibold text-white">
+                            3
+                          </span>
+                          <span>
+                            <strong className="text-brand-charcoal">Tours &amp; move-in support:</strong>{" "}
+                            Scheduled tours, smooth application guidance, and a stress-free move-in checklist.
+                          </span>
+                        </li>
+                      </ol>
+                    </div>
+
+                    <div className="space-y-2 pt-2 border-t border-border">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                        <BookOpen className="h-3.5 w-3.5 text-brand-blue" />
+                        Helpful guides while you wait
+                      </p>
+                      <div className="grid grid-cols-1 gap-2">
+                        <Link
+                          href="/guides/move-in-checklist"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="group flex items-center justify-between rounded-lg border border-border bg-brand-gray/35 px-3 py-2 text-xs transition-colors hover:border-brand-blue hover:bg-brand-blue-subtle/50"
+                        >
+                          <span>
+                            <strong className="text-brand-charcoal block">
+                              The Move-In Checklist
+                            </strong>
+                            <span className="text-muted-foreground">
+                              Documents, screening &amp; hidden fees
+                            </span>
+                          </span>
+                          <ArrowRight className="h-3.5 w-3.5 text-brand-slate group-hover:text-brand-blue shrink-0" />
+                        </Link>
+                        <Link
+                          href="/guides/total-rent-budget"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="group flex items-center justify-between rounded-lg border border-border bg-brand-gray/35 px-3 py-2 text-xs transition-colors hover:border-brand-blue hover:bg-brand-blue-subtle/50"
+                        >
+                          <span>
+                            <strong className="text-brand-charcoal block">
+                              Building a Total Rent Budget
+                            </strong>
+                            <span className="text-muted-foreground">
+                              All monthly costs beyond base rent
+                            </span>
+                          </span>
+                          <ArrowRight className="h-3.5 w-3.5 text-brand-slate group-hover:text-brand-blue shrink-0" />
+                        </Link>
+                        <Link
+                          href="/guides/leasing-specials"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="group flex items-center justify-between rounded-lg border border-border bg-brand-gray/35 px-3 py-2 text-xs transition-colors hover:border-brand-blue hover:bg-brand-blue-subtle/50"
+                        >
+                          <span>
+                            <strong className="text-brand-charcoal block">
+                              Lower Your Monthly Rent
+                            </strong>
+                            <span className="text-muted-foreground">
+                              Net effective rent calculator &amp; specials
+                            </span>
+                          </span>
+                          <ArrowRight className="h-3.5 w-3.5 text-brand-slate group-hover:text-brand-blue shrink-0" />
+                        </Link>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-border text-xs">
+                      {agent.phone ? (
+                        <a
+                          href={`tel:${agent.phone}`}
+                          className="inline-flex items-center gap-1 font-semibold text-brand-blue-hover hover:underline"
+                        >
+                          <Phone className="h-3.5 w-3.5" />
+                          Call/Text {agent.phone}
+                        </a>
+                      ) : null}
+                      <a
+                        href={`mailto:${agent.email}`}
+                        className="inline-flex items-center gap-1 font-semibold text-brand-blue-hover hover:underline"
+                      >
+                        <Mail className="h-3.5 w-3.5" />
+                        Email {agent.full_name.split(" ")[0]}
+                      </a>
+                    </div>
+                  </div>
                 ) : (
                   <form onSubmit={handleLeadSubmit} className="space-y-3.5">
                     {leadError ? (
