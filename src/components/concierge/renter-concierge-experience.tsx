@@ -16,10 +16,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Badge,
+  Checkbox,
   Input,
   Label,
+  Select,
   VerificationBadge,
 } from "@/components/ui/primitives";
+import { SkipToContentLink, StatusBanner } from "@/components/ui/workspace-primitives";
 import { TrecComplianceFooter } from "@/components/public/trec-compliance-footer";
 import { formatCurrency } from "@/lib/utils";
 import type {
@@ -204,21 +207,23 @@ export function RenterConciergeExperience({
   );
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-background text-brand-charcoal flex flex-col">
+      <SkipToContentLink />
+
       {/* Branded Locator Header + Explicit AI Disclosure */}
-      <header className="border-b border-slate-200 bg-white sticky top-0 z-20">
+      <header className="border-b border-border bg-white/95 backdrop-blur sticky top-0 z-20">
         <div className="mx-auto max-w-5xl px-4 py-3.5 sm:px-6 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-base font-semibold text-slate-900">
+              <h1 className="text-base font-semibold tracking-tight text-brand-charcoal">
                 {agent.business_name || `${agent.full_name} — Apartment Locating`}
               </h1>
-              <span className="inline-flex items-center gap-1 rounded-full border border-teal-800/25 bg-teal-50 px-2.5 py-0.5 text-[11px] font-semibold text-teal-900">
+              <Badge variant="blue" className="rounded-full px-2.5">
                 <Bot className="h-3 w-3" />
                 AI-Assisted Search Concierge
-              </span>
+              </Badge>
             </div>
-            <p className="text-xs text-slate-500">
+            <p className="type-supporting mt-0.5">
               Free {agent.market_focus} apartment locating with {agent.full_name}
             </p>
           </div>
@@ -227,32 +232,38 @@ export function RenterConciergeExperience({
             {agent.phone ? (
               <a
                 href={`tel:${agent.phone}`}
-                className="inline-flex items-center gap-1 font-medium text-slate-700 hover:text-teal-800"
+                className="inline-flex items-center gap-1 font-medium text-brand-charcoal hover:text-brand-blue-hover transition-colors"
               >
-                <Phone className="h-3.5 w-3.5 text-teal-700" />
+                <Phone className="h-3.5 w-3.5 text-brand-blue" />
                 {agent.phone}
               </a>
             ) : null}
             <a
               href={`mailto:${agent.email}`}
-              className="inline-flex items-center gap-1 font-medium text-slate-700 hover:text-teal-800"
+              className="inline-flex items-center gap-1 font-medium text-brand-charcoal hover:text-brand-blue-hover transition-colors"
             >
-              <Mail className="h-3.5 w-3.5 text-teal-700" />
+              <Mail className="h-3.5 w-3.5 text-brand-blue" />
               Contact {agent.full_name.split(" ")[0]}
             </a>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 space-y-6">
+      <main
+        id="main-content"
+        className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6 space-y-6"
+      >
         {/* Friendly Intro & AI Transparency Card */}
-        <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 flex flex-col gap-2">
-          <p className="text-sm text-slate-800">
+        <div className="rounded-xl border border-border bg-white p-4 sm:p-5 flex flex-col gap-2 shadow-subtle">
+          <p className="text-sm text-brand-charcoal leading-relaxed">
             {agent.bio ||
               `Welcome! Describe what you want in plain English to explore verified Dallas–Fort Worth apartments. No signup is required to search.`}
           </p>
-          <p className="text-xs text-slate-500">
-            <strong>AI & Pricing Transparency:</strong> You are chatting with an AI assistant grounded strictly in our property database. All prices and specials are subject to leasing office confirmation.
+          <p className="type-supporting">
+            <strong className="text-brand-charcoal">
+              AI &amp; Pricing Transparency:
+            </strong>{" "}
+            You are chatting with an AI assistant grounded strictly in our property database. All prices and specials are subject to leasing office confirmation.
           </p>
         </div>
 
@@ -262,7 +273,7 @@ export function RenterConciergeExperience({
             <Card>
               <CardHeader className="pb-3">
                 <CardTitle className="text-base flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-teal-800" />
+                  <Sparkles className="h-4 w-4 text-brand-blue" />
                   Describe Your Ideal Apartment
                 </CardTitle>
                 <CardDescription>
@@ -272,6 +283,9 @@ export function RenterConciergeExperience({
               <CardContent className="space-y-4">
                 <div
                   ref={chatScrollRef}
+                  role="log"
+                  aria-live="polite"
+                  aria-label="AI Apartment Concierge chat messages"
                   className="max-h-[380px] overflow-y-auto space-y-3 pr-1 scroll-smooth"
                 >
                   {messages.map((m, i) => (
@@ -282,14 +296,14 @@ export function RenterConciergeExperience({
                       }`}
                     >
                       <div
-                        className={`max-w-[88%] rounded-2xl px-4 py-2.5 text-sm whitespace-pre-line ${
+                        className={`max-w-[88%] rounded-xl px-4 py-2.5 text-sm whitespace-pre-line ${
                           m.role === "renter"
-                            ? "bg-teal-800 text-white"
-                            : "bg-slate-100 text-slate-800 border border-slate-200/80"
+                            ? "bg-brand-blue text-white rounded-br-sm"
+                            : "bg-brand-gray/65 text-brand-charcoal border border-border rounded-bl-sm"
                         }`}
                       >
                         {m.role === "assistant" ? (
-                          <span className="block text-[10px] font-semibold uppercase tracking-wider text-teal-800 mb-0.5">
+                          <span className="block text-[10px] font-semibold uppercase tracking-wider text-brand-blue-hover mb-0.5">
                             AI Assistant
                           </span>
                         ) : null}
@@ -299,8 +313,8 @@ export function RenterConciergeExperience({
                   ))}
                   {sending ? (
                     <div className="flex justify-start">
-                      <div className="max-w-[88%] rounded-2xl px-4 py-2.5 text-sm bg-slate-100 text-slate-600 border border-slate-200/80 animate-pulse">
-                        <span className="block text-[10px] font-semibold uppercase tracking-wider text-teal-800 mb-0.5">
+                      <div className="max-w-[88%] rounded-xl rounded-bl-sm px-4 py-2.5 text-sm bg-brand-gray/65 text-brand-slate border border-border animate-pulse">
+                        <span className="block text-[10px] font-semibold uppercase tracking-wider text-brand-blue-hover mb-0.5">
                           AI Assistant
                         </span>
                         Checking verified DFW communities...
@@ -319,7 +333,7 @@ export function RenterConciergeExperience({
                           "I’m moving to Dallas in February. I work downtown and want a one-bedroom under $1,500. I need covered parking and a gym."
                         )
                       }
-                      className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-700 hover:border-teal-700 hover:bg-teal-50/50 text-left"
+                      className="rounded-lg border border-border bg-brand-gray/45 px-3 py-1.5 text-xs text-brand-charcoal hover:border-brand-blue hover:bg-brand-blue-subtle transition-colors text-left"
                     >
                       &ldquo;1BR near Downtown Dallas under $1,500 with covered parking &amp; gym&rdquo;
                     </button>
@@ -330,7 +344,7 @@ export function RenterConciergeExperience({
                           "Looking for a 2-bedroom in Frisco or Las Colinas under $2,200 with a dog park for March."
                         )
                       }
-                      className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-700 hover:border-teal-700 hover:bg-teal-50/50 text-left"
+                      className="rounded-lg border border-border bg-brand-gray/45 px-3 py-1.5 text-xs text-brand-charcoal hover:border-brand-blue hover:bg-brand-blue-subtle transition-colors text-left"
                     >
                       &ldquo;2BR in Frisco or Las Colinas under $2,200 with dog park&rdquo;
                     </button>
@@ -342,14 +356,14 @@ export function RenterConciergeExperience({
                         <button
                           type="button"
                           onClick={() => sendMessage("No pets")}
-                          className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-700 hover:border-teal-700 hover:bg-teal-50/50"
+                          className="rounded-lg border border-border bg-brand-gray/45 px-3 py-1 text-xs text-brand-charcoal hover:border-brand-blue hover:bg-brand-blue-subtle transition-colors"
                         >
                           No pets
                         </button>
                         <button
                           type="button"
                           onClick={() => sendMessage("I have 1 dog under 40 lbs")}
-                          className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-700 hover:border-teal-700 hover:bg-teal-50/50"
+                          className="rounded-lg border border-border bg-brand-gray/45 px-3 py-1 text-xs text-brand-charcoal hover:border-brand-blue hover:bg-brand-blue-subtle transition-colors"
                         >
                           1 dog under 40 lbs
                         </button>
@@ -360,7 +374,7 @@ export function RenterConciergeExperience({
                       onClick={() =>
                         sendMessage("Which option has the best specials?")
                       }
-                      className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-700 hover:border-teal-700 hover:bg-teal-50/50"
+                      className="rounded-lg border border-border bg-brand-gray/45 px-3 py-1 text-xs text-brand-charcoal hover:border-brand-blue hover:bg-brand-blue-subtle transition-colors"
                     >
                       Which option has the best specials?
                     </button>
@@ -369,7 +383,7 @@ export function RenterConciergeExperience({
                       onClick={() =>
                         sendMessage("Compare parking across these")
                       }
-                      className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-700 hover:border-teal-700 hover:bg-teal-50/50"
+                      className="rounded-lg border border-border bg-brand-gray/45 px-3 py-1 text-xs text-brand-charcoal hover:border-brand-blue hover:bg-brand-blue-subtle transition-colors"
                     >
                       Compare parking across these
                     </button>
@@ -384,6 +398,7 @@ export function RenterConciergeExperience({
                   className="flex gap-2"
                 >
                   <Input
+                    aria-label="Describe your apartment housing needs"
                     placeholder="Type your housing needs or answer a follow-up question..."
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
@@ -400,8 +415,8 @@ export function RenterConciergeExperience({
             {/* Personalized Apartment Recommendations */}
             {matches.length > 0 ? (
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-base font-semibold text-slate-900">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="type-subheading">
                     Personalized Recommendations ({matches.length})
                   </h2>
                   {compareIds.length >= 2 ? (
@@ -409,9 +424,10 @@ export function RenterConciergeExperience({
                       type="button"
                       size="sm"
                       variant="secondary"
+                      aria-expanded={showCompareModal}
                       onClick={() => setShowCompareModal((v) => !v)}
                     >
-                      <Scale className="h-3.5 w-3.5 text-teal-800" />
+                      <Scale className="h-3.5 w-3.5 text-brand-blue" />
                       {showCompareModal
                         ? "Hide Side-by-Side"
                         : `Compare (${compareIds.length})`}
@@ -420,43 +436,73 @@ export function RenterConciergeExperience({
                 </div>
 
                 {showCompareModal && comparedMatches.length >= 2 ? (
-                  <Card className="border-teal-800/30 bg-teal-50/30">
+                  <Card className="border-brand-blue-border bg-brand-blue-subtle/40">
                     <CardHeader className="pb-2">
                       <CardTitle className="text-sm">
                         Side-by-Side Property Comparison
                       </CardTitle>
                     </CardHeader>
-                    <CardContent className="overflow-x-auto">
-                      <table className="min-w-full text-xs divide-y divide-slate-200">
-                        <thead>
-                          <tr className="text-left font-semibold text-slate-600">
-                            <th className="py-2 pr-3">Community</th>
-                            <th className="py-2 px-3">Est. Base Rent</th>
-                            <th className="py-2 px-3">Parking</th>
-                            <th className="py-2 pl-3">Status</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {comparedMatches.map((cm) => (
-                            <tr key={cm.property_id}>
-                              <td className="py-2 pr-3 font-semibold text-slate-900">
+                    <CardContent>
+                      {/* Mobile Comparison Cards */}
+                      <div className="sm:hidden space-y-2.5">
+                        {comparedMatches.map((cm) => (
+                          <div
+                            key={cm.property_id}
+                            className="rounded-lg border border-border bg-white p-3 text-xs space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-brand-charcoal">
                                 {cm.property.property_name}
-                              </td>
-                              <td className="py-2 px-3 tabular-nums">
+                              </span>
+                              <VerificationBadge status={cm.verification_status} />
+                            </div>
+                            <p className="text-brand-slate tabular-nums">
+                              Est. Base Rent:{" "}
+                              <strong className="text-brand-charcoal">
                                 {formatCurrency(cm.property.min_rent)}+
-                              </td>
-                              <td className="py-2 px-3">
-                                {cm.property.parking_information || "Ask leasing"}
-                              </td>
-                              <td className="py-2 pl-3">
-                                <VerificationBadge
-                                  status={cm.verification_status}
-                                />
-                              </td>
+                              </strong>
+                            </p>
+                            <p className="text-brand-slate">
+                              Parking:{" "}
+                              {cm.property.parking_information || "Ask leasing"}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Desktop Comparison Table */}
+                      <div className="hidden sm:block overflow-x-auto">
+                        <table className="min-w-full text-xs divide-y divide-border">
+                          <thead>
+                            <tr className="text-left font-semibold text-brand-slate">
+                              <th className="py-2 pr-3">Community</th>
+                              <th className="py-2 px-3">Est. Base Rent</th>
+                              <th className="py-2 px-3">Parking</th>
+                              <th className="py-2 pl-3">Status</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody className="divide-y divide-border/70">
+                            {comparedMatches.map((cm) => (
+                              <tr key={cm.property_id}>
+                                <td className="py-2 pr-3 font-semibold text-brand-charcoal">
+                                  {cm.property.property_name}
+                                </td>
+                                <td className="py-2 px-3 tabular-nums text-brand-charcoal">
+                                  {formatCurrency(cm.property.min_rent)}+
+                                </td>
+                                <td className="py-2 px-3 text-brand-slate">
+                                  {cm.property.parking_information || "Ask leasing"}
+                                </td>
+                                <td className="py-2 pl-3">
+                                  <VerificationBadge
+                                    status={cm.verification_status}
+                                  />
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     </CardContent>
                   </Card>
                 ) : null}
@@ -467,7 +513,7 @@ export function RenterConciergeExperience({
                       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                         <div>
                           <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="font-semibold text-slate-900">
+                            <h3 className="font-semibold text-brand-charcoal">
                               {m.property.property_name}
                             </h3>
                             <VerificationBadge
@@ -475,7 +521,7 @@ export function RenterConciergeExperience({
                               daysSinceVerified={m.property.days_since_verified}
                             />
                           </div>
-                          <p className="text-xs text-slate-500">
+                          <p className="type-supporting mt-0.5">
                             {m.property.address}, {m.property.city}
                             {m.property.neighborhood
                               ? ` · ${m.property.neighborhood}`
@@ -484,7 +530,7 @@ export function RenterConciergeExperience({
                         </div>
 
                         <div className="text-left sm:text-right shrink-0">
-                          <span className="text-sm font-semibold text-slate-900 tabular-nums">
+                          <span className="text-sm font-semibold text-brand-charcoal tabular-nums">
                             Est. from{" "}
                             {formatCurrency(
                               m.matching_floor_plans[0]?.pricing_min ??
@@ -492,18 +538,18 @@ export function RenterConciergeExperience({
                             )}
                             /mo
                           </span>
-                          <span className="block text-[11px] text-slate-500">
+                          <span className="block text-[11px] text-muted-foreground">
                             Non-guaranteed estimate
                           </span>
                         </div>
                       </div>
 
-                      <p className="text-xs text-slate-700">
+                      <p className="text-xs text-brand-slate leading-relaxed">
                         {m.match_explanation}
                       </p>
 
                       {m.mismatch_reasons.length > 0 ? (
-                        <p className="rounded-md bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-xs text-amber-900">
+                        <p className="rounded-md bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-xs text-amber-950">
                           <strong>Heads-up:</strong>{" "}
                           {m.mismatch_reasons.join(" · ")}
                         </p>
@@ -517,13 +563,15 @@ export function RenterConciergeExperience({
                         ))}
                       </div>
 
-                      <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-700 font-medium">
-                          <input
-                            type="checkbox"
+                      <div className="pt-2.5 border-t border-border/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <label
+                          htmlFor={`cmp_${m.property_id}`}
+                          className="inline-flex items-center gap-2 cursor-pointer text-brand-charcoal font-medium"
+                        >
+                          <Checkbox
+                            id={`cmp_${m.property_id}`}
                             checked={compareIds.includes(m.property_id)}
                             onChange={() => toggleCompare(m.property_id)}
-                            className="rounded border-slate-300 text-teal-800"
                           />
                           Compare
                         </label>
@@ -534,7 +582,7 @@ export function RenterConciergeExperience({
                               href={m.property.website_url}
                               target="_blank"
                               rel="noreferrer"
-                              className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-900"
+                              className="inline-flex items-center gap-1 text-brand-slate hover:text-brand-charcoal"
                             >
                               Website <ExternalLink className="h-3 w-3" />
                             </a>
@@ -542,7 +590,7 @@ export function RenterConciergeExperience({
                           <button
                             type="button"
                             onClick={() => setTourPropertyId(m.property_id)}
-                            className="inline-flex items-center gap-1 font-semibold text-teal-800 hover:underline"
+                            className="inline-flex items-center gap-1 font-semibold text-brand-blue-hover hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue"
                           >
                             <CalendarClock className="h-3.5 w-3.5" />
                             Request Tour
@@ -567,9 +615,9 @@ export function RenterConciergeExperience({
                   Updates automatically as you chat
                 </CardDescription>
               </CardHeader>
-              <CardContent className="text-xs space-y-1.5 text-slate-700">
+              <CardContent className="text-xs space-y-1.5 text-brand-slate">
                 <p>
-                  <strong>Areas:</strong>{" "}
+                  <strong className="text-brand-charcoal">Areas:</strong>{" "}
                   {[
                     ...criteria.preferred_neighborhoods,
                     ...criteria.preferred_cities,
@@ -577,11 +625,12 @@ export function RenterConciergeExperience({
                 </p>
                 {criteria.commute_destination ? (
                   <p>
-                    <strong>Commute:</strong> {criteria.commute_destination}
+                    <strong className="text-brand-charcoal">Commute:</strong>{" "}
+                    {criteria.commute_destination}
                   </p>
                 ) : null}
                 <p>
-                  <strong>Layout:</strong>{" "}
+                  <strong className="text-brand-charcoal">Layout:</strong>{" "}
                   {criteria.bedroom_count !== null
                     ? criteria.bedroom_count === 0
                       ? "Studio"
@@ -590,43 +639,48 @@ export function RenterConciergeExperience({
                 </p>
                 {criteria.bathroom_count !== null ? (
                   <p>
-                    <strong>Bathrooms:</strong> {criteria.bathroom_count} Bath
+                    <strong className="text-brand-charcoal">Bathrooms:</strong>{" "}
+                    {criteria.bathroom_count} Bath
                   </p>
                 ) : null}
                 <p>
-                  <strong>Max Budget:</strong>{" "}
+                  <strong className="text-brand-charcoal">Max Budget:</strong>{" "}
                   {criteria.budget_max
                     ? `$${criteria.budget_max.toLocaleString()}/mo`
                     : "Not specified yet"}
                 </p>
                 <p>
-                  <strong>Move-In:</strong>{" "}
+                  <strong className="text-brand-charcoal">Move-In:</strong>{" "}
                   {criteria.move_in_date || "Flexible"}
                 </p>
                 {criteria.parking_requirements ? (
                   <p>
-                    <strong>Parking:</strong> {criteria.parking_requirements}
+                    <strong className="text-brand-charcoal">Parking:</strong>{" "}
+                    {criteria.parking_requirements}
                   </p>
                 ) : null}
                 {criteria.pet_requirements ? (
                   <p>
-                    <strong>Pets:</strong> {criteria.pet_requirements}
+                    <strong className="text-brand-charcoal">Pets:</strong>{" "}
+                    {criteria.pet_requirements}
                   </p>
                 ) : null}
                 {criteria.amenities.length > 0 ? (
                   <p>
-                    <strong>Amenities:</strong> {criteria.amenities.join(", ")}
+                    <strong className="text-brand-charcoal">Amenities:</strong>{" "}
+                    {criteria.amenities.join(", ")}
                   </p>
                 ) : null}
                 {criteria.lifestyle_preferences ? (
                   <p>
-                    <strong>Lifestyle:</strong> {criteria.lifestyle_preferences}
+                    <strong className="text-brand-charcoal">Lifestyle:</strong>{" "}
+                    {criteria.lifestyle_preferences}
                   </p>
                 ) : null}
               </CardContent>
             </Card>
 
-            <Card className="border-teal-800/30">
+            <Card className="border-brand-blue-border">
               <CardHeader>
                 <CardTitle className="text-base">
                   Connect with {agent.full_name} &amp; Request Tours
@@ -637,21 +691,18 @@ export function RenterConciergeExperience({
               </CardHeader>
               <CardContent>
                 {leadSubmitted ? (
-                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950 space-y-2">
-                    <div className="flex items-center gap-2 font-semibold">
-                      <CheckCircle2 className="h-5 w-5 text-emerald-700" />
-                      Preferences &amp; Request Sent!
-                    </div>
-                    <p className="text-xs text-emerald-900">
+                  <StatusBanner
+                    variant="success"
+                    title="Preferences & Request Sent!"
+                  >
+                    <p className="text-xs leading-relaxed">
                       {agent.full_name} now has your apartment preferences and shortlist and will confirm current pricing and tour availability with you shortly.
                     </p>
-                  </div>
+                  </StatusBanner>
                 ) : (
                   <form onSubmit={handleLeadSubmit} className="space-y-3.5">
                     {leadError ? (
-                      <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
-                        {leadError}
-                      </div>
+                      <StatusBanner variant="error">{leadError}</StatusBanner>
                     ) : null}
 
                     <div>
@@ -695,11 +746,11 @@ export function RenterConciergeExperience({
                           <Label htmlFor="r_tour_prop">
                             Optional Tour Property
                           </Label>
-                          <select
+                          <Select
                             id="r_tour_prop"
+                            className="text-xs"
                             value={tourPropertyId}
                             onChange={(e) => setTourPropertyId(e.target.value)}
-                            className="flex h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
                           >
                             <option value="">Just send verified shortlist</option>
                             {matches.map((m) => (
@@ -707,7 +758,7 @@ export function RenterConciergeExperience({
                                 {m.property.property_name}
                               </option>
                             ))}
-                          </select>
+                          </Select>
                         </div>
                         <div>
                           <Label htmlFor="r_tour_date">Preferred Tour Date</Label>
@@ -721,12 +772,15 @@ export function RenterConciergeExperience({
                       </div>
                     ) : null}
 
-                    <label className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 cursor-pointer">
-                      <input
-                        type="checkbox"
+                    <label
+                      htmlFor="r_consent"
+                      className="flex items-start gap-2.5 rounded-lg border border-border bg-brand-gray/45 p-3 text-xs text-brand-slate cursor-pointer"
+                    >
+                      <Checkbox
+                        id="r_consent"
+                        className="mt-0.5"
                         checked={consentChecked}
                         onChange={(e) => setConsentChecked(e.target.checked)}
-                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-800"
                       />
                       <span>{DEFAULT_CONSENT_COPY}</span>
                     </label>

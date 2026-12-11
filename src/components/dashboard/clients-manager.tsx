@@ -4,9 +4,27 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Plus, Search, Users, ArrowRight, Archive } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge, Input, Label, Select, Textarea } from "@/components/ui/primitives";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Badge,
+  Checkbox,
+  Input,
+  Label,
+  Select,
+  Textarea,
+} from "@/components/ui/primitives";
+import {
+  EmptyState,
+  PageHeader,
+  StatusBanner,
+} from "@/components/ui/workspace-primitives";
 import { formatCurrency, formatDateShort } from "@/lib/utils";
 import { CLIENT_STATUSES, type ClientRecord } from "@/types/domain";
 
@@ -41,7 +59,9 @@ export function ClientsManager({
       if (statusFilter !== "ALL" && c.status !== statusFilter) return false;
       if (query.trim()) {
         const q = query.toLowerCase();
-        const hay = `${c.full_name} ${c.email || ""} ${c.phone || ""} ${(c.preferred_locations || []).join(" ")}`.toLowerCase();
+        const hay = `${c.full_name} ${c.email || ""} ${c.phone || ""} ${(
+          c.preferred_locations || []
+        ).join(" ")}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -94,25 +114,30 @@ export function ClientsManager({
     }
   }
 
+  function statusBadgeVariant(clientStatus: string) {
+    if (clientStatus === "Leased") return "emerald" as const;
+    if (clientStatus === "Tour Scheduled" || clientStatus === "Shortlist Sent") {
+      return "blue" as const;
+    }
+    if (clientStatus === "Applied") return "amber" as const;
+    return "default" as const;
+  }
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            Client CRM
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Manage active renters, housing preferences, apartment shortlists, and lease statuses.
-          </p>
-        </div>
-        <Button onClick={() => setShowCreate((v) => !v)}>
-          <Plus className="h-4 w-4" />
-          {showCreate ? "Close Form" : "Add Client"}
-        </Button>
-      </div>
+      <PageHeader
+        title="Client CRM"
+        description="Manage active renters, housing preferences, apartment shortlists, and lease statuses."
+        actions={
+          <Button onClick={() => setShowCreate((v) => !v)}>
+            <Plus className="h-4 w-4" />
+            {showCreate ? "Close Form" : "Add Client"}
+          </Button>
+        }
+      />
 
       {showCreate ? (
-        <Card className="border-teal-800/30">
+        <Card className="border-brand-blue-border">
           <CardHeader>
             <CardTitle>Create New Client Record</CardTitle>
             <CardDescription>
@@ -121,11 +146,8 @@ export function ClientsManager({
           </CardHeader>
           <CardContent>
             <form onSubmit={handleCreate} className="space-y-4">
-              {error ? (
-                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
-                  {error}
-                </div>
-              ) : null}
+              {error ? <StatusBanner variant="error">{error}</StatusBanner> : null}
+
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div>
                   <Label htmlFor="c_name">Full Name *</Label>
@@ -209,7 +231,9 @@ export function ClientsManager({
               </div>
 
               <div>
-                <Label htmlFor="c_locs">Preferred DFW Areas (comma-separated)</Label>
+                <Label htmlFor="c_locs">
+                  Preferred DFW Areas (comma-separated)
+                </Label>
                 <Input
                   id="c_locs"
                   placeholder="Uptown, Deep Ellum, Bishop Arts"
@@ -228,7 +252,7 @@ export function ClientsManager({
                 />
               </div>
 
-              <div className="flex justify-end gap-2">
+              <div className="flex flex-wrap justify-end gap-2">
                 <Button
                   type="button"
                   variant="outline"
@@ -247,19 +271,22 @@ export function ClientsManager({
 
       {/* Filter Bar */}
       <Card>
-        <CardContent className="p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative flex-1 max-w-md">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+        <CardContent className="p-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <div className="relative flex-1 md:max-w-md">
+            <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
             <Input
+              id="c_search"
+              aria-label="Search clients"
               className="pl-9"
               placeholder="Search name, email, phone, or DFW neighborhood..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <Select
-              className="w-44"
+              id="c_filter_status"
+              className="w-full sm:w-44"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               aria-label="Filter by status"
@@ -271,114 +298,190 @@ export function ClientsManager({
                 </option>
               ))}
             </Select>
-            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 cursor-pointer">
-              <input
-                type="checkbox"
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-brand-slate cursor-pointer">
+              <Checkbox
                 checked={showArchived}
                 onChange={(e) => setShowArchived(e.target.checked)}
-                className="rounded border-slate-300 text-teal-800 focus:ring-teal-700"
               />
-              <Archive className="h-3.5 w-3.5 text-slate-500" />
+              <Archive className="h-3.5 w-3.5 text-muted-foreground" />
               Show archived
             </label>
           </div>
         </CardContent>
       </Card>
 
-      {/* Client Table / Cards */}
+      {/* Client Table (Desktop/Tablet) & Stacked Cards (Mobile) */}
       {filtered.length === 0 ? (
-        <Card>
-          <CardContent className="py-12 text-center">
-            <Users className="mx-auto h-9 w-9 text-slate-300" />
-            <h3 className="mt-3 text-base font-semibold text-slate-900">
-              No clients match your view
-            </h3>
-            <p className="mt-1 text-sm text-slate-500 max-w-md mx-auto">
-              Add a client manually above or share your Renter Concierge link so conversational intakes create client profiles automatically.
-            </p>
-          </CardContent>
-        </Card>
+        <EmptyState
+          icon={<Users className="h-5 w-5" />}
+          title="No clients match your view"
+          description="Add a client manually above or share your Renter Concierge link so conversational intakes create client profiles automatically."
+          action={
+            <Button onClick={() => setShowCreate(true)}>
+              <Plus className="h-4 w-4" />
+              Add First Client
+            </Button>
+          }
+        />
       ) : (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-sm">
-              <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
-                <tr>
-                  <th className="px-5 py-3.5">Client</th>
-                  <th className="px-5 py-3.5">Status</th>
-                  <th className="px-5 py-3.5">Budget & Layout</th>
-                  <th className="px-5 py-3.5">Target Areas</th>
-                  <th className="px-5 py-3.5">Move-In</th>
-                  <th className="px-5 py-3.5 text-right">Profile</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filtered.map((c) => (
-                  <tr key={c.id} className="hover:bg-slate-50/80">
-                    <td className="px-5 py-4">
-                      <div className="font-semibold text-slate-900 flex items-center gap-2">
-                        <Link
-                          href={`/dashboard/clients/${c.id}`}
-                          className="hover:text-teal-800 hover:underline"
-                        >
-                          {c.full_name}
-                        </Link>
-                        {c.is_archived ? (
-                          <Badge variant="slate">Archived</Badge>
-                        ) : null}
-                      </div>
-                      <div className="text-xs text-slate-500">
-                        {[c.email, c.phone].filter(Boolean).join(" · ") || "No contact info"}
-                      </div>
-                    </td>
-                    <td className="px-5 py-4">
-                      <Badge
-                        variant={
-                          c.status === "Leased"
-                            ? "teal"
-                            : c.status === "Tour Scheduled" || c.status === "Shortlist Sent"
-                            ? "amber"
-                            : "default"
-                        }
-                      >
-                        {c.status}
-                      </Badge>
-                    </td>
-                    <td className="px-5 py-4 tabular-nums text-slate-700">
-                      <div>
-                        {c.budget_max
-                          ? `Up to ${formatCurrency(c.budget_max)}/mo`
-                          : "Budget TBD"}
-                      </div>
-                      <div className="text-xs text-slate-500">
-                        {c.bedroom_count !== null
-                          ? `${c.bedroom_count === 0 ? "Studio" : `${c.bedroom_count} BR`}`
-                          : "Beds TBD"}
-                      </div>
-                    </td>
-                    <td className="px-5 py-4 text-slate-700">
-                      {c.preferred_locations?.length > 0
-                        ? c.preferred_locations.slice(0, 3).join(", ")
-                        : "Open DFW"}
-                    </td>
-                    <td className="px-5 py-4 text-slate-700">
-                      {c.move_in_date || formatDateShort(c.created_at)}
-                    </td>
-                    <td className="px-5 py-4 text-right">
+        <>
+          {/* Mobile Client Cards */}
+          <div className="space-y-3 md:hidden">
+            {filtered.map((c) => (
+              <Card key={c.id}>
+                <CardContent className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
                       <Link
                         href={`/dashboard/clients/${c.id}`}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-teal-800 hover:underline"
+                        className="text-base font-semibold text-brand-charcoal hover:text-brand-blue hover:underline block truncate"
                       >
-                        Open
-                        <ArrowRight className="h-3.5 w-3.5" />
+                        {c.full_name}
                       </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                      <p className="text-xs text-muted-foreground truncate">
+                        {[c.email, c.phone].filter(Boolean).join(" · ") ||
+                          "No contact info"}
+                      </p>
+                    </div>
+                    <Badge variant={statusBadgeVariant(c.status)} className="shrink-0">
+                      {c.status}
+                    </Badge>
+                  </div>
+
+                  <dl className="grid grid-cols-2 gap-2 rounded-lg bg-brand-gray-canvas p-3 text-xs">
+                    <div>
+                      <dt className="text-muted-foreground">Budget &amp; Layout</dt>
+                      <dd className="font-medium text-brand-charcoal tabular-nums">
+                        {c.budget_max
+                          ? `Up to ${formatCurrency(c.budget_max)}/mo`
+                          : "Budget TBD"}{" "}
+                        ·{" "}
+                        {c.bedroom_count !== null
+                          ? c.bedroom_count === 0
+                            ? "Studio"
+                            : `${c.bedroom_count} BR`
+                          : "Beds TBD"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Move-In</dt>
+                      <dd className="font-medium text-brand-charcoal">
+                        {c.move_in_date || formatDateShort(c.created_at)}
+                      </dd>
+                    </div>
+                    <div className="col-span-2">
+                      <dt className="text-muted-foreground">Target Areas</dt>
+                      <dd className="font-medium text-brand-charcoal">
+                        {c.preferred_locations?.length > 0
+                          ? c.preferred_locations.slice(0, 3).join(", ")
+                          : "Open DFW"}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <div className="flex items-center justify-between pt-1">
+                    {c.is_archived ? (
+                      <Badge variant="slate">Archived</Badge>
+                    ) : (
+                      <span className="text-[11px] text-muted-foreground">
+                        Updated {formatDateShort(c.updated_at)}
+                      </span>
+                    )}
+                    <Link
+                      href={`/dashboard/clients/${c.id}`}
+                      className={buttonVariants({ variant: "outline", size: "sm" })}
+                    >
+                      Open Profile
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
           </div>
-        </div>
+
+          {/* Desktop & Tablet Table */}
+          <div className="hidden md:block overflow-hidden rounded-xl border border-border bg-white shadow-subtle">
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-border text-sm">
+                <thead className="bg-brand-gray-canvas text-left text-xs font-semibold text-muted-foreground">
+                  <tr>
+                    <th className="px-5 py-3.5">Client</th>
+                    <th className="px-5 py-3.5">Status</th>
+                    <th className="px-5 py-3.5">Budget &amp; Layout</th>
+                    <th className="px-5 py-3.5">Target Areas</th>
+                    <th className="px-5 py-3.5">Move-In</th>
+                    <th className="px-5 py-3.5 text-right">Profile</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/70">
+                  {filtered.map((c) => (
+                    <tr
+                      key={c.id}
+                      className="hover:bg-brand-gray-canvas/60 transition-colors"
+                    >
+                      <td className="px-5 py-4">
+                        <div className="font-semibold text-brand-charcoal flex items-center gap-2">
+                          <Link
+                            href={`/dashboard/clients/${c.id}`}
+                            className="hover:text-brand-blue hover:underline"
+                          >
+                            {c.full_name}
+                          </Link>
+                          {c.is_archived ? (
+                            <Badge variant="slate">Archived</Badge>
+                          ) : null}
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          {[c.email, c.phone].filter(Boolean).join(" · ") ||
+                            "No contact info"}
+                        </div>
+                      </td>
+                      <td className="px-5 py-4">
+                        <Badge variant={statusBadgeVariant(c.status)}>
+                          {c.status}
+                        </Badge>
+                      </td>
+                      <td className="px-5 py-4 tabular-nums text-brand-charcoal">
+                        <div>
+                          {c.budget_max
+                            ? `Up to ${formatCurrency(c.budget_max)}/mo`
+                            : "Budget TBD"}
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          {c.bedroom_count !== null
+                            ? `${
+                                c.bedroom_count === 0
+                                  ? "Studio"
+                                  : `${c.bedroom_count} BR`
+                              }`
+                            : "Beds TBD"}
+                        </div>
+                      </td>
+                      <td className="px-5 py-4 text-brand-slate">
+                        {c.preferred_locations?.length > 0
+                          ? c.preferred_locations.slice(0, 3).join(", ")
+                          : "Open DFW"}
+                      </td>
+                      <td className="px-5 py-4 text-brand-slate">
+                        {c.move_in_date || formatDateShort(c.created_at)}
+                      </td>
+                      <td className="px-5 py-4 text-right">
+                        <Link
+                          href={`/dashboard/clients/${c.id}`}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-brand-blue-hover hover:underline"
+                        >
+                          Open
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
       )}
     </div>
   );

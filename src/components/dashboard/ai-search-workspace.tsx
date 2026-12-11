@@ -11,18 +11,28 @@ import {
   FileSpreadsheet,
   HelpCircle,
   ExternalLink,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import {
   Badge,
+  Checkbox,
   Input,
   Label,
   Select,
   Textarea,
   VerificationBadge,
 } from "@/components/ui/primitives";
-import { formatCurrency, formatDateShort } from "@/lib/utils";
+import { PageHeader, StatusBanner } from "@/components/ui/workspace-primitives";
+import { cn, formatCurrency, formatDateShort } from "@/lib/utils";
 import type {
   ApartmentMatchResult,
   ClientRecord,
@@ -81,6 +91,15 @@ export function AiSearchWorkspace({
   const [pets, setPets] = useState(initialCriteria?.pet_requirements || "");
   const [moveIn, setMoveIn] = useState(initialCriteria?.move_in_date || "");
 
+  const [showAdvanced, setShowAdvanced] = useState(
+    Boolean(
+      initialCriteria?.commute_destination ||
+        initialCriteria?.bathroom_count ||
+        initialCriteria?.parking_requirements ||
+        (initialCriteria?.amenities && initialCriteria.amenities.length > 0) ||
+        initialCriteria?.pet_requirements
+    )
+  );
   const [extracting, setExtracting] = useState(false);
   const [searching, setSearching] = useState(false);
   const [followUps, setFollowUps] = useState<string[]>([]);
@@ -124,6 +143,15 @@ export function AiSearchWorkspace({
     setAmenities(c.amenities.join(", "));
     setPets(c.pet_requirements || "");
     setMoveIn(c.move_in_date || "");
+    if (
+      c.commute_destination ||
+      c.bathroom_count !== null ||
+      c.parking_requirements ||
+      c.amenities.length > 0 ||
+      c.pet_requirements
+    ) {
+      setShowAdvanced(true);
+    }
   }
 
   async function handleExtractOnly() {
@@ -208,31 +236,31 @@ export function AiSearchWorkspace({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            AI Apartment Search & Matching Desk
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Extract structured housing criteria from renter conversations and match against grounded DFW property records.
-          </p>
-        </div>
-        {providerMode ? (
-          <Badge variant={providerMode === "openai" ? "teal" : "amber"}>
-            Engine:{" "}
-            {providerMode === "openai"
-              ? "OpenAI Structured JSON"
-              : "Deterministic Grounded Mode (Set OPENAI_API_KEY for live LLM)"}
-          </Badge>
-        ) : null}
-      </div>
+      <PageHeader
+        title="AI Apartment Search & Matching Desk"
+        description="Extract structured housing criteria from renter conversations and match against grounded DFW property records."
+        actions={
+          providerMode ? (
+            <Badge variant={providerMode === "openai" ? "blue" : "amber"}>
+              Engine:{" "}
+              {providerMode === "openai"
+                ? "OpenAI Structured JSON"
+                : "Deterministic Grounded Mode"}
+            </Badge>
+          ) : null
+        }
+      />
 
-      <form onSubmit={handleExecuteSearch} className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      <form
+        onSubmit={handleExecuteSearch}
+        aria-busy={searching || extracting}
+        className="grid grid-cols-1 gap-6 lg:grid-cols-3"
+      >
         {/* Intake & Extraction Card */}
         <Card className="lg:col-span-1">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-teal-800" />
+              <Sparkles className="h-4 w-4 text-brand-blue" />
               1. Renter Intake Transcript
             </CardTitle>
             <CardDescription>
@@ -264,7 +292,7 @@ export function AiSearchWorkspace({
                 <button
                   type="button"
                   onClick={() => setRawText(SAMPLE_PROMPT)}
-                  className="text-xs font-medium text-teal-800 hover:underline"
+                  className="text-xs font-medium text-brand-blue-hover hover:underline"
                 >
                   Load DFW sample
                 </button>
@@ -285,12 +313,14 @@ export function AiSearchWorkspace({
               onClick={handleExtractOnly}
               disabled={extracting || !rawText.trim()}
             >
-              <Sparkles className="h-4 w-4 text-teal-800" />
-              {extracting ? "Extracting Criteria..." : "Extract Structured Criteria"}
+              <Sparkles className="h-4 w-4 text-brand-blue" />
+              {extracting
+                ? "Extracting Criteria..."
+                : "Extract Structured Criteria"}
             </Button>
 
             {followUps.length > 0 ? (
-              <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs space-y-1.5">
+              <div className="rounded-lg border border-amber-200 bg-amber-50/80 p-3 text-xs space-y-1.5">
                 <p className="font-semibold text-amber-950 flex items-center gap-1.5">
                   <HelpCircle className="h-3.5 w-3.5 text-amber-700" />
                   Suggested Follow-up Questions
@@ -314,43 +344,34 @@ export function AiSearchWorkspace({
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            {error ? (
-              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
-                {error}
-              </div>
-            ) : null}
+            {error ? <StatusBanner variant="error">{error}</StatusBanner> : null}
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <Label>Cities</Label>
+                <Label htmlFor="ai_cities">Cities</Label>
                 <Input
+                  id="ai_cities"
                   placeholder="Dallas, Irving, Frisco"
                   value={cities}
                   onChange={(e) => setCities(e.target.value)}
                 />
               </div>
               <div>
-                <Label>DFW Neighborhoods</Label>
+                <Label htmlFor="ai_neighborhoods">DFW Neighborhoods</Label>
                 <Input
+                  id="ai_neighborhoods"
                   placeholder="Uptown, Deep Ellum, Bishop Arts"
                   value={neighborhoods}
                   onChange={(e) => setNeighborhoods(e.target.value)}
                 />
               </div>
-              <div>
-                <Label>Commute Destination</Label>
-                <Input
-                  placeholder="Downtown Dallas"
-                  value={commuteDest}
-                  onChange={(e) => setCommuteDest(e.target.value)}
-                />
-              </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div>
-                <Label>Max Budget ($/mo)</Label>
+                <Label htmlFor="ai_budget">Max Budget ($/mo)</Label>
                 <Input
+                  id="ai_budget"
                   type="number"
                   placeholder="1500"
                   value={budgetMax}
@@ -358,8 +379,9 @@ export function AiSearchWorkspace({
                 />
               </div>
               <div>
-                <Label>Bedrooms</Label>
+                <Label htmlFor="ai_bedrooms">Bedrooms</Label>
                 <Select
+                  id="ai_bedrooms"
                   value={bedrooms}
                   onChange={(e) => setBedrooms(e.target.value)}
                 >
@@ -371,18 +393,9 @@ export function AiSearchWorkspace({
                 </Select>
               </div>
               <div>
-                <Label>Min Bathrooms</Label>
+                <Label htmlFor="ai_movein">Target Move-In</Label>
                 <Input
-                  type="number"
-                  step="0.5"
-                  placeholder="1"
-                  value={bathrooms}
-                  onChange={(e) => setBathrooms(e.target.value)}
-                />
-              </div>
-              <div>
-                <Label>Target Move-In</Label>
-                <Input
+                  id="ai_movein"
                   placeholder="February"
                   value={moveIn}
                   onChange={(e) => setMoveIn(e.target.value)}
@@ -390,35 +403,89 @@ export function AiSearchWorkspace({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div>
-                <Label>Parking Requirement</Label>
-                <Input
-                  placeholder="Covered"
-                  value={parking}
-                  onChange={(e) => setParking(e.target.value)}
-                />
-              </div>
-              <div>
-                <Label>Amenities (comma-separated)</Label>
-                <Input
-                  placeholder="Gym, Pool, In-Unit Washer/Dryer"
-                  value={amenities}
-                  onChange={(e) => setAmenities(e.target.value)}
-                />
-              </div>
-              <div>
-                <Label>Pets</Label>
-                <Input
-                  placeholder="Cat or 40 lb dog"
-                  value={pets}
-                  onChange={(e) => setPets(e.target.value)}
-                />
-              </div>
+            {/* Progressive Disclosure: Advanced Filters */}
+            <div className="border-t border-border pt-3">
+              <button
+                type="button"
+                onClick={() => setShowAdvanced((v) => !v)}
+                aria-expanded={showAdvanced}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-brand-blue-hover hover:underline"
+              >
+                {showAdvanced ? (
+                  <>
+                    <ChevronUp className="h-3.5 w-3.5" />
+                    Hide commute, baths, parking, amenities &amp; pet filters
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="h-3.5 w-3.5" />
+                    Show commute, baths, parking, amenities &amp; pet filters
+                  </>
+                )}
+              </button>
+
+              {showAdvanced ? (
+                <div className="mt-4 space-y-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                      <Label htmlFor="ai_commute">Commute Destination</Label>
+                      <Input
+                        id="ai_commute"
+                        placeholder="Downtown Dallas"
+                        value={commuteDest}
+                        onChange={(e) => setCommuteDest(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="ai_bathrooms">Min Bathrooms</Label>
+                      <Input
+                        id="ai_bathrooms"
+                        type="number"
+                        step="0.5"
+                        placeholder="1"
+                        value={bathrooms}
+                        onChange={(e) => setBathrooms(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                    <div>
+                      <Label htmlFor="ai_parking">Parking Requirement</Label>
+                      <Input
+                        id="ai_parking"
+                        placeholder="Covered"
+                        value={parking}
+                        onChange={(e) => setParking(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="ai_amenities">
+                        Amenities (comma-separated)
+                      </Label>
+                      <Input
+                        id="ai_amenities"
+                        placeholder="Gym, Pool, In-Unit Washer/Dryer"
+                        value={amenities}
+                        onChange={(e) => setAmenities(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="ai_pets">Pets</Label>
+                      <Input
+                        id="ai_pets"
+                        placeholder="Cat or 40 lb dog"
+                        value={pets}
+                        onChange={(e) => setPets(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                </div>
+              ) : null}
             </div>
 
             <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-muted-foreground">
                 Fair Housing compliant: evaluates objective property attributes only.
               </p>
               <Button type="submit" disabled={searching}>
@@ -435,13 +502,13 @@ export function AiSearchWorkspace({
       {/* Matched Apartment Results */}
       {matches.length > 0 ? (
         <div className="space-y-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-teal-900/20 bg-teal-50/70 p-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-brand-blue-border bg-brand-blue-subtle/80 p-4">
             <div>
-              <h2 className="text-base font-semibold text-slate-900">
+              <h2 className="text-base font-semibold text-brand-charcoal">
                 Grounded Property Matches ({matches.length} evaluated)
               </h2>
-              <p className="text-xs text-slate-600">
-                Fit Index reflects heuristic alignment with stated criteria (not an objective probability). Always confirm non-verified rates before quoting.
+              <p className="text-xs text-brand-slate">
+                Fit Index reflects heuristic alignment with stated criteria. Always confirm non-verified rates before quoting.
               </p>
             </div>
             {selectedPropertyIds.length > 0 ? (
@@ -458,24 +525,21 @@ export function AiSearchWorkspace({
               return (
                 <Card
                   key={m.property_id}
-                  className={
-                    checked
-                      ? "border-teal-700 ring-1 ring-teal-700/20"
-                      : undefined
-                  }
+                  className={cn(
+                    "transition-colors",
+                    checked && "border-brand-blue ring-1 ring-brand-blue/20"
+                  )}
                 >
                   <CardContent className="p-5 space-y-3">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2.5">
                           <label className="inline-flex items-center gap-2 cursor-pointer">
-                            <input
-                              type="checkbox"
+                            <Checkbox
                               checked={checked}
                               onChange={() => toggleSelection(m.property_id)}
-                              className="h-4 w-4 rounded border-slate-300 text-teal-800 focus:ring-teal-700"
                             />
-                            <span className="text-base font-semibold text-slate-900">
+                            <span className="text-base font-semibold text-brand-charcoal">
                               {m.property.property_name}
                             </span>
                           </label>
@@ -484,7 +548,7 @@ export function AiSearchWorkspace({
                             daysSinceVerified={m.property.days_since_verified}
                           />
                           {m.hard_requirement_passed ? (
-                            <Badge variant="teal">
+                            <Badge variant="blue">
                               <CheckCircle2 className="h-3 w-3" />
                               Meets Hard Criteria
                             </Badge>
@@ -506,7 +570,7 @@ export function AiSearchWorkspace({
                             </Badge>
                           ) : null}
                         </div>
-                        <p className="text-xs text-slate-500">
+                        <p className="text-xs text-muted-foreground">
                           {m.property.address}, {m.property.city},{" "}
                           {m.property.state} {m.property.postal_code}
                           {m.property.neighborhood
@@ -516,8 +580,8 @@ export function AiSearchWorkspace({
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        <div className="rounded-lg bg-slate-900 px-3 py-1.5 text-right text-white">
-                          <div className="text-[10px] uppercase tracking-wider text-slate-300">
+                        <div className="rounded-lg bg-brand-charcoal px-3 py-1.5 text-right text-white">
+                          <div className="text-[10px] uppercase tracking-wider text-[#B4BCCB]">
                             Fit Index
                           </div>
                           <div className="text-base font-semibold tabular-nums">
@@ -526,7 +590,10 @@ export function AiSearchWorkspace({
                         </div>
                         <Link
                           href={`/dashboard/properties/${m.property_id}`}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          className={buttonVariants({
+                            variant: "outline",
+                            size: "sm",
+                          })}
                         >
                           Verify / Details
                           <ExternalLink className="h-3.5 w-3.5" />
@@ -534,7 +601,9 @@ export function AiSearchWorkspace({
                       </div>
                     </div>
 
-                    <p className="text-sm text-slate-700">{m.match_explanation}</p>
+                    <p className="text-sm text-brand-slate">
+                      {m.match_explanation}
+                    </p>
 
                     {/* Matching Floor Plans */}
                     {m.matching_floor_plans.length > 0 ? (
@@ -542,16 +611,17 @@ export function AiSearchWorkspace({
                         {m.matching_floor_plans.map((fp) => (
                           <div
                             key={fp.id}
-                            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-700"
+                            className="rounded-lg border border-border bg-brand-gray-canvas px-3 py-1.5 text-xs text-brand-slate"
                           >
-                            <span className="font-semibold text-slate-900">
+                            <span className="font-semibold text-brand-charcoal">
                               {fp.floor_plan_name}
                             </span>{" "}
                             · {fp.bedrooms}BR/{fp.bathrooms}BA
                             {fp.square_feet ? ` · ${fp.square_feet} sf` : ""} ·{" "}
-                            <span className="font-semibold text-teal-900 tabular-nums">
+                            <span className="font-semibold text-brand-blue-hover tabular-nums">
                               {formatCurrency(fp.pricing_min)}
-                              {fp.pricing_max && fp.pricing_max !== fp.pricing_min
+                              {fp.pricing_max &&
+                              fp.pricing_max !== fp.pricing_min
                                 ? `–${formatCurrency(fp.pricing_max)}`
                                 : ""}
                               /mo est.
@@ -564,9 +634,9 @@ export function AiSearchWorkspace({
 
                     {/* Explicit Mismatch Reasons */}
                     {m.mismatch_reasons.length > 0 ? (
-                      <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-950">
+                      <div className="rounded-lg border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs text-amber-950">
                         <span className="font-semibold">
-                          Disclosed Mismatches & Verification Notes:{" "}
+                          Disclosed Mismatches &amp; Verification Notes:{" "}
                         </span>
                         {m.mismatch_reasons.join(" · ")}
                       </div>
@@ -586,24 +656,24 @@ export function AiSearchWorkspace({
             <CardTitle className="text-sm">Recent Saved Searches</CardTitle>
           </CardHeader>
           <CardContent>
-            <ul className="divide-y divide-slate-100 text-xs">
+            <ul className="divide-y divide-border/70 text-xs">
               {recentSearches.slice(0, 6).map((s) => (
                 <li
                   key={s.id}
-                  className="py-2 flex items-center justify-between"
+                  className="py-2 flex items-center justify-between gap-2"
                 >
                   <div>
-                    <span className="font-semibold text-slate-900">
+                    <span className="font-semibold text-brand-charcoal">
                       {s.search_name}
                     </span>
                     {s.client_name ? (
-                      <span className="text-slate-500">
+                      <span className="text-muted-foreground">
                         {" "}
                         · Client: {s.client_name}
                       </span>
                     ) : null}
                   </div>
-                  <span className="text-slate-500">
+                  <span className="text-muted-foreground shrink-0">
                     {formatDateShort(s.created_at)}
                   </span>
                 </li>

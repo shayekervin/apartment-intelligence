@@ -7,6 +7,7 @@ import { Building2, ArrowRight, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/primitives";
+import { SkipToContentLink, StatusBanner } from "@/components/ui/workspace-primitives";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -40,14 +41,16 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md">
+    <div className="min-h-screen bg-background text-brand-charcoal flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8">
+      <SkipToContentLink />
+
+      <main id="main-content" className="sm:mx-auto sm:w-full sm:max-w-md">
         <Link
           href="/"
-          className="inline-flex items-center gap-2.5 text-slate-900 font-semibold text-lg mb-6"
+          className="inline-flex items-center gap-2.5 text-brand-charcoal font-semibold text-lg mb-6"
         >
-          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-800 text-white">
-            <Building2 className="h-5 w-5" />
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-charcoal text-white">
+            <Building2 className="h-5 w-5 text-brand-blue-subtle" />
           </span>
           <span>Apartment Intelligence</span>
         </Link>
@@ -61,14 +64,7 @@ export default function LoginPage() {
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit} className="space-y-4">
-              {error ? (
-                <div
-                  role="alert"
-                  className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800"
-                >
-                  {error}
-                </div>
-              ) : null}
+              {error ? <StatusBanner variant="error">{error}</StatusBanner> : null}
 
               <div>
                 <Label htmlFor="email">Work Email</Label>
@@ -90,7 +86,7 @@ export default function LoginPage() {
                   </Label>
                   <Link
                     href="/forgot-password"
-                    className="text-xs font-medium text-teal-800 hover:underline"
+                    className="text-xs font-medium text-brand-blue-hover hover:underline"
                   >
                     Forgot password?
                   </Link>
@@ -112,20 +108,23 @@ export default function LoginPage() {
               </Button>
             </form>
 
-            <div className="mt-6 pt-5 border-t border-slate-100 flex items-center justify-between text-sm text-slate-600">
+            <div className="mt-6 pt-5 border-t border-border flex items-center justify-between text-sm text-brand-slate">
               <span>New independent locator?</span>
-              <Link href="/signup" className="font-semibold text-teal-800 hover:underline">
+              <Link
+                href="/signup"
+                className="font-semibold text-brand-blue-hover hover:underline"
+              >
                 Create workspace
               </Link>
             </div>
           </CardContent>
         </Card>
 
-        <p className="mt-4 flex items-center justify-center gap-1.5 text-xs text-slate-500">
-          <ShieldCheck className="h-3.5 w-3.5 text-teal-700" />
+        <p className="mt-4 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
+          <ShieldCheck className="h-3.5 w-3.5 text-brand-blue" />
           Strict Row-Level Security isolates every locator&apos;s clients and searches.
         </p>
-      </div>
+      </main>
     </div>
   );
 }

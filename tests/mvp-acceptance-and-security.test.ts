@@ -89,6 +89,11 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
     const initialOverview = await getDashboardOverview(loggedIn.authUserId);
     expect(initialOverview.counts.activeClients).toBe(0);
     expect(initialOverview.counts.activeLeads).toBe(0);
+    expect(initialOverview.counts.propertyMatches).toBe(0);
+    expect(initialOverview.counts.overdueTasks).toBe(0);
+    expect(initialOverview.conversionMetrics.totalClients).toBe(0);
+    expect(initialOverview.conversionMetrics.leaseConversionRatePct).toBeNull();
+    expect(initialOverview.priorityClients).toEqual([]);
     expect(initialOverview.counts.sharedPropertiesCatalog).toBeGreaterThanOrEqual(8);
 
     // 4. Public Renter Concierge link resolves only safe public branding fields
@@ -237,7 +242,12 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
     expect(finalOverview.counts.activeLeads).toBe(1);
     expect(finalOverview.counts.activeClients).toBe(1);
     expect(finalOverview.counts.searchesInProgress).toBeGreaterThanOrEqual(2);
+    expect(finalOverview.counts.propertyMatches).toBeGreaterThanOrEqual(1);
     expect(finalOverview.counts.upcomingTours).toBe(1);
+    expect(finalOverview.conversionMetrics.totalClients).toBe(1);
+    expect(finalOverview.priorityClients.length).toBeGreaterThanOrEqual(1);
+    expect(finalOverview.propertyActivity.length).toBeGreaterThanOrEqual(1);
+    expect(finalOverview.recommendedActions.length).toBeGreaterThanOrEqual(1);
     expect(finalOverview.recentActivity.length).toBeGreaterThanOrEqual(3);
   });
 

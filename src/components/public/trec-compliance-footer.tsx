@@ -15,17 +15,17 @@ export function TrecComplianceFooter({
     agent?.consumer_protection_url || DEFAULT_TREC_CONSUMER_PROTECTION_URL;
 
   return (
-    <footer className="mt-10 border-t border-slate-200 bg-white">
-      <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 space-y-3 text-xs text-slate-600">
+    <footer className="mt-10 border-t border-border bg-white">
+      <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 space-y-3 text-xs text-brand-slate">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-0.5">
-            <p className="font-semibold text-slate-900 flex items-center gap-1.5">
-              <ShieldCheck className="h-3.5 w-3.5 text-teal-800" />
+            <p className="font-semibold text-brand-charcoal flex items-center gap-1.5">
+              <ShieldCheck className="h-3.5 w-3.5 text-brand-blue" />
               Texas Real Estate Brokerage &amp; Fair Housing Disclosures
             </p>
             {agent ? (
-              <p className="text-slate-600">
-                Agent: <strong>{agent.full_name}</strong>
+              <p className="text-brand-slate">
+                Agent: <strong className="text-brand-charcoal">{agent.full_name}</strong>
                 {agent.trec_license_number
                   ? ` (TREC License #${agent.trec_license_number})`
                   : ""}
@@ -41,7 +41,7 @@ export function TrecComplianceFooter({
               href={consumerNoticeUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 font-semibold text-teal-800 hover:underline"
+              className="inline-flex items-center gap-1 font-semibold text-brand-blue-hover hover:underline"
             >
               TREC Consumer Protection Notice
               <ExternalLink className="h-3 w-3" />
@@ -51,28 +51,28 @@ export function TrecComplianceFooter({
                 href={agent.iabs_url}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 font-semibold text-teal-800 hover:underline"
+                className="inline-flex items-center gap-1 font-semibold text-brand-blue-hover hover:underline"
               >
                 TREC Information About Brokerage Services (IABS)
                 <ExternalLink className="h-3 w-3" />
               </a>
             ) : (
-              <span className="text-slate-500">
+              <span className="text-muted-foreground">
                 IABS Form: Request directly from {agent?.full_name || "locator"}
               </span>
             )}
           </div>
         </div>
 
-        <div className="pt-2 border-t border-slate-100 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-[11px] text-slate-500">
+        <div className="pt-2 border-t border-border/70 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-[11px] text-muted-foreground">
           <span>
             Equal Housing Opportunity. All apartment rates, concessions, and availability are non-guaranteed database snapshots subject to leasing office confirmation.
           </span>
           <div className="flex gap-4 shrink-0">
-            <Link href="/privacy" className="hover:text-slate-900">
+            <Link href="/privacy" className="hover:text-brand-charcoal">
               Privacy
             </Link>
-            <Link href="/terms" className="hover:text-slate-900">
+            <Link href="/terms" className="hover:text-brand-charcoal">
               Terms
             </Link>
           </div>
