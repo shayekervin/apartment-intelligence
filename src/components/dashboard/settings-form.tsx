@@ -20,6 +20,7 @@ export function SettingsForm({
     databaseMode: "supabase-cloud" | "embedded-pglite-rls";
     openaiConfigured: boolean;
     googleMapsConfigured: boolean;
+    resendConfigured?: boolean;
   };
 }) {
   const router = useRouter();
@@ -297,7 +298,7 @@ export function SettingsForm({
             </Badge>
           </div>
 
-          <div className="py-3.5 last:pb-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
               <p className="font-semibold text-brand-charcoal">
                 Google Maps Platform
@@ -313,6 +314,25 @@ export function SettingsForm({
               className="self-start sm:self-center shrink-0"
             >
               {integrations.googleMapsConfigured ? "Connected" : "Optional Setup"}
+            </Badge>
+          </div>
+
+          <div className="py-3.5 last:pb-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <p className="font-semibold text-brand-charcoal">
+                Transactional Email (Resend)
+              </p>
+              <p className="type-supporting mt-0.5">
+                {integrations.resendConfigured
+                  ? "RESEND_API_KEY configured — automated post-inquiry confirmation emails are sent to consenting renters."
+                  : "RESEND_API_KEY not set — renters see the full on-page confirmation timeline and guides, and lead capture saves normally without sending email."}
+              </p>
+            </div>
+            <Badge
+              variant={integrations.resendConfigured ? "blue" : "slate"}
+              className="self-start sm:self-center shrink-0"
+            >
+              {integrations.resendConfigured ? "Connected" : "Optional Setup"}
             </Badge>
           </div>
         </CardContent>
