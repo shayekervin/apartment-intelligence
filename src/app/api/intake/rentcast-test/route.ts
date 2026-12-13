@@ -1,4 +1,3 @@
-import { createClient } from "@supabase/supabase-js";
 import {
   configuration,
   probe,
@@ -13,19 +12,24 @@ export async function POST(req: Request) {
     ?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
   const deny = () => new Response(null, { status: 403 });
   if (!ticket || process.env.VERCEL_ENV !== "production") return deny();
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const service = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !service) return new Response(null, { status: 503 });
-  const db = createClient(url, service, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  // Forward only the expiring capability and aggregate counts to our own
+  // reservation gate. The service role stays inside Supabase.
   async function gate(operation: string, result_summary?: Summary) {
-    const { data, error } = await db.rpc("rentcast_once", {
-      ticket,
-      operation,
-      result_summary: result_summary ?? null,
-    });
-    return !error && data === true;
+    const response = await fetch(
+      "https://iyfsfnsmsqtktiihnvet.supabase.co/functions/v1/rentcast-gate",
+      {
+        method: "POST",
+        redirect: "error",
+        cache: "no-store",
+        signal: AbortSignal.timeout(6000),
+        headers: {
+          Authorization: "Bearer " + ticket,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ operation, result_summary }),
+      },
+    );
+    return response.ok && (await response.json()) === true;
   }
   try {
     if (!(await gate("check"))) return deny();
