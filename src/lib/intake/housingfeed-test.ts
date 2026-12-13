@@ -22,7 +22,24 @@ export function site(row: Listing) {
   return /^\d+[a-z]/.test(street) ? zip + ":" + street : null;
 }
 
-export async function compare(key: string, salt: string, index: Record<string, number>, request = fetch) {
+// Project before leaving server memory. No unit numbers, contacts or listing IDs.
+export function identity(row: Listing) {
+  const id = site(row);
+  const name = clean(row.property_name);
+  const city = clean(row.city);
+  const address = clean(row.address).split(",")[0];
+  const street = (/^\d/.test(address) ? address : clean(row.street))
+    .replace(/\s+(#|apt\.? |unit |suite |ste\.? ).*$/i,"").trim();
+  if (!id || !city || city.length>80 || street.length>200 ||
+      !/[a-z]/i.test(name) || name.length>150 || /https?:|@|\d{7}|[\r\n]/i.test(name+street+city) ||
+      /^(unknown|null|n\/?a|apartments?|none|not available|undisclosed)$/i.test(name) ||
+      /^\d+\s/.test(name) && site({...row,address:name}) === id) return;
+  return {name,street,city,zip:id.slice(0,5)};
+}
+type Lead = NonNullable<ReturnType<typeof identity>>;
+export async function compare(key: string, salt: string, index: Record<string, number>, request = fetch,
+  save?: (leads: Lead[]) => Promise<number>) {
+  const leads: Lead[] = [];
   const status: number[] = [];
   const fields = ["address","street","city","zip","lat","lng","rent_min","rent_max",
     "rent_usd","beds","baths","sqft_min","available","units_available","amenities",
@@ -59,6 +76,8 @@ export async function compare(key: string, salt: string, index: Record<string, n
         }
         const id = site(row);
         if (!id) continue;
+        const lead = save && identity(row);
+        if (lead) leads.push(lead);
         usable++;
         const hash = digest(salt + id);
         seen.add(hash);
@@ -69,7 +88,8 @@ export async function compare(key: string, salt: string, index: Record<string, n
       }
     }
     const hits = [...matched];
-    return {status, listings, usable, addresses:seen.size, overlap, matched:matched.size,
+    const saved = save ? await save(leads) : undefined;
+    return {status, saved, listings, usable, addresses:seen.size, overlap, matched:matched.size,
       previouslyNamed:hits.filter(h=>index[h]===2).length,
       permitOnly:hits.filter(h=>index[h]===1).length,
       previouslyUnsupported:hits.filter(h=>index[h]===0).length, populated};

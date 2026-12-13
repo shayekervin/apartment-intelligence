@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import Link from "next/link";
 const sources = {
+  housingfeed: "HousingFeed · Dec 2026",
   portfolio: "HUD portfolio · Dec 2026",
   lihtc: "HUD tax credit projects · through 2024",
   permit: "Dallas multifamily permits",
@@ -67,6 +68,7 @@ export default function RentCastReview({
     [filter, change] = useState({
       city: "",
       identity: "",
+      housingfeed: false,
       pending: "",
       search: "",
       offset: 0,
@@ -204,6 +206,10 @@ export default function RentCastReview({
           <option value="permit">Permit only</option>
           <option value="missing">No supporting record</option>
         </select>
+        <label>
+          <input type="checkbox" checked={filter.housingfeed}
+            onChange={e => change({...filter, housingfeed:e.target.checked, offset:0})} /> HousingFeed names
+        </label>
         <label>
           <input
             type="checkbox"

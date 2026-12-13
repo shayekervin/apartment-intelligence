@@ -145,6 +145,9 @@ it("protects the shared budget, stages 500 privately, groups by street and preve
   expect((await review({identity:"conflict"})).rows[0].leads).toHaveLength(3);
   expect((await review({identity:"candidate"})).count).toBe(0);
   await expect(withTenantDb(uid,t=>t.query("select * from intake.community_evidence"))).rejects.toThrow();
+  await pg.exec("insert into intake.hf_names(name,street,city,zip) values ('Example','100 Test Street','Dallas','75201'),('Wrong city','100 Test St','Plano','75201')");
+  expect((await review({housingfeed:true})).rows[0].leads).toHaveLength(4);
+  await expect(withTenantDb(uid,t=>t.query("select * from intake.hf_names"))).rejects.toThrow();
   const property = randomUUID();
   await pg.query(
     "insert into properties(id,property_name,slug,address,city,postal_code) values($1,'Test','fixture','100 Test St','Dallas','75201')",

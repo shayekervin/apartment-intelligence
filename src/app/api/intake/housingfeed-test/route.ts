@@ -19,7 +19,17 @@ export async function POST(req: Request) {
     if (!gate.ok) return deny();
     const index = await gate.json();
     if (!index || !Object.keys(index).length) return deny();
-    const result = await compare(key,digest("salt:"+ticket),index);
+    const result = await compare(key,digest("salt:"+ticket),index,fetch,async leads => {
+      const saved = await fetch("https://iyfsfnsmsqtktiihnvet.supabase.co/rest/v1/rpc/hf_save_names", {
+        method:"POST", cache:"no-store", redirect:"error", signal:AbortSignal.timeout(7500),
+        headers:{apikey:anon,"Content-Type":"application/json"},
+        body:JSON.stringify({token:digest("claim:"+ticket),leads}),
+      });
+      if (!saved.ok) throw Error();
+      const n = await saved.json();
+      if (!Number.isInteger(n)) throw Error();
+      return n;
+    });
     return Response.json(result,{headers:{"Cache-Control":"private, no-store"}});
   } catch { return deny(); }
 }

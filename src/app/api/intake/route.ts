@@ -13,6 +13,7 @@ const requestSchema = z.discriminatedUnion("action", [
         action: z.literal("sites"),
         city: z.string().max(80),
         search: z.string().max(100),
+        housingfeed: z.boolean().optional(),
         identity: z.enum(["", "candidate", "conflict", "permit", "missing"]).optional(),
         pending: z.enum(["yes", ""]),
         offset: z.number().int().min(0).max(1000000),
