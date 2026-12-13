@@ -1,4 +1,5 @@
 "use client";
+import RentCastReview from "./rentcast-review";
 import { useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -129,15 +130,25 @@ async function post<T>(body: object): Promise<T> {
     );
   return response.json();
 }
-export default function Coverage({ initial }: { initial: Report }) {
+export default function Coverage({
+  initial,
+  startRentCast,
+}: {
+  initial: Report;
+  startRentCast: boolean;
+}) {
   const [data, set] = useState(initial),
     [filters, filter] = useState(blank),
     [query, search] = useState("");
-  const [tab, show] = useState("Communities"),
+  const [tab, show] = useState(startRentCast ? "RentCast" : "Communities"),
     [busy, lock] = useState(false),
     [notice, say] = useState("");
   const [detail, inspect] = useState<{ id: string; info: Detail }>();
-  const enabled = data.providers.filter((p) => p.enabled);
+  const enabled = data.providers.filter(
+    (p) => p.enabled && p.code !== "rentcast",
+  );
+  const rentcastRows =
+    data.providers.find((p) => p.code === "rentcast")?.records ?? 0;
   async function run(job: () => Promise<void>) {
     if (busy) return;
     lock(true);
@@ -198,58 +209,80 @@ export default function Coverage({ initial }: { initial: Report }) {
           </Button>
         }
       />
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {(
-          [
-            ["Communities", data.total, ""],
+      {tab !== "RentCast" && (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {(
             [
-              "Completeness",
-              data.completeness == null ? "—" : data.completeness + "%",
-              "incomplete",
-            ],
-            ["Stale", data.stale, "stale"],
-            ["Needs outreach", data.outreach, "outreach"],
-          ] as const
-        ).map(([label, value, issue]) => (
-          <button
-            key={label}
-            className="rounded-xl border bg-white p-4 text-left shadow-subtle hover:border-brand-blue"
-            disabled={busy}
-            onClick={() => {
-              show("Communities");
-              search("");
-              change({ ...blank, issue });
-            }}
-          >
-            <span className="block text-xs font-medium text-brand-slate">
-              {label}
-            </span>
-            <strong className="mt-1 block text-2xl tabular-nums">
-              {value}
-            </strong>
-          </button>
-        ))}
-      </div>
+              ["Communities", data.total, ""],
+              [
+                "Completeness",
+                data.completeness == null ? "—" : data.completeness + "%",
+                "incomplete",
+              ],
+              ["Stale", data.stale, "stale"],
+              ["Needs outreach", data.outreach, "outreach"],
+            ] as const
+          ).map(([label, value, issue]) => (
+            <button
+              key={label}
+              className="rounded-xl border bg-white p-4 text-left shadow-subtle hover:border-brand-blue"
+              disabled={busy}
+              onClick={() => {
+                show("Communities");
+                search("");
+                change({ ...blank, issue });
+              }}
+            >
+              <span className="block text-xs font-medium text-brand-slate">
+                {label}
+              </span>
+              <strong className="mt-1 block text-2xl tabular-nums">
+                {value}
+              </strong>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
-        {["Communities", "Review", "Providers", "Import log"].map((t) => (
-          <Button
-            variant={t === tab ? "dark" : "outline"}
-            size="sm"
-            key={t}
-            onClick={() => show(t)}
-          >
-            {t}
-            {t === "Review"
-              ? " (" + (data.duplicates + data.conflict_count) + ")"
-              : ""}
-          </Button>
-        ))}
+        {["Communities", "RentCast", "Review", "Providers", "Import log"].map(
+          (t) => (
+            <Button
+              variant={t === tab ? "dark" : "outline"}
+              size="sm"
+              key={t}
+              onClick={() => show(t)}
+            >
+              {t}
+              {t === "Review"
+                ? " (" + (data.duplicates + data.conflict_count) + ")"
+                : ""}
+            </Button>
+          ),
+        )}
       </div>
       <div role="status" className="text-brand-slate empty:hidden">
         {busy ? "Updating…" : notice}
       </div>
+      {tab === "RentCast" && (
+        <RentCastReview key={rentcastRows} onLink={() => reload()} />
+      )}
       {tab === "Communities" && (
         <>
+          {rentcastRows > 0 && (
+            <button
+              onClick={() => show("RentCast")}
+              className="w-full rounded-xl border border-brand-blue/30 bg-white p-4 text-left shadow-subtle"
+            >
+              <strong className="text-brand-blue-hover">
+                Review {rentcastRows.toLocaleString("en-US")} RentCast source
+                records →
+              </strong>
+              <span className="mt-1 block text-xs text-brand-slate">
+                Listing snapshots stay private until reviewed. The community
+                count above only includes saved properties.
+              </span>
+            </button>
+          )}
           <Card className="space-y-3 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold">Market coverage</h2>
@@ -352,11 +385,11 @@ export default function Coverage({ initial }: { initial: Report }) {
               <h2 className="font-semibold">
                 {data.total
                   ? "No communities match these filters"
-                  : "No real communities imported yet"}
+                  : "No confirmed communities yet"}
               </h2>
               <p>
-                Enter a community under Properties or upload an approved file
-                under Providers.
+                Check RentCast for addresses to verify. Enter a community under
+                Properties or upload an approved file under Providers.
               </p>
               <Link className={link} href="/dashboard/properties">
                 Open Properties →
@@ -592,11 +625,13 @@ export default function Coverage({ initial }: { initial: Report }) {
                 <div className="flex flex-wrap justify-between gap-1">
                   <b>{p.label}</b>
                   <span>
-                    {!p.enabled
-                      ? "Blocked"
-                      : p.scheduled
-                        ? "Scheduled"
-                        : "File only"}
+                    {p.code === "rentcast" && p.enabled
+                      ? "Private staging"
+                      : !p.enabled
+                        ? "Blocked"
+                        : p.scheduled
+                          ? "Scheduled"
+                          : "File only"}
                   </span>
                 </div>
                 <p>
@@ -611,7 +646,7 @@ export default function Coverage({ initial }: { initial: Report }) {
                     ? p.used +
                       " attempts counted · " +
                       (p.enabled &&
-                      p.scheduled &&
+                      (p.scheduled || p.code === "rentcast") &&
                       new Date(p.window_start).getTime() <= Date.now() &&
                       new Date(p.window_end).getTime() > Date.now()
                         ? Math.max(0, p.allowance - p.used)

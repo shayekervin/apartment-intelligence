@@ -7,6 +7,28 @@ const denied = () => Response.json({ error: "Access denied" }, { status: 403 });
 const id = z.string().uuid();
 const requestSchema = z.discriminatedUnion("action", [
   z.object({
+    action: z.literal("rentcast"),
+    query: z.discriminatedUnion("action", [
+      z.object({
+        action: z.literal("sites"),
+        city: z.string().max(80),
+        search: z.string().max(100),
+        pending: z.enum(["yes", ""]),
+        offset: z.number().int().min(0).max(1000000),
+      }),
+      z.object({
+        action: z.literal("units"),
+        site: z.string().min(1).max(256),
+        offset: z.number().int().min(0).max(1000000),
+      }),
+      z.object({
+        action: z.literal("link"),
+        site: z.string().min(1).max(256),
+        property: id,
+      }),
+    ]),
+  }),
+  z.object({
     action: z.literal("review"),
     id,
     choice: z.union([id, z.literal("reject"), z.literal("separate")]),
@@ -54,7 +76,13 @@ export async function POST(request: Request) {
       return Response.json(await intake(user, "import", { provider, rows }));
     }
     const parsed = requestSchema.parse(await request.json());
-    return Response.json(await intake(user, parsed.action, parsed));
+    return Response.json(
+      await intake(
+        user,
+        parsed.action,
+        parsed.action === "rentcast" ? parsed.query : parsed,
+      ),
+    );
   } catch {
     return Response.json(
       {
