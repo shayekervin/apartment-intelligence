@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Database,
   Building2,
   LayoutDashboard,
   Inbox,
@@ -53,6 +54,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
     items: [
       { href: "/dashboard/search", label: "AI Apartment Search", icon: Sparkles },
       { href: "/dashboard/properties", label: "Properties", icon: Building },
+      { href: "/dashboard/coverage", label: "Data coverage", icon: Database },
       { href: "/dashboard/comparisons", label: "Comparisons", icon: FileSpreadsheet },
     ],
   },
@@ -79,9 +81,11 @@ const MOBILE_QUICK_ITEMS: NavItem[] = [
 export function DashboardSidebar({
   profile,
   clients = [],
+  admin = false,
 }: {
   profile: AgentProfile;
   clients?: ClientRecord[];
+  admin?: boolean;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -220,7 +224,7 @@ export function DashboardSidebar({
                 {group.title}
               </p>
               <div className="space-y-0.5">
-                {group.items.map((item) => {
+                {group.items.filter(item => admin || item.href !== "/dashboard/coverage").map((item) => {
                   const Icon = item.icon;
                   const active = isActive(item);
                   return (

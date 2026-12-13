@@ -24,3 +24,8 @@ pnpm-debug.log*
 Thumbs.db
 *.tsbuildinfo
 next-env.d.ts
+supabase/.temp/
+
+.env.*
+!.env.example
+supabase/.branches/

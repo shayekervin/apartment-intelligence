@@ -196,6 +196,8 @@ export interface ExtractedSearchCriteria {
 }
 
 export interface FloorPlanRecord {
+  feed_observed_at?: string | null;
+  feed_confidence?: number | null;
   id: string;
   property_id: string;
   floor_plan_name: string;
@@ -210,6 +212,7 @@ export interface FloorPlanRecord {
 }
 
 export interface PropertySourceRecord {
+  feed_confidence?: number | null;
   id: string;
   property_id: string;
   source_name: string;

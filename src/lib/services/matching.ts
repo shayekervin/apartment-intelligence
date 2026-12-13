@@ -350,6 +350,25 @@ export function evaluateDeterministicMatches(
       breakdown.moveIn = hasAvailablePlan ? 5 : 3;
     }
 
+    // Keep budget, location and hard constraints unchanged. A recent feed
+    // sync is not a verification. Use the oldest contributing layout fact.
+    const feed = property.sources.find((s) => s.feed_confidence != null);
+    const reliability = candidatePlans.flatMap((plan) =>
+      plan.feed_observed_at && plan.feed_confidence != null
+        ? [{ time: plan.feed_observed_at, confidence: plan.feed_confidence }]
+        : []
+    );
+    if (feed && reliability.length === 0) {
+      reliability.push({ time: feed.last_checked_at, confidence: feed.feed_confidence! });
+    }
+    if (reliability.some((fact) => {
+      const time = Date.parse(fact.time);
+      return !Number.isFinite(time) || Date.now() - time > 7 * 86400000 || fact.confidence < 60;
+    })) {
+      breakdown.moveIn = Math.min(breakdown.moveIn, 1);
+      mismatchReasons.push("A feed observation is stale or low confidence. Confirm rent and availability with leasing.");
+    }
+
     const totalScore = Math.max(
       0,
       Math.min(

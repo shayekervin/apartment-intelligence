@@ -173,7 +173,7 @@ function assembleHydratedProperties(
       sources,
       pricing_records: pricingRecords,
       effective_verification_status: ver.status,
-      last_verified_at: ver.lastVerifiedAt,
+      last_verified_at: sources.find((s) => s.verification_status === "VERIFIED")?.last_checked_at ?? null,
       days_since_verified: ver.daysSinceVerified,
       min_rent: minRent,
       max_rent: maxRent,
@@ -196,63 +196,54 @@ export async function hydratePropertiesFromSupabase(
     includeLocatorNotes?: boolean;
   }
 ): Promise<PropertyWithIntelligence[]> {
-  let query = supabase
-    .from("properties")
-    .select("*")
-    .order("city", { ascending: true })
-    .order("property_name", { ascending: true });
-
-  if (options?.propertyId) {
-    query = query.eq("id", options.propertyId);
+  // Bound URL lengths and page each relation independently, including histories.
+  // Never interpret a failed page as zero inventory.
+  async function pages<T>(fetchPage: (start: number, end: number) =>
+    PromiseLike<{ data: T[] | null; error: unknown }>) {
+    const rows: T[] = [];
+    for (;;) {
+      const { data, error } = await fetchPage(rows.length, rows.length + 499);
+      if (error || !data) throw new Error("Property data unavailable.");
+      rows.push(...data);
+      if (data.length < 500) return rows;
+    }
   }
-  if (options?.propertyIds && options.propertyIds.length > 0) {
-    query = query.in("id", options.propertyIds);
+  if (options?.propertyIds && options.propertyIds.length > 100) {
+    const all: PropertyWithIntelligence[] = [];
+    for (let i = 0; i < options.propertyIds.length; i += 100) {
+      all.push(...await hydratePropertiesFromSupabase(supabase, {
+        ...options, propertyIds: options.propertyIds.slice(i, i + 100)
+      }));
+    }
+    return all;
   }
-  if (options?.city && options.city !== "ALL") {
-    query = query.ilike("city", options.city);
+  const props = await pages<RawPropertyRow>((start, end) => {
+    let q = supabase.from("properties").select("*")
+      .order("city").order("property_name").order("id");
+    if (options?.propertyId) q = q.eq("id", options.propertyId);
+    if (options?.propertyIds?.length) q = q.in("id", options.propertyIds);
+    if (options?.city && options.city !== "ALL") q = q.ilike("city", options.city);
+    if (options?.onlyActive) {
+      q = q.in("property_status", ["ACTIVE", "LEASE_UP"]).eq("is_demo_seed", false);
+    }
+    return q.range(start, end);
+  });
+  const result: PropertyWithIntelligence[] = [];
+  for (let i = 0; i < props.length; i += 100) {
+    const group = props.slice(i, i + 100);
+    const ids = group.map((p) => p.id);
+    const related = (table: string) => supabase.from(table).select("*").in("property_id", ids);
+    const [plans, sources, pricing, notes] = await Promise.all([
+      pages<FloorPlanRecord>((a,b) => related("floor_plans").order("bedrooms").order("pricing_min").order("id").range(a,b)),
+      pages<PropertySourceRecord>((a,b) => related("property_sources").order("last_checked_at", {ascending:false}).order("id").range(a,b)),
+      pages<PropertyPricingRecord>((a,b) => related("property_pricing").order("created_at", {ascending:false}).order("id").range(a,b)),
+      options?.includeLocatorNotes
+        ? pages<PropertyLocatorNotesRecord>((a,b) => related("property_locator_notes").order("id").range(a,b))
+        : [],
+    ]);
+    result.push(...assembleHydratedProperties(group, plans, sources, pricing, notes));
   }
-  if (options?.onlyActive) {
-    query = query.in("property_status", ["ACTIVE", "LEASE_UP"]);
-  }
-
-  const { data: props, error } = await query;
-  if (error || !props || props.length === 0) {
-    return [];
-  }
-
-  const ids = props.map((p: RawPropertyRow) => p.id);
-  const [fpRes, srcRes, priceRes, notesRes] = await Promise.all([
-    supabase
-      .from("floor_plans")
-      .select("*")
-      .in("property_id", ids)
-      .order("bedrooms", { ascending: true })
-      .order("pricing_min", { ascending: true }),
-    supabase
-      .from("property_sources")
-      .select("*")
-      .in("property_id", ids)
-      .order("last_checked_at", { ascending: false }),
-    supabase
-      .from("property_pricing")
-      .select("*")
-      .in("property_id", ids)
-      .order("created_at", { ascending: false }),
-    options?.includeLocatorNotes
-      ? supabase
-          .from("property_locator_notes")
-          .select("*")
-          .in("property_id", ids)
-      : Promise.resolve({ data: [] }),
-  ]);
-
-  return assembleHydratedProperties(
-    props as RawPropertyRow[],
-    (fpRes.data ?? []) as FloorPlanRecord[],
-    (srcRes.data ?? []) as PropertySourceRecord[],
-    (priceRes.data ?? []) as PropertyPricingRecord[],
-    (notesRes.data ?? []) as PropertyLocatorNotesRecord[]
-  );
+  return result;
 }
 
 export async function hydratePropertiesFromExecutor(

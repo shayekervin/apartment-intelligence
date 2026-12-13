@@ -1217,6 +1217,14 @@ export async function generateConciergeReply(input: {
   matches: ApartmentMatchResult[];
   followUpQuestions: string[];
 }): Promise<{ reply: string; provider: AiProviderMode }> {
+  if (input.matches.length === 0) {
+    const next = input.followUpQuestions[0] ??
+      `You can share your contact information so ${input.agent.full_name} can check with leasing offices.`;
+    return {
+      reply: `I don’t have any real apartment listings to recommend for this search yet. ${next}`,
+      provider: "deterministic-fallback",
+    };
+  }
   const deterministicReply = buildDeterministicConciergeReply(input);
   const client = getOpenAiClient();
   if (!client) {
