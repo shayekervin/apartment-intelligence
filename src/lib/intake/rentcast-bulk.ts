@@ -82,7 +82,7 @@ export async function bulkPage(
       "https://api.rentcast.io/v1/listings/rental/long-term?" + params,
       {
         headers: { "X-Api-Key": config.secret, Accept: "application/json" },
-        signal: AbortSignal.timeout(30000),
+        signal: AbortSignal.timeout(14500),
         redirect: "manual",
         cache: "no-store",
       },
@@ -100,4 +100,38 @@ export async function bulkPage(
   }
   const result = await gate("finish", { id, status, total, rows });
   return { ...result, remaining };
+}
+
+// Always await a committed page before requesting the next one. The caller
+// can resume from the final aggregate and never needs the actual records.
+export async function walkPages(
+  cities: string[],
+  offset: number,
+  maxPages: number,
+  load: (city: string, offset: number) => Promise<Record<string, unknown>>,
+  wait: (ms: number) => Promise<void> = (ms) =>
+    new Promise((resolve) => setTimeout(resolve, ms)),
+) {
+  const start = Date.now(),
+    pages: Record<string, unknown>[] = [];
+  let index = 0;
+  while (index < cities.length && pages.length < maxPages) {
+    if (pages.length) await wait(5200);
+    if (Date.now() - start > 27000) break;
+    const page = await load(cities[index], offset);
+    pages.push(page);
+    if (
+      page.stop ||
+      page.status !== 200 ||
+      !page.remaining ||
+      page.received !== page.saved
+    )
+      break;
+    if (page.more) offset += 500;
+    else {
+      index++;
+      offset = 0;
+    }
+  }
+  return pages;
 }

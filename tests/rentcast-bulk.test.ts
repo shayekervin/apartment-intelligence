@@ -5,7 +5,7 @@ import {
   withAnonDb,
   withTenantDb,
 } from "@/lib/db";
-import { bulkPage, mapListing } from "@/lib/intake/rentcast-bulk";
+import { bulkPage, mapListing, walkPages } from "@/lib/intake/rentcast-bulk";
 import { randomUUID } from "node:crypto";
 const raw = JSON.stringify({
   url: "https://api.rentcast.io/v1/listings/rental/long-term",
@@ -139,4 +139,38 @@ it("protects the shared budget, stages 500 privately, groups by street and preve
   );
   await review({ action: "link", site: report.rows[0].site, property });
   expect((await review()).pending).toBe(0);
+});
+
+it("stops a sequential city batch on quota and never replays offsets", async () => {
+  const load = vi
+    .fn()
+    .mockResolvedValueOnce({
+      status: 200,
+      remaining: 2,
+      more: true,
+      saved: 500,
+      received: 500,
+    })
+    .mockResolvedValueOnce({
+      status: 200,
+      remaining: 1,
+      more: false,
+      saved: 21,
+      received: 21,
+    })
+    .mockResolvedValueOnce({
+      status: 200,
+      remaining: 0,
+      more: true,
+      saved: 500,
+      received: 500,
+    });
+  const wait = vi.fn().mockResolvedValue(undefined);
+  await walkPages(["Dallas", "Fort Worth"], 500, 5, load, wait);
+  expect(load.mock.calls).toEqual([
+    ["Dallas", 500],
+    ["Dallas", 1000],
+    ["Fort Worth", 0],
+  ]);
+  expect(wait).toHaveBeenCalledTimes(2);
 });
