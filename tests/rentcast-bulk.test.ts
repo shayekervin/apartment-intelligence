@@ -147,6 +147,22 @@ it("protects the shared budget, stages 500 privately, groups by street and preve
   await expect(withTenantDb(uid,t=>t.query("select * from intake.community_evidence"))).rejects.toThrow();
   await pg.exec("insert into intake.hf_names(name,street,city,zip) values ('Example','100 Test Street','Dallas','75201'),('Wrong city','100 Test St','Plano','75201')");
   expect((await review({housingfeed:true})).rows[0].leads).toHaveLength(4);
+  const directory = (term="") => withAnonDb(async t =>
+    (await t.query<{d:any}>("select public.community_directory($1,1) d",[term])).rows[0].d);
+  await pg.exec(`update intake.providers set process_ok=true,display_ok=true,
+    approved_fields=array['property_name','street','city','zip'],expires_at=now()+interval '1 day'
+    where code='housingfeed'`);
+  expect((await directory()).total).toBe(0);
+  await pg.exec(`insert into intake.hf_names(name,street,city,zip,directory_ok)
+    values('Example Park','120 Test Ave','Dallas','75201',true);
+    update intake.hf_names set directory_ok=true where street='100 Test Street'`);
+  expect(await directory()).toEqual({total:1,rows:[
+    {name:"Example Park",street:"120 Test Ave",city:"Dallas",zip:"75201"}]});
+  expect((await directory("park")).total).toBe(1);
+  expect((await directory("%")).total).toBe(0);
+  await expect(withAnonDb(t=>t.query("select * from intake.hf_names"))).rejects.toThrow();
+  await pg.exec("update intake.providers set expires_at=now() where code='housingfeed'");
+  expect((await directory()).total).toBe(0);
   await expect(withTenantDb(uid,t=>t.query("select * from intake.hf_names"))).rejects.toThrow();
   const property = randomUUID();
   await pg.query(

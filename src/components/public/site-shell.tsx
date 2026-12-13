@@ -9,6 +9,7 @@ import { SkipToContentLink } from "@/components/ui/workspace-primitives";
 import { cn } from "@/lib/utils";
 
 const PUBLIC_LINKS = [
+  { href: "/communities", label: "Communities" },
   { href: "/how-it-works", label: "How It Works" },
   { href: "/for-locators", label: "For Locators" },
   { href: "/guides/move-in-checklist", label: "Renter Guides" },
@@ -48,7 +49,7 @@ export function PublicSiteShell({ children }: { children: React.ReactNode }) {
 
           <nav
             aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-7 text-sm font-medium text-brand-slate"
+            className="hidden lg:flex items-center gap-7 text-sm font-medium text-brand-slate"
           >
             {PUBLIC_LINKS.map((link) => {
               const active = pathname === link.href;
@@ -67,7 +68,7 @@ export function PublicSiteShell({ children }: { children: React.ReactNode }) {
             })}
           </nav>
 
-          <div className="hidden md:flex items-center gap-3">
+          <div className="hidden lg:flex items-center gap-3">
             <Link
               href="/login"
               className="px-2 py-1.5 text-sm font-medium text-brand-slate hover:text-brand-charcoal transition-colors"
@@ -83,7 +84,7 @@ export function PublicSiteShell({ children }: { children: React.ReactNode }) {
             </Link>
           </div>
 
-          <div className="flex md:hidden items-center gap-2">
+          <div className="flex lg:hidden items-center gap-2">
             <Link
               href="/signup"
               className={buttonVariants({ variant: "default", size: "sm" })}
@@ -107,7 +108,7 @@ export function PublicSiteShell({ children }: { children: React.ReactNode }) {
         </div>
 
         {mobileMenuOpen ? (
-          <div className="md:hidden border-t border-border bg-white px-4 py-4 space-y-2 shadow-elevated">
+          <div className="lg:hidden border-t border-border bg-white px-4 py-4 space-y-2 shadow-elevated">
             <nav aria-label="Mobile navigation" className="space-y-1">
               {PUBLIC_LINKS.map((link) => {
                 const active = pathname === link.href;
