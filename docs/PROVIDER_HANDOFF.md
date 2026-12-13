@@ -79,3 +79,17 @@ Open [Data coverage → RentCast](https://apartment-intelligence.vercel.app/dash
 - Each snapshot retains the provider record in restricted intake.observations. The private latest view deduplicates by external listing ID, using lastSeenDate and reception time. The dashboard groups by normalized street and ZIP for research. Address groups can combine multiple buildings or split a campus. A unit label from an address is only a hint. Prices and unit details are never copied into public property, quote or floor plan records by the bulk job.
 - Verify an address and community name independently. Add it under Properties if necessary. Only confirm a link when all pending listings at that street and ZIP correspond to the same community. This associates the source records without overwriting verified fields. Leave ambiguous sites pending. Record verified facts separately with the existing manual tools.
 - For takedowns, identify all snapshots by provider and external ID, including older runs. Check linked property IDs and independent verification before removing affected data. The review view reads directly from retained observations.
+
+### Community evidence, 13 December 2026
+
+The private RentCast review groups by normalized street and ZIP. For this snapshot we required a matching city too, excluded rows without a ZIP and kept only reference IDs and possible names. Differences in names after punctuation and case normalization require review. A single candidate can also be outdated. Confirm with leasing before using the existing link action. One address may have several buildings or marketing names.
+
+The source codes in intake.community_evidence identify these snapshots. Keep input files and site keys outside Git.
+
+- portfolio uses property_id from the [HUD active portfolio](https://www.hud.gov/hud-partners/multifamily-preservation) dated December 1, 2026.
+- lihtc uses hud_id from [HUD LIHTC](https://www.huduser.gov/portal/datasets/lihtc/property.html) through 2024. Verify any current program restrictions independently.
+- permit uses permit_number from [Dallas building permits](https://www.dallasopendata.com/Services/Building-Permits/e7gq-4sah) limited to multifamily and mixed-income multifamily. These are historical use indicators only.
+- city uses OBJECTID from the [Dallas GIS apartment layer](https://www.arcgis.com/home/item.html?id=c58a5af1817b49d491c60ad6b6d1a9a7). Only address and name were used for identification. No neighborhood risk or classification data enters recommendations.
+- outreach uses the original row number from the December 13 Dallas-Calls.xlsx snapshot. A call list entry does not establish verification.
+
+All references are for administrator discovery only. No catalog inserts, listing edits, public display or changes to renter matching. HousingFeed trial data must stay out of this permanent table. The processing permission for temporary evaluation is separate from the import switch, which requires permanent rights.

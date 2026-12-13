@@ -3,7 +3,16 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import Link from "next/link";
+const sources = {
+  portfolio: "HUD portfolio · Dec 2026",
+  lihtc: "HUD tax credit projects · through 2024",
+  permit: "Dallas multifamily permits",
+  city: "Dallas GIS · 2026",
+  outreach: "Dallas outreach sheet · Dec 2026",
+};
 type Site = {
+  leads: { source: keyof typeof sources; name: string | null; records: number }[];
+  identity_status: string;
   site: string;
   street: string;
   zip: string;
@@ -18,6 +27,7 @@ type Site = {
 type Report = {
   listings: number;
   sites: number;
+  named: number;
   unlocated: number;
   pending: number;
   cities: { city: string; n: number }[];
@@ -56,6 +66,7 @@ export default function RentCastReview({
     [search, type] = useState(""),
     [filter, change] = useState({
       city: "",
+      identity: "",
       pending: "",
       search: "",
       offset: 0,
@@ -141,7 +152,7 @@ export default function RentCastReview({
               ["Unique listings", data.listings],
               ["Street addresses", data.sites],
               ["Pending review", data.pending],
-              ["Missing address", data.unlocated],
+              ["Possible names", data.named],
             ].map(([label, n]) => (
               <div className="rounded-lg bg-brand-gray-canvas p-3" key={label}>
                 <span className="block text-xs text-brand-slate">{label}</span>
@@ -159,9 +170,9 @@ export default function RentCastReview({
         }}
       >
         <input
-          aria-label="Address or ZIP"
+          aria-label="Name, address or ZIP"
           className={input + " grow"}
-          placeholder="Search address or ZIP"
+          placeholder="Name, address or ZIP"
           value={search}
           maxLength={100}
           onChange={(e) => type(e.target.value)}
@@ -180,6 +191,18 @@ export default function RentCastReview({
               {c.city} ({c.n})
             </option>
           ))}
+        </select>
+        <select
+          className={input}
+          aria-label="Community evidence"
+          value={filter.identity}
+          onChange={(e) => change({ ...filter, identity: e.target.value, offset: 0 })}
+        >
+          <option value="">All addresses</option>
+          <option value="candidate">One possible name</option>
+          <option value="conflict">Multiple names</option>
+          <option value="permit">Permit only</option>
+          <option value="missing">No supporting record</option>
         </select>
         <label>
           <input
@@ -215,6 +238,16 @@ export default function RentCastReview({
               {x.high !== x.low ? " – " + money(x.high) : ""}
             </b>
           </div>
+          {x.leads?.length > 0 && (
+            <div className="rounded-lg bg-brand-gray-canvas p-3 text-sm">
+              <b>{x.identity_status === "conflict" ? "Multiple names · verify before linking" :
+                x.identity_status === "permit" ? "Permit history only · name unknown" :
+                "Possible community · verify with leasing"}</b>
+              {x.leads.map((l, i) => (
+                <p key={i}>{l.name && <span>{l.name} · </span>}{sources[l.source]} ({l.records})</p>
+              ))}
+            </div>
+          )}
           <p className="text-xs text-brand-slate">
             {x.n} {x.n === 1 ? "listing" : "listings"} · Last seen{" "}
             {date(x.seen)} · {x.pending ? x.pending + " pending" : "Linked"}

@@ -132,6 +132,19 @@ it("protects the shared budget, stages 500 privately, groups by street and preve
   expect(
     (await pg.query("select id from properties where not is_demo_seed")).rows,
   ).toHaveLength(0);
+  expect(report.rows[0].identity_status).toBe("missing");
+  await pg.exec(`insert into intake.community_evidence values
+    ('75201:100testst','permit',null,array['p1','p2'],current_date),
+    ('75202:100testst','city','Wrong ZIP',array['z'],current_date)`);
+  expect((await review({identity:"permit"})).count).toBe(1);
+  await pg.exec(`insert into intake.community_evidence values
+    ('75201:100testst','city','Synthetic Place',array['c'],current_date)`);
+  expect((await review({identity:"candidate",search:"synthetic"})).named).toBe(1);
+  await pg.exec(`insert into intake.community_evidence values
+    ('75201:100testst','portfolio','Other Name',array['d'],current_date)`);
+  expect((await review({identity:"conflict"})).rows[0].leads).toHaveLength(3);
+  expect((await review({identity:"candidate"})).count).toBe(0);
+  await expect(withTenantDb(uid,t=>t.query("select * from intake.community_evidence"))).rejects.toThrow();
   const property = randomUUID();
   await pg.query(
     "insert into properties(id,property_name,slug,address,city,postal_code) values($1,'Test','fixture','100 Test St','Dallas','75201')",
