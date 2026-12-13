@@ -1,0 +1,142 @@
+import { it, expect, vi, afterEach } from "vitest";
+import {
+  getPgDatabase,
+  resetPgDatabaseForTests,
+  withAnonDb,
+  withTenantDb,
+} from "@/lib/db";
+import { bulkPage, mapListing } from "@/lib/intake/rentcast-bulk";
+import { randomUUID } from "node:crypto";
+const raw = JSON.stringify({
+  url: "https://api.rentcast.io/v1/listings/rental/long-term",
+  header: "X-Api-Key",
+  secret: "fixture-only-123",
+});
+const fixture = {
+  id: "fixture",
+  formattedAddress: "100 Test Street Apt 3, Dallas, TX 75201",
+  state: "TX",
+  city: "Dallas",
+  zipCode: "75201",
+  price: 1500,
+  bedrooms: 0,
+  propertyType: "Apartment",
+  status: "Active",
+};
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  await resetPgDatabaseForTests();
+});
+it("uses one fixed call after a reservation and counts only on page one", async () => {
+  const api = vi
+    .fn()
+    .mockImplementation(async () =>
+      Response.json([fixture], { headers: { "X-Total-Count": "501" } }),
+    );
+  vi.stubGlobal("fetch", api);
+  const gate = vi
+    .fn()
+    .mockResolvedValueOnce({ stop: "cap" })
+    .mockResolvedValueOnce({ id: "one" })
+    .mockResolvedValueOnce({ saved: 1 })
+    .mockResolvedValueOnce({ id: "two" })
+    .mockResolvedValueOnce({ saved: 1 });
+  await bulkPage(raw, "Dallas", 0, gate);
+  expect(api).not.toHaveBeenCalled();
+  const result = await bulkPage(raw, "Dallas", 0, gate);
+  expect(JSON.stringify(result)).not.toContain("fixture");
+  expect(api.mock.calls[0][0]).toContain(
+    "limit=500&offset=0&includeTotalCount=true",
+  );
+  expect(gate.mock.calls[2][1].total).toBe(501);
+  await bulkPage(raw, "Dallas", 500, gate);
+  expect(api.mock.calls[1][0]).not.toContain("includeTotalCount");
+  expect(api).toHaveBeenCalledTimes(2);
+  expect(mapListing(fixture)).toMatchObject({
+    street: "100 Test Street",
+    unit: "3",
+    beds: 0,
+  });
+});
+it("protects the shared budget, stages 500 privately, groups by street and prevents page replays", async () => {
+  process.env.PAI_TEST_DB_URI = "memory://";
+  const pg = await getPgDatabase();
+  await pg.exec(`create role service_role;grant usage on schema intake to service_role;
+ grant execute on function public.rc_bulk(text,text,jsonb),intake.rc_bulk(text,text,jsonb) to service_role;
+ update intake.providers set enabled=true,process_ok=true,store_ok=true,permanent_ok=true,allowance=45,already_used=43,
+ evidence='test',window_start=now()-interval '1 day',window_end=now()+interval '28 days' where code='rentcast';
+ insert into intake.rc_batch(token_hash,starts,ends,expires,cities,budget)
+ select sha256(convert_to(repeat('b',64),'UTF8')),window_start,window_end,now()+interval '1 hour',array['Dallas','Fort Worth'],44 from intake.providers where code='rentcast';`);
+  const call = (op: string, arg: object) =>
+    pg.transaction(async (t) => {
+      await t.exec("set local role service_role");
+      return (
+        await t.query<{ r: any }>(
+          "select public.rc_bulk(repeat('b',64),$1,$2::jsonb) r",
+          [op, JSON.stringify(arg)],
+        )
+      ).rows[0].r;
+    });
+  const query = { city: "Dallas", offset: 0 };
+  expect(
+    (await call("reserve", { city: "Austin", offset: 0 })).stop,
+  ).toBeTruthy();
+  expect((await call("reserve", { ...query, offset: 500 })).stop).toBeTruthy();
+  const { id } = await call("reserve", query);
+  expect(id).toBeTruthy();
+  expect((await call("reserve", query)).stop).toBeTruthy();
+  const rows = Array.from({ length: 500 }, (_, i) =>
+    mapListing({ ...fixture, id: "fixture" + i }),
+  );
+  expect(
+    await call("finish", { id, rows, status: 200, total: 501 }),
+  ).toMatchObject({ saved: 500, more: true });
+  await expect(call("finish", { id, rows: [], status: 200 })).rejects.toThrow();
+  expect((await call("reserve", query)).stop).toBeTruthy();
+  await pg.exec(
+    "update intake.runs set started=now()-interval '1 hour' where api",
+  );
+  const next = await call("reserve", { ...query, offset: 500 });
+  expect(
+    (await call("finish", { id: next.id, rows: rows.slice(0, 1), status: 200 }))
+      .more,
+  ).toBe(false);
+  expect((await call("reserve", { city: "Fort Worth", offset: 0 })).stop).toBe(
+    "cap",
+  );
+  const uid = randomUUID();
+  await expect(
+    withAnonDb((t) => t.query("select public.rc_review('{}')")),
+  ).rejects.toThrow();
+  const review = (q = {}) =>
+    withTenantDb(
+      uid,
+      async (t) =>
+        (
+          await t.query<{ v: any }>("select public.rc_review($1::jsonb) v", [
+            JSON.stringify(q),
+          ])
+        ).rows[0].v,
+    );
+  await expect(review()).rejects.toThrow();
+  await pg.query(
+    "insert into auth.users(id,email,encrypted_password) values($1,'test@example.invalid','x')",
+    [uid],
+  );
+  await pg.query("insert into intake.admins values($1)", [uid]);
+  const report = await review();
+  expect(report).toMatchObject({ listings: 500, sites: 1, pending: 1 });
+  expect(
+    (await review({ action: "units", site: report.rows[0].site })).length,
+  ).toBe(50);
+  expect(
+    (await pg.query("select id from properties where not is_demo_seed")).rows,
+  ).toHaveLength(0);
+  const property = randomUUID();
+  await pg.query(
+    "insert into properties(id,property_name,slug,address,city,postal_code) values($1,'Test','fixture','100 Test St','Dallas','75201')",
+    [property],
+  );
+  await review({ action: "link", site: report.rows[0].site, property });
+  expect((await review()).pending).toBe(0);
+});
