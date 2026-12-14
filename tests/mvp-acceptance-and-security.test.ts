@@ -1,3 +1,4 @@
+import { evaluateDeterministicMatches } from "@/lib/services/matching";
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import { resetPgDatabaseForTests, withAnonDb, withTenantDb } from "@/lib/db";
 import {
@@ -433,10 +434,10 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
       outdatedMatch?.mismatch_reasons.some((r) => r.includes("OUTDATED"))
     ).toBe(true);
 
-    // Verify unpriced property never invents a fake rent number
-    const unpricedMatch = searchRes.matches.find(
-      (m) => m.property_id === unpriced.id
-    );
+    // An unauthorized catalog entry stays available to the locator for review,
+    // but is excluded before matching. Check the scorer's missing-price behavior too.
+    expect(searchRes.matches.some(m => m.property_id === unpriced.id)).toBe(false);
+    const unpricedMatch = evaluateDeterministicMatches(searchRes.criteria,[unpriced])[0];
     expect(unpricedMatch).toBeDefined();
     expect(unpricedMatch?.property.min_rent).toBeNull();
     expect(

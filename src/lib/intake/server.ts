@@ -7,9 +7,10 @@ export async function intake<T>(
   payload: object = {},
 ): Promise<T> {
   const client = await createSupabaseServerClient();
-  if (action === "rentcast") {
+  if (action === "rentcast" || action === "inventory") {
+    const fn = action === "inventory" ? "inventory_review" : "rc_review";
     if (client) {
-      const { data, error } = await client.rpc("rc_review", { q: payload });
+      const { data, error } = await client.rpc(fn, { q: payload });
       if (error) throw Error("Listing review unavailable");
       return data as T;
     }
@@ -18,7 +19,7 @@ export async function intake<T>(
       async (tx) =>
         (
           await tx.query<{ result: T }>(
-            "select public.rc_review($1::jsonb) result",
+            `select public.${fn}($1::jsonb) result`,
             [JSON.stringify(payload)],
           )
         ).rows[0].result,

@@ -12,7 +12,7 @@ export default async function Page({
   if (!(await canManage(authUserId))) notFound();
   return (
     <Coverage
-      startRentCast={(await searchParams).view === "rentcast"}
+      startView={(await searchParams).view}
       initial={await intake<Report>(authUserId, "report", { group: "city" })}
     />
   );

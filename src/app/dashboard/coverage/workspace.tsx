@@ -1,4 +1,5 @@
 "use client";
+import Inventory from "./inventory";
 import RentCastReview from "./rentcast-review";
 import { useState } from "react";
 import Link from "next/link";
@@ -132,15 +133,15 @@ async function post<T>(body: object): Promise<T> {
 }
 export default function Coverage({
   initial,
-  startRentCast,
+  startView,
 }: {
   initial: Report;
-  startRentCast: boolean;
+  startView?: string;
 }) {
   const [data, set] = useState(initial),
     [filters, filter] = useState(blank),
     [query, search] = useState("");
-  const [tab, show] = useState(startRentCast ? "RentCast" : "Communities"),
+  const [tab, show] = useState(startView==="inventory"?"Matching":startView==="rentcast" ? "RentCast" : "Communities"),
     [busy, lock] = useState(false),
     [notice, say] = useState("");
   const [detail, inspect] = useState<{ id: string; info: Detail }>();
@@ -209,7 +210,7 @@ export default function Coverage({
           </Button>
         }
       />
-      {tab !== "RentCast" && (
+      {tab !== "Matching" && tab !== "RentCast" && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {(
             [
@@ -244,7 +245,7 @@ export default function Coverage({
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        {["Communities", "RentCast", "Review", "Providers", "Import log"].map(
+        {["Communities", "Matching", "RentCast", "Review", "Providers", "Import log"].map(
           (t) => (
             <Button
               variant={t === tab ? "dark" : "outline"}
@@ -263,6 +264,7 @@ export default function Coverage({
       <div role="status" className="text-brand-slate empty:hidden">
         {busy ? "Updating…" : notice}
       </div>
+      {tab === "Matching" && <Inventory changed={()=>reload()} />}
       {tab === "RentCast" && (
         <RentCastReview key={rentcastRows} onLink={() => reload()} />
       )}

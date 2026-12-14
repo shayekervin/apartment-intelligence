@@ -7,6 +7,26 @@ const denied = () => Response.json({ error: "Access denied" }, { status: 403 });
 const id = z.string().uuid();
 const requestSchema = z.discriminatedUnion("action", [
   z.object({
+    action: z.literal("inventory"),
+    query: z.discriminatedUnion("op", [
+      z.object({ op: z.literal("list") }),
+      z.object({ op: z.literal("revoke"), site: z.string().max(256) }),
+      z.object({
+        op: z.literal("verify"),
+        site: z.string().max(256),
+        name: z.string().max(150),
+        street: z.string().max(200),
+        confirmed: z.literal(true),
+        reference: z.string().trim().min(12).max(500).optional(),
+        expiry: z.string().datetime().optional(),
+        layout: z.string().trim().min(1).max(120),
+        beds: z.number().int().min(0).max(10),
+        baths: z.number().min(0.5).max(10),
+        rent: z.number().int().positive().max(50000),
+      }),
+    ]),
+  }),
+  z.object({
     action: z.literal("rentcast"),
     query: z.discriminatedUnion("action", [
       z.object({
@@ -14,7 +34,9 @@ const requestSchema = z.discriminatedUnion("action", [
         city: z.string().max(80),
         search: z.string().max(100),
         housingfeed: z.boolean().optional(),
-        identity: z.enum(["", "candidate", "conflict", "permit", "missing"]).optional(),
+        identity: z
+          .enum(["", "candidate", "conflict", "permit", "missing"])
+          .optional(),
         pending: z.enum(["yes", ""]),
         offset: z.number().int().min(0).max(1000000),
       }),
@@ -82,7 +104,9 @@ export async function POST(request: Request) {
       await intake(
         user,
         parsed.action,
-        parsed.action === "rentcast" ? parsed.query : parsed,
+        parsed.action === "rentcast" || parsed.action === "inventory"
+          ? parsed.query
+          : parsed,
       ),
     );
   } catch {

@@ -644,33 +644,36 @@ export async function searchProperties(
   options?: { authUserId?: string }
 ): Promise<PropertyWithIntelligence[]> {
   let properties: PropertyWithIntelligence[];
-
+  let allowed: Record<string,string>;
   if (isSupabaseServerConfigured()) {
-    const supabase = await createSupabaseServerClient();
-    properties = supabase
-      ? await hydratePropertiesFromSupabase(supabase, {
-          onlyActive: true,
-          includeLocatorNotes: Boolean(options?.authUserId),
-        })
-      : [];
+    const client=await createSupabaseServerClient();
+    if (!client) return [];
+    const {data,error}=await client.rpc("matchable_plans");
+    if(error || !data) throw Error("Could not verify inventory");
+    allowed=data;
+    const propertyIds=[...new Set(Object.values(allowed))];
+    if(!propertyIds.length) return [];
+    properties=await hydratePropertiesFromSupabase(client,{propertyIds,onlyActive:true,includeLocatorNotes:Boolean(options?.authUserId)});
   } else {
-    properties = options?.authUserId
-      ? await withTenantDb(options.authUserId, (tx) =>
-          hydratePropertiesFromExecutor(tx, {
-            onlyActive: true,
-            includeLocatorNotes: true,
-          })
-        )
-      : await withAnonDb((tx) =>
-          hydratePropertiesFromExecutor(tx, { onlyActive: true })
-        );
+    const load = async (tx: import("@/lib/db").SqlExecutor) => ({
+      allowed:(await tx.query<{ids:Record<string,string>}>("select public.matchable_plans() ids")).rows[0].ids,
+      properties:await hydratePropertiesFromExecutor(tx,{onlyActive:true,includeLocatorNotes:Boolean(options?.authUserId)}),
+    });
+    ({properties,allowed}=options?.authUserId ? await withTenantDb(options.authUserId,load) : await withAnonDb(load));
   }
-
-  if (criteria.preferred_cities.length === 0) {
-    return properties;
-  }
-
-  return properties;
+  return properties.flatMap(p=>{
+    if(p.is_demo_seed) return process.env.PAI_TEST_DB_URI ? [p] : [];
+    // Keep cost, layout and availability on the same checked floor plan.
+    const plans=p.floor_plans.filter(f=>allowed[f.id]===p.id &&
+      f.availability_status==="AVAILABLE" && f.pricing_min!=null &&
+      (criteria.bedroom_count==null || f.bedrooms===criteria.bedroom_count) &&
+      (criteria.bathroom_count==null || f.bathrooms>=criteria.bathroom_count) &&
+      (criteria.budget_max==null || f.pricing_min<=criteria.budget_max));
+    if(!plans.length || p.effective_verification_status!=="VERIFIED") return [];
+    return [{...p,floor_plans:plans,min_rent:Math.min(...plans.map(f=>f.pricing_min!)),
+      max_rent:Math.max(...plans.map(f=>f.pricing_max??f.pricing_min!)),
+      pricing_records:[],active_special:null,verified_fee_notes:null}];
+  });
 }
 
 /**
