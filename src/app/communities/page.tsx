@@ -14,21 +14,21 @@ export const metadata = {
 
 type Directory = {
   total: number;
-  rows: { name: string; street: string; city: string; zip: string }[];
+  rows: { name: string; street: string; city: string; zip: string; classification: "directory_listed" | "verified_leasing_partner"; source: "housingfeed" | "independent" }[];
 };
 
 async function directory(q: string, page: number): Promise<Directory | null> {
   try {
     const db = await createSupabaseServerClient();
     if (db) {
-      const {data, error} = await db.rpc("community_directory", {
+      const {data, error} = await db.rpc("apartment_directory", {
         search_text: q, page_no: page,
       });
       return error ? null : data;
     }
     return await withAnonDb(async tx =>
       (await tx.query<{result: Directory}>(
-        "select public.community_directory($1, $2) result", [q, page],
+        "select public.apartment_directory($1, $2) result", [q, page],
       )).rows[0].result
     );
   } catch {
@@ -49,8 +49,10 @@ export default async function Communities({searchParams}: {
       <section className="mx-auto max-w-6xl space-y-6 px-4 py-12 sm:px-6">
         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">DFW apartment communities</h1>
         <p className="text-brand-slate">
-          Names and addresses from <a className="underline" href="https://housingfeed.com/">HousingFeed</a> · December 2026.
-          Confirm details with the community before visiting. Inclusion does not indicate availability.
+          Apartment Intelligence is an independent apartment discovery platform. Inclusion in our directory does not imply affiliation, endorsement or a leasing partnership with any listed community.
+        </p>
+        <p className="text-sm text-brand-slate">
+          Directory listings show property facts, not units offered for lease or confirmed availability. Confirm details with the community before visiting.
         </p>
         <form action="/communities" className="flex flex-wrap items-center gap-3">
           <input type="search" name="q" defaultValue={q} maxLength={80}
@@ -66,10 +68,12 @@ export default async function Communities({searchParams}: {
         </p>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {data?.rows.map(x => (
-            <Card key={x.zip+x.street} className="space-y-2 break-words p-5">
+            <Card key={x.source+":"+x.zip+":"+x.street+":"+x.name} className="space-y-2 break-words p-5">
               <Building2 aria-hidden className="h-5 w-5 text-brand-blue" />
               <h2 className="text-lg font-semibold">{x.name}</h2>
+              <p className="text-xs font-semibold text-brand-blue">{x.classification === "verified_leasing_partner" ? "Verified Leasing Partner" : "Directory Listed"}</p>
               <p className="text-sm text-brand-slate">{x.street}<br />{x.city}, TX {x.zip}</p>
+              <p className="text-xs text-brand-slate">{x.source === "housingfeed" ? <a className="underline" href="https://housingfeed.com/">Source: HousingFeed</a> : "Source: Independently verified property information"}</p>
             </Card>
           ))}
         </div>
