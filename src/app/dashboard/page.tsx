@@ -603,9 +603,6 @@ export default async function DashboardOverviewPage() {
                   <Inbox className="h-4 w-4 text-brand-blue" />
                   New Inquiries
                 </CardTitle>
-                <CardDescription>
-                  Latest consented leads from Concierge &amp; manual entry
-                </CardDescription>
               </div>
               <Link
                 href="/dashboard/leads"
@@ -617,7 +614,7 @@ export default async function DashboardOverviewPage() {
             <CardContent>
               {overview.recentLeads.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-border p-5 text-center text-xs text-muted-foreground">
-                  Inbound renter inquiries will appear here with verifiable consent status.
+                  No inbound leads yet.
                 </div>
               ) : (
                 <ul className="divide-y divide-border/70">
@@ -667,15 +664,12 @@ export default async function DashboardOverviewPage() {
                   <Activity className="h-4 w-4 text-brand-blue" />
                   Client Updates
                 </CardTitle>
-                <CardDescription>
-                  Calls, texts, intakes, comparison shares &amp; tour notes
-                </CardDescription>
               </div>
             </CardHeader>
             <CardContent>
               {overview.recentActivity.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-border p-5 text-center text-xs text-muted-foreground">
-                  Client intakes, comparison shares, and logged calls will appear here automatically.
+                  No recent client activity.
                 </div>
               ) : (
                 <ul className="divide-y divide-border/70">
@@ -693,10 +687,9 @@ export default async function DashboardOverviewPage() {
                         </span>
                       </div>
                       <p className="mt-0.5 line-clamp-2 text-xs text-brand-slate">
-                        <span className="font-medium text-brand-blue-hover">
-                          [{act.interaction_type}]
-                        </span>{" "}
-                        {act.content}
+                        {act.interaction_type === "CONCIERGE_INTAKE"
+                          ? <Link href="/dashboard/leads" className="font-medium text-brand-blue-hover hover:underline">New concierge intake</Link>
+                          : <><span className="font-medium text-brand-blue-hover">{act.interaction_type.replaceAll("_", " ")}</span>{" "}{act.content}</>}
                       </p>
                     </li>
                   ))}

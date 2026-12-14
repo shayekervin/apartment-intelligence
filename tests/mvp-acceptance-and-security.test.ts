@@ -12,6 +12,8 @@ import {
   createTourRecord,
   deleteClientSafely,
   getClientProfileBundle,
+  getLeadIntakeDetails,
+  updateLeadStatus,
   getPublicTourPassportByToken,
   listClients,
   listLeads,
@@ -143,6 +145,24 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
     expect(leads.length).toBe(1);
     expect(leads[0].client_name).toBe("Marcus Vance");
     expect(leads[0].consent_status).toBe("GRANTED");
+    expect(leads[0].summary).toEqual(expect.arrayContaining([
+      { label: "Budget & timing", value: "Up to $1,500/mo · Move-in: February" },
+      { label: "Layout", value: "1 bed" },
+      { label: "Areas", value: "Dallas" },
+    ]));
+    expect(leads[0].tourStatus).toBe("REQUESTED");
+    expect(leads[0]).not.toHaveProperty("intake_transcript");
+    expect(leads[0]).not.toHaveProperty("consent_text");
+    expect(JSON.stringify(leads)).not.toContain(intakeText);
+    expect(await getLeadIntakeDetails(loggedIn.authUserId, loggedIn.profile.id, captured.leadId)).toEqual({
+      transcript: `Renter: ${intakeText}`, consentText: "I consent to sharing my preferences and contact details with Hannah Brooks."
+    });
+    const outside = await registerAgentAccount({ fullName:"Outside Locator",email:"outside-lead@locators.test",
+      password:"StrongPassword123!",agentSlug:"outside-lead" }, { skipCookie:true });
+    expect(await listLeads(outside.authUserId)).toEqual([]);
+    expect(await getLeadIntakeDetails(outside.authUserId, loggedIn.profile.id, captured.leadId)).toBeNull();
+    expect(await updateLeadStatus(loggedIn.authUserId,captured.leadId,"NEW")).toEqual({ id:captured.leadId, status:"NEW" });
+    expect((await getDashboardOverview(loggedIn.authUserId)).recentLeads[0]).not.toHaveProperty("intake_transcript");
 
     const bundle = await getClientProfileBundle(
       loggedIn.authUserId,

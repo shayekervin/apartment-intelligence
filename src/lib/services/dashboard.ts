@@ -34,6 +34,8 @@ export interface DashboardRecommendedAction {
   href: string;
 }
 
+type OverviewLead = Omit<LeadRecord, "intake_transcript" | "consent_text">;
+
 export interface DashboardOverviewData {
   counts: {
     activeLeads: number;
@@ -60,7 +62,7 @@ export interface DashboardOverviewData {
     overdueCount: number;
   };
   upcomingRenewals: ClientRecord[];
-  recentLeads: LeadRecord[];
+  recentLeads: OverviewLead[];
   dueTasks: TaskRecord[];
   overdueTasks: TaskRecord[];
   priorityClients: ClientRecord[];
@@ -74,7 +76,7 @@ function buildRecommendedActions(input: {
   overdueTasks: TaskRecord[];
   commissionOverdueCount: number;
   upcomingTours: TourRecord[];
-  recentLeads: LeadRecord[];
+  recentLeads: OverviewLead[];
   upcomingRenewals: ClientRecord[];
   priorityClients: ClientRecord[];
   unverifiedProperties: number;
@@ -295,7 +297,7 @@ export async function getDashboardOverview(
         .order("last_checked_at", { ascending: false }),
       supabase
         .from("leads")
-        .select("*, clients(full_name, email, phone)")
+        .select("id, agent_id, client_id, source, status, consent_status, created_at, clients(full_name, email, phone)")
         .order("created_at", { ascending: false })
         .limit(5),
       supabase
@@ -440,7 +442,7 @@ export async function getDashboardOverview(
           phone?: string;
         } | null;
         return {
-          ...(r as unknown as LeadRecord),
+          ...(r as unknown as OverviewLead),
           client_name: c?.full_name ?? null,
           client_email: c?.email ?? null,
           client_phone: c?.phone ?? null,
@@ -581,8 +583,9 @@ export async function getDashboardOverview(
       propSourcesRes,
       propertyActivityRes,
     ] = await Promise.all([
-      tx.query<LeadRecord>(`
-        SELECT l.*, c.full_name AS client_name, c.email AS client_email, c.phone AS client_phone
+      tx.query<OverviewLead>(`
+        SELECT l.id, l.agent_id, l.client_id, l.source, l.status, l.consent_status, l.created_at,
+          c.full_name AS client_name, c.email AS client_email, c.phone AS client_phone
         FROM public.leads l
         JOIN public.clients c ON c.id = l.client_id
         ORDER BY l.created_at DESC

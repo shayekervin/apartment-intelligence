@@ -1,145 +1,140 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Inbox, ShieldCheck, ArrowRight, Sparkles } from "lucide-react";
+import { ArrowRight, Inbox, ShieldCheck } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge, Select } from "@/components/ui/primitives";
 import { EmptyState, PageHeader } from "@/components/ui/workspace-primitives";
 import { formatDateShort } from "@/lib/utils";
-import type { LeadRecord, LeadStatus } from "@/types/domain";
+import type { LeadListItem } from "@/lib/services/lead-intake";
+import type { LeadStatus } from "@/types/domain";
 
-const LEAD_STATUSES: LeadStatus[] = [
-  "NEW",
-  "CONTACTED",
-  "QUALIFIED",
-  "CONVERTED",
-  "ARCHIVED",
-];
+const LEAD_STATUSES: LeadStatus[] = ["NEW", "CONTACTED", "QUALIFIED", "CONVERTED", "ARCHIVED"];
+const SOURCES = { RENTER_CONCIERGE: "Concierge", MANUAL: "Manual", REFERRAL: "Referral", WEBSITE: "Website" };
+const CONSENT = { GRANTED: "Consent recorded", PENDING: "Consent pending", DECLINED: "Consent declined" };
+const STATUS = { NEW: "New", CONTACTED: "Contacted", QUALIFIED: "Qualified", CONVERTED: "Converted", ARCHIVED: "Archived" };
 
-export function LeadsManager({ initialLeads }: { initialLeads: LeadRecord[] }) {
+function IntakeDetails({ id, concierge }: { id: string; concierge: boolean }) {
+  const [details, setDetails] = useState<{ transcript: string | null; consentText: string | null } | null>(null);
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const request = new AbortController();
+    setError(false);
+    fetch(`/api/leads/${encodeURIComponent(id)}/intake`, {
+      cache: "no-store", signal: request.signal,
+    }).then(async response => {
+      if (!response.ok) throw new Error();
+      const body = await response.json();
+      if (!request.signal.aborted) setDetails(body);
+    }).catch(() => {
+      if (!request.signal.aborted) setError(true);
+    });
+    return () => request.abort();
+  }, [id, attempt]);
+
+  if (error) return <div role="alert" className="mt-2 text-sm">
+    Couldn’t load intake details.{" "}
+    <button type="button" className="font-semibold underline" onClick={() => setAttempt(a => a + 1)}>Try again</button>
+  </div>;
+  if (!details) return <p role="status" className="mt-2 text-sm text-muted-foreground">Loading intake details…</p>;
+
+  return <div className="mt-3 space-y-2 text-sm">
+    {concierge ? (
+      details.transcript
+      ? <pre tabIndex={0} aria-label="Intake transcript" className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-brand-gray-canvas p-3 font-sans text-xs">{details.transcript}</pre>
+      : <p className="text-muted-foreground">No transcript was saved for this intake.</p>
+    ) : null}
+    {details.consentText ? <p className="text-xs text-muted-foreground"><strong>Recorded consent:</strong> {details.consentText}</p>
+      : !concierge ? <p className="text-muted-foreground">No consent wording was saved.</p> : null}
+  </div>;
+}
+
+function LeadCard({ lead, statusChanged }: { lead: LeadListItem; statusChanged: (id: string, status: LeadStatus) => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [statusError, setStatusError] = useState(false);
+  const name = lead.client_name || "Renter lead";
+  const concierge = lead.source === "RENTER_CONCIERGE";
+  async function change(status: LeadStatus) {
+    setSaving(true);
+    setStatusError(false);
+    try { await statusChanged(lead.id, status); }
+    catch { setStatusError(true); }
+    finally { setSaving(false); }
+  }
+  return (
+    <Card>
+      <CardHeader className="flex flex-col gap-3 pb-3 md:flex-row md:items-start md:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <CardTitle className="break-words text-base">{name}</CardTitle>
+            <Badge variant="blue">{SOURCES[lead.source]}</Badge>
+            <Badge variant={lead.consent_status === "GRANTED" ? "emerald" : "default"}>
+              {lead.consent_status === "GRANTED" ? <ShieldCheck className="h-3.5 w-3.5" /> : null}
+              {CONSENT[lead.consent_status]}
+            </Badge>
+          </div>
+          <p className="mt-1 break-words text-xs text-muted-foreground">
+            {[lead.client_email, lead.client_phone, formatDateShort(lead.created_at)].filter(Boolean).join(" · ")}
+          </p>
+        </div>
+        <div>
+          <Select className="h-9 w-full text-xs sm:w-36" value={lead.status} disabled={saving}
+            onChange={e => void change(e.target.value as LeadStatus)} aria-label={`Lead status for ${name}`}>
+            {LEAD_STATUSES.map(s => <option key={s} value={s}>{STATUS[s]}</option>)}
+          </Select>
+          {statusError ? <p className="mt-1 text-xs" role="alert">Status wasn’t saved.</p> : null}
+        </div>
+      </CardHeader>
+      <CardContent>
+        <div className="rounded-lg border border-border bg-brand-gray-canvas p-3 text-sm">
+          <h2 className="mb-2 text-xs font-semibold text-brand-charcoal">Intake summary</h2>
+          {lead.summary.length ? <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
+            {lead.summary.map(({ label, value }) => <div key={label} className="min-w-0">
+              <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+              <dd className="break-words text-sm">{value}</dd>
+            </div>)}
+          </dl> : <p className="text-muted-foreground">No search criteria recorded.</p>}
+          {lead.tourStatus ? <p className="mt-2 text-xs font-semibold">
+            {lead.tourStatus === "REQUESTED" ? "Tour requested · needs confirmation" : "Tour confirmed"}
+          </p> : null}
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Link href={`/dashboard/search?clientId=${lead.client_id}`} className={buttonVariants({ variant: "secondary", size: "sm" })}>Open search</Link>
+          <Link href={`/dashboard/clients/${lead.client_id}`} className={buttonVariants({ variant: "ghost", size: "sm" })}>Client profile</Link>
+          <button type="button" aria-expanded={open} aria-controls={`intake-${lead.id}`}
+            onClick={() => setOpen(value => !value)} className={buttonVariants({ variant: "ghost", size: "sm" })}>
+            {concierge ? (open ? "Hide transcript" : "View transcript") : (open ? "Hide consent" : "View consent")}
+          </button>
+        </div>
+        <div id={`intake-${lead.id}`} hidden={!open}>{open ? <IntakeDetails id={lead.id} concierge={concierge} /> : null}</div>
+      </CardContent>
+    </Card>
+  );
+}
+
+export function LeadsManager({ initialLeads }: { initialLeads: LeadListItem[] }) {
   const router = useRouter();
   const [leads, setLeads] = useState(initialLeads);
-
+  useEffect(() => setLeads(initialLeads), [initialLeads]);
   async function handleStatusChange(id: string, status: LeadStatus) {
-    setLeads((prev) => prev.map((l) => (l.id === id ? { ...l, status } : l)));
-    await fetch("/api/leads", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, status }),
+    const response = await fetch("/api/leads", {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, status }),
     });
+    if (!response.ok) throw new Error();
+    setLeads(prev => prev.map(lead => lead.id === id ? { ...lead, status } : lead));
     router.refresh();
   }
-
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Inbound Leads & Consent Audit"
-        description="Renters captured from your public AI Concierge link and manual intakes, with verifiable consent timestamps."
-      />
-
-      {leads.length === 0 ? (
-        <EmptyState
-          icon={<Inbox className="h-5 w-5" />}
-          title="No inbound leads yet"
-          description="Share your Renter Concierge link from the sidebar so prospective DFW renters can complete conversational intake with explicit contact consent."
-          action={
-            <Link
-              href="/dashboard/clients"
-              className={buttonVariants({ variant: "outline" })}
-            >
-              Add Client Manually
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-          }
-        />
-      ) : (
-        <div className="space-y-4">
-          {leads.map((lead) => (
-            <Card key={lead.id}>
-              <CardHeader className="pb-3 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <CardTitle className="text-base">
-                      {lead.client_name || "Renter Lead"}
-                    </CardTitle>
-                    <Badge variant="blue">{lead.source}</Badge>
-                    <Badge variant="emerald">
-                      <ShieldCheck className="h-3.5 w-3.5" />
-                      Consent: {lead.consent_status}
-                    </Badge>
-                  </div>
-                  <CardDescription className="mt-1">
-                    {[lead.client_email, lead.client_phone]
-                      .filter(Boolean)
-                      .join(" · ")}{" "}
-                    · Captured {formatDateShort(lead.created_at)}
-                  </CardDescription>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <Select
-                    className="w-full sm:w-36 h-9 text-xs"
-                    value={lead.status}
-                    onChange={(e) =>
-                      handleStatusChange(lead.id, e.target.value as LeadStatus)
-                    }
-                    aria-label={`Lead status for ${
-                      lead.client_name || "renter"
-                    }`}
-                  >
-                    {LEAD_STATUSES.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </Select>
-                  <Link
-                    href={`/dashboard/search?clientId=${lead.client_id}`}
-                    className={buttonVariants({
-                      variant: "secondary",
-                      size: "sm",
-                    })}
-                  >
-                    <Sparkles className="h-3.5 w-3.5 text-brand-blue" />
-                    AI Match
-                  </Link>
-                  <Link
-                    href={`/dashboard/clients/${lead.client_id}`}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-brand-blue-hover hover:underline shrink-0 px-1"
-                  >
-                    Client Profile
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </Link>
-                </div>
-              </CardHeader>
-              {lead.intake_transcript ? (
-                <CardContent>
-                  <div className="rounded-lg bg-brand-gray-canvas border border-border p-3 text-xs text-brand-slate whitespace-pre-line">
-                    <span className="font-semibold text-brand-charcoal block mb-1">
-                      Intake Summary / Transcript:
-                    </span>
-                    {lead.intake_transcript}
-                  </div>
-                  {lead.consent_text ? (
-                    <p className="mt-2 text-[11px] text-muted-foreground">
-                      Recorded consent copy: &ldquo;{lead.consent_text}&rdquo;
-                    </p>
-                  ) : null}
-                </CardContent>
-              ) : null}
-            </Card>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+  return <div className="space-y-6">
+    <PageHeader title="Inbound leads" />
+    {leads.length === 0 ? (
+      <EmptyState icon={<Inbox className="h-5 w-5" />} title="No inbound leads yet"
+        description="Share your intake link or add a client."
+        action={<Link href="/dashboard/clients" className={buttonVariants({ variant: "outline" })}>Add client <ArrowRight className="h-4 w-4" /></Link>} />
+    ) : <div className="space-y-4">{leads.map(lead => <LeadCard key={lead.id} lead={lead} statusChanged={handleStatusChange} />)}</div>}
+  </div>;
 }

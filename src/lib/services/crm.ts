@@ -4,6 +4,7 @@ import {
   createSupabaseServerClient,
   isSupabaseServerConfigured,
 } from "@/lib/supabase/server";
+import { summarizeLeadIntake, type LeadListItem } from "@/lib/services/lead-intake";
 import type {
   ClientRecord,
   ClientStatus,
@@ -956,62 +957,100 @@ export async function addInteractionRecord(
   });
 }
 
-export async function listLeads(authUserId: string): Promise<LeadRecord[]> {
+const leadListColumns = "id, agent_id, client_id, source, status, consent_status, created_at";
+const leadClientColumns = "full_name, email, phone, move_in_date, budget_min, budget_max, preferred_locations, bedroom_count, bathroom_count";
+const leadPreferenceColumns = "preferred_cities, preferred_neighborhoods, budget_min, budget_max, bedroom_count, bathroom_count, move_in_date, commute_destination, maximum_commute_minutes, amenities, pet_requirements, parking_requirements, additional_requirements";
+
+function mapLeadListRow(row: Pick<LeadRecord, "id"|"agent_id"|"client_id"|"source"|"status"|"consent_status"|"created_at"> & {
+  client: (Pick<ClientRecord, "full_name"|"email"|"phone"> & Parameters<typeof summarizeLeadIntake>[0]) | null;
+  prefs: Parameters<typeof summarizeLeadIntake>[1];
+  tours: { status: string }[];
+}): LeadListItem {
+  return {
+    id: row.id, agent_id: row.agent_id, client_id: row.client_id, source: row.source,
+    status: row.status, consent_status: row.consent_status, created_at: row.created_at,
+    client_name: row.client?.full_name ?? null, client_email: row.client?.email ?? null,
+    client_phone: row.client?.phone ?? null,
+    summary: summarizeLeadIntake(row.client ?? {}, row.prefs),
+    tourStatus: row.tours.some(t => t.status === "REQUESTED") ? "REQUESTED"
+      : row.tours.some(t => t.status === "CONFIRMED") ? "CONFIRMED" : null,
+  };
+}
+type LeadListRow = Parameters<typeof mapLeadListRow>[0];
+
+export async function listLeads(authUserId: string): Promise<LeadListItem[]> {
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (!supabase) return [];
-    const { data } = await supabase
-      .from("leads")
-      .select("*, clients(full_name, email, phone)")
+    const { data } = await supabase.from("leads")
+      .select(`${leadListColumns}, clients(${leadClientColumns}, renter_preferences(${leadPreferenceColumns}), tours(status))`)
       .order("created_at", { ascending: false });
-
-    return (data ?? []).map((r: Record<string, unknown>) => {
-      const c = r.clients as {
-        full_name?: string;
-        email?: string;
-        phone?: string;
-      } | null;
-      return {
-        ...(r as unknown as LeadRecord),
-        client_name: c?.full_name ?? null,
-        client_email: c?.email ?? null,
-        client_phone: c?.phone ?? null,
-      };
+    return (data ?? []).map(row => {
+      const r = row as unknown as LeadListRow & { clients: (NonNullable<LeadListRow["client"]> & {
+        renter_preferences?: LeadListRow["prefs"] | LeadListRow["prefs"][];
+        tours?: LeadListRow["tours"];
+      }) | null };
+      const c = r.clients;
+      const prefs = c?.renter_preferences;
+      return mapLeadListRow({ ...r, client: c, prefs: Array.isArray(prefs) ? prefs[0] : prefs, tours: c?.tours ?? [] });
     });
   }
-
-  return withTenantDb(authUserId, async (tx) => {
-    const res = await tx.query<LeadRecord>(
-      `SELECT l.*, c.full_name AS client_name, c.email AS client_email, c.phone AS client_phone
-       FROM public.leads l
-       JOIN public.clients c ON c.id = l.client_id
-       ORDER BY l.created_at DESC`
+  return withTenantDb(authUserId, async tx => {
+    const result = await tx.query<LeadListRow>(
+      `SELECT ${leadListColumns.split(", ").map(c => "l."+c).join(", ")},
+        (SELECT to_jsonb(x) FROM (SELECT ${leadClientColumns}) x) AS client,
+        (SELECT to_jsonb(x) FROM (SELECT ${leadPreferenceColumns} FROM public.renter_preferences WHERE client_id=c.id AND agent_id=l.agent_id) x) AS prefs,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object('status',t.status)) FROM public.tours t
+          WHERE t.client_id=c.id AND t.agent_id=l.agent_id AND t.status IN ('REQUESTED','CONFIRMED')), '[]'::jsonb) AS tours
+       FROM public.leads l JOIN public.clients c ON c.id=l.client_id AND c.agent_id=l.agent_id ORDER BY l.created_at DESC`
     );
-    return res.rows;
+    return result.rows.map(r => mapLeadListRow({ ...r, prefs: r.prefs ?? undefined }));
+  });
+}
+
+// Raw conversation is retrieved only on the explicit detail path. The original
+// concierge search belongs to the same client and intake transaction.
+export async function getLeadIntakeDetails(authUserId: string, agentId: string, leadId: string) {
+  type DetailLead = Pick<LeadRecord, "id"|"agent_id"|"client_id"|"created_at"|"source"|"consent_text">;
+  type SearchText = { raw_conversation: string | null };
+  if (isSupabaseServerConfigured()) {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) throw new Error("Intake unavailable.");
+    const { data: lead, error } = await supabase.from("leads")
+      .select("id,agent_id,client_id,created_at,source,consent_text").eq("id",leadId).eq("agent_id",agentId).maybeSingle<DetailLead>();
+    if (error) throw new Error("Intake unavailable.");
+    if (!lead) return null;
+    if (lead.source !== "RENTER_CONCIERGE") return { transcript:null, consentText:lead.consent_text };
+    const { data: search, error: searchError } = await supabase.from("searches")
+      .select("raw_conversation").eq("agent_id",agentId).eq("client_id",lead.client_id)
+      .eq("created_at",lead.created_at).like("search_name","Concierge Intake%").limit(1).maybeSingle<SearchText>();
+    if (searchError) throw new Error("Intake unavailable.");
+    return { transcript:search?.raw_conversation ?? null, consentText:lead.consent_text };
+  }
+  return withTenantDb(authUserId, async tx => {
+    const r = await tx.query<{ transcript:string|null; consentText:string|null }>(
+      `SELECT l.consent_text AS "consentText",
+          CASE WHEN l.source='RENTER_CONCIERGE' THEN (SELECT s.raw_conversation FROM public.searches s
+            WHERE s.agent_id=l.agent_id AND s.client_id=l.client_id AND s.created_at=l.created_at
+            AND s.search_name LIKE 'Concierge Intake%' ORDER BY s.id LIMIT 1) END AS transcript
+        FROM public.leads l WHERE l.id=$1 AND l.agent_id=$2`, [leadId, agentId]
+    );
+    return r.rows[0] ?? null;
   });
 }
 
 export async function updateLeadStatus(
-  authUserId: string,
-  leadId: string,
-  status: LeadStatus
-): Promise<LeadRecord | null> {
+  authUserId: string, leadId: string, status: LeadStatus
+): Promise<Pick<LeadRecord,"id"|"status"> | null> {
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (!supabase) return null;
-    const { data } = await supabase
-      .from("leads")
-      .update({ status })
-      .eq("id", leadId)
-      .select("*")
-      .maybeSingle();
-    return (data as LeadRecord) ?? null;
+    const { data } = await supabase.from("leads").update({ status }).eq("id",leadId).select("id,status").maybeSingle();
+    return data as Pick<LeadRecord,"id"|"status"> | null;
   }
-
-  return withTenantDb(authUserId, async (tx) => {
-    const res = await tx.query<LeadRecord>(
-      `UPDATE public.leads SET status = $1 WHERE id = $2 RETURNING *`,
-      [status, leadId]
+  return withTenantDb(authUserId, async tx => {
+    const res = await tx.query<Pick<LeadRecord,"id"|"status">>(
+      "UPDATE public.leads SET status=$1 WHERE id=$2 RETURNING id,status", [status,leadId]
     );
     return res.rows[0] ?? null;
   });

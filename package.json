@@ -10,7 +10,7 @@
     "lint": "tsc --noEmit",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed": "tsx scripts/seed-demo.ts",
-    "test": "vitest run"
+    "test": "vitest run tests && node --test scripts/enrichment/*.test.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.2.17",

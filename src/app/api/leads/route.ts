@@ -14,7 +14,7 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const leads = await listLeads(session.authUserId);
-  return NextResponse.json({ leads });
+  return NextResponse.json({ leads }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function PATCH(request: Request) {
