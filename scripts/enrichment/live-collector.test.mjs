@@ -1,0 +1,15 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {robotsPolicy,collect} from "./live-collector.mjs";
+const url="https://cortland.com/apartments/synthetic-test/";
+const html='<script type="application/ld+json">'+JSON.stringify({"@type":"ApartmentComplex",name:"Synthetic Court",address:{streetAddress:"123 Test St",addressLocality:"Dallas",addressRegion:"TX",postalCode:"75201"},telephone:"214-555-0100"})+'</script>';
+const resp=(body,type,status=200)=>new Response(body,{status,headers:{"content-type":type}});
+const options=(request)=>({request,sleep:async()=>{},checkedOn:"2026-12-13"});
+test("disallow and crawl delay",()=>{const p=robotsPolicy("User-agent: *\nDisallow: /private*\nCrawl-delay: 5");assert.equal(p.delay,5000);assert.equal(p.allows("/private/foo"),false);assert.equal(p.allows("/public"),true);});
+test("unusable robots fails closed",()=>assert.equal(robotsPolicy("<html>blocked</html>"),null));
+test("successful bounded collection",async()=>{let n=0;const out=await collect([url,url],options(async()=>++n===1?resp("User-agent: *\nDisallow:","text/plain"):resp(html,"text/html")));assert.equal(out.requests,2);assert.equal(out.records.length,1);assert.equal(out.records[0].review_status,"held");});
+test("robots blocks page",async()=>{const out=await collect([url],options(async()=>resp("User-agent: *\nDisallow: /apartments/","text/plain")));assert.equal(out.requests,1);assert.equal(out.records.length,0);});
+test("rate limit stops host",async()=>{let n=0;const out=await collect([url,url+"other"],options(async()=>++n===1?resp("User-agent: *","text/plain"):resp("stop","text/html",429)));assert.equal(out.requests,2);assert.equal(out.records.length,0);});
+test("redirect not followed",async()=>{const out=await collect([url],options(async()=>resp("redirect","text/plain",302)));assert.equal(out.requests,1);assert.equal(out.records.length,0);});
+test("external host rejected",async()=>{const out=await collect(["https://example.com/apartments/x"],options(async()=>{throw Error("must not fetch");}));assert.equal(out.requests,0);});
+test("maximum batch enforced",async()=>assert.rejects(()=>collect(Array(11).fill(url),options(async()=>{throw Error("must not fetch");}))));
