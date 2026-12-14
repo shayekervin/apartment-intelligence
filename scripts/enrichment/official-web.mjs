@@ -18,9 +18,11 @@ export function discover(xml,rules) {
   return [...out];
 }
 
+export const pageByteLimit=url=>new URL(url).hostname==="www.maac.com"?4000000:2000000;
+
 export function extract(html,url,rules,checkedOn) {
   const source=safeUrl(url,rules);
-  if(!source || typeof html!=="string" || html.length>2_000_000 || !/^\d{4}-\d{2}-\d{2}$/.test(checkedOn)) return {reason:"invalid-source"};
+  if(!source || typeof html!=="string" || html.length>pageByteLimit(source) || !/^\d{4}-\d{2}-\d{2}$/.test(checkedOn)) return {reason:"invalid-source"};
   const clean=(v,max)=>typeof v==="string" && v.trim().length<=max && !/[<>{}\r\n]/.test(v) ? v.trim() : "";
   const candidates=[];
   const host=new URL(source).hostname;
@@ -34,13 +36,16 @@ export function extract(html,url,rules,checkedOn) {
     const maps=named("Address Link");
     const phones=[...new Set(named("Phone Number").map(x=>x.replace(/^tel:/,"").replace(/\D/g,"")))];
     const sites=[...new Set(named("Visit Website").map(officialWebsite).filter(Boolean))];
+    // The manager's community page is itself an official destination. Do not
+    // upgrade a third-party HTTP link or verify it using an unapproved request.
+    const website=sites.length===1?sites[0]:source;
     let match;
     if(maps.length===1)try{
       const map=new URL(maps[0].replace(/&amp;/g,"&"));
       if(map.origin==="https://www.google.com")match=map.searchParams.get("destination").match(/^[^,]+,\s*(\d+\s+[^,]+),\s*([^,]+),\s*TX\s+(7[56]\d{3})$/i);
     }catch{}
-    if(name && match && isDfwCity(match[2].trim()) && phones.length===1 && /^1?[2-9]\d{2}[2-9]\d{6}$/.test(phones[0]) && sites.length===1 && !/(?:#|\b(?:apt|unit|suite|ste)\.?\s+\w+|\s-\s*\w+$)/i.test(match[1])){
-      return {record:{property_name:name,address:match[1].trim(),city:match[2].trim(),state:"TX",postal_code:match[3],phone:"+1"+phones[0].slice(-10),website_url:sites[0],operator_brand:brands[host],source_url:source,source_type:"official_community_website",checked_on:checkedOn,phone_type:"published leasing contact; not phone-confirmed",review_status:"held"}};
+    if(name && match && isDfwCity(match[2].trim()) && phones.length===1 && /^1?[2-9]\d{2}[2-9]\d{6}$/.test(phones[0]) && !/(?:#|\b(?:apt|unit|suite|ste)\.?\s+\w+|\s-\s*\w+$)/i.test(match[1])){
+      return {record:{property_name:name,address:match[1].trim(),city:match[2].trim(),state:"TX",postal_code:match[3],phone:"+1"+phones[0].slice(-10),website_url:website,operator_brand:brands[host],source_url:source,source_type:"official_community_website",checked_on:checkedOn,phone_type:"published leasing contact; not phone-confirmed",review_status:"held"}};
     }
     return {reason:"incomplete-official-community-details"};
   }

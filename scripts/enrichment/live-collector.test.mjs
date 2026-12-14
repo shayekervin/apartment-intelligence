@@ -33,3 +33,19 @@ test("RPM directory uses only complete in-region operator cards", async()=>{
  assert.equal(out.records[0].operator_brand,"RPM Living");
  assert.equal(out.review.length,1);
 });
+test("staging export rejects unchecked providers and escapes data as one literal",async()=>{
+ const {stagingSql}=await import("./staging-sql.mjs");
+ let i=0;
+ const {records}=await collect([url],options(async()=>++i===1?resp("User-agent: *","text/plain"):resp(html.replace("Synthetic Court","O'Court"),"text/html")));
+ const sql=stagingSql(records);
+ assert.match(sql,/O''Court/);
+ assert.match(sql,/insert into intake\.official_community_staging/);
+ assert.throws(()=>stagingSql(records.map(x=>({...x,source_url:"https://rentcast.io/apartments/example/"}))));
+});
+test("a moved property is held without following it or disrupting other allowed properties",async()=>{
+ let n=0;
+ const out=await collect([url,url+"other"],options(async()=>++n===1?resp("User-agent: *","text/plain"):n===2?resp("moved","text/html",301):resp(html,"text/html")));
+ assert.equal(n,3);
+ assert.equal(out.review[0].reason,"http-301");
+ assert.equal(out.records.length,1);
+});

@@ -1,9 +1,9 @@
 import {rpmDirectory,parseRpmDirectory} from "./rpm-directory.mjs";
-import {safeUrl,extract} from "./official-web.mjs";
+import {safeUrl,extract,pageByteLimit} from "./official-web.mjs";
 
 export const rules=[
   {host:"cortland.com",prefix:"/apartments/"},
-  {host:"www.camdenliving.com",prefix:"/apartments/dallas-tx/"},
+  ...["dallas","addison","fort-worth","plano","richardson","frisco","irving","lewisville","carrollton","mckinney","flower-mound","grapevine","euless","arlington","allen"].map(city=>({host:"www.camdenliving.com",prefix:`/apartments/${city}-tx/`})),
   {host:"www.amli.com",prefix:"/apartments/dallas/"},
   {host:"www.greystar.com",prefix:"/properties/"},
   {host:"www.maac.com",prefix:"/texas/dallas/"},
@@ -58,7 +58,7 @@ export async function collect(urls,{request=fetch,sleep=ms=>new Promise(r=>setTi
     if(r.status!==200)throw Error("http-"+r.status);
     const type=r.headers.get("content-type")??"";
     if(!(kind==="robots"?/^text\/(?:plain|html)\b/i:/^text\/html\b/i).test(type))throw Error("unexpected-content-type");
-    const max=kind==="robots"?256000:2000000;
+    const max=kind==="robots"?256000:pageByteLimit(url);
     const reader=r.body?.getReader();if(!reader)throw Error("missing-body");
     const decoder=new TextDecoder();let size=0,body="";
     try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>max)throw Error("response-too-large");body+=decoder.decode(value,{stream:true});}return body+decoder.decode();}
@@ -94,7 +94,9 @@ export async function collect(urls,{request=fetch,sleep=ms=>new Promise(r=>setTi
       const result=extract(html,url,rules,checkedOn);
       if(result.record)records.push(result.record);else review.push({url,reason:result.reason});
     }catch(e){
-      hosts.set(u.hostname,null);
+      // A missing/redirected detail is held without visiting its destination.
+      // Only an already approved host may continue to other independent URLs.
+      if(!hosts.get(u.hostname) || !/^http-(?:30[12378]|404|410)$/.test(e.message))hosts.set(u.hostname,null);
       review.push({url,reason:/^(?:http-\d+|robots-unusable|unexpected-content-type|response-too-large)$/.test(e.message)?e.message:(e.cause?.code ? `transport-${e.cause.code}` : "host-stopped")});
     }
   }
