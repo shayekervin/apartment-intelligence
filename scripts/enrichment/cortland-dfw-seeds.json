@@ -1,0 +1,21 @@
+{
+  "source": "https://cortland.com/apartments/dallas-fort-worth-metro/",
+  "discovered_on": "2026-12-13",
+  "urls": [
+    "https://cortland.com/apartments/fountain-wood/",
+    "https://cortland.com/apartments/cortland-at-twin-creeks/",
+    "https://cortland.com/apartments/cortland-at-stonebriar/",
+    "https://cortland.com/apartments/cortland-at-castle-hills/",
+    "https://cortland.com/apartments/cortland-one-twenty-one/",
+    "https://cortland.com/apartments/cortland-chisholm-trail/",
+    "https://cortland.com/apartments/cortland-waters-edge/",
+    "https://cortland.com/apartments/cortland-addison-circle/",
+    "https://cortland.com/apartments/cortland-ridglea/"
+  ],
+  "excluded": [
+    {
+      "url": "https://cortland.com/apartments/cortland-fossil-creek/",
+      "reason": "challenge page; do not bypass"
+    }
+  ]
+}
