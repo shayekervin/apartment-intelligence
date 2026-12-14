@@ -9,6 +9,11 @@ export const rules=[
   {host:"www.maac.com",prefix:"/texas/dallas/"},
   {host:"www.willowbridgepc.com",prefix:"/properties/"},
   {host:"rpmliving.com",prefix:"/cities/"},
+  {host:"www.gables.com",prefix:"/community/"},
+  {host:"bellpartnersinc.com",prefix:"/properties/"},
+  {host:"livebh.com",prefix:"/apartments/"},
+  {host:"www.zrsapartments.com",prefix:"/texas/dallas/"},
+  {host:"www.zrsapartments.com",prefix:"/texas/fort-worth/"},
   {host:"www.camdenliving.com",prefix:"/homes-for-rent/"}
 ];
 export const agent="ApartmentIntelligenceResearch/1.0";

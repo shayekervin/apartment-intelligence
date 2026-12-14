@@ -393,6 +393,74 @@
       "candidate_urls": [
         "https://rpmliving.com/cities/dallas-texas/"
       ]
+    },
+    {
+      "operator": "gables",
+      "regional_source": "https://www.gables.com/communities/texas/dallas",
+      "candidate_urls": [
+        "https://www.gables.com/community/528475",
+        "https://www.gables.com/community/528441",
+        "https://www.gables.com/community/528466",
+        "https://www.gables.com/community/528444",
+        "https://www.gables.com/community/528534",
+        "https://www.gables.com/community/528464",
+        "https://www.gables.com/community/528530",
+        "https://www.gables.com/community/528521",
+        "https://www.gables.com/community/1691335",
+        "https://www.gables.com/community/528496",
+        "https://www.gables.com/community/1103116"
+      ]
+    },
+    {
+      "operator": "bh",
+      "regional_source": "https://livebh.com/apartments-in/dallas-tx/",
+      "candidate_urls": [
+        "https://livebh.com/apartments/the-haverwood-district/",
+        "https://livebh.com/apartments/city-parc-at-keller-apartments/",
+        "https://livebh.com/apartments/sylvan-thirty-apartments/",
+        "https://livebh.com/apartments/summers-landing-apartments/",
+        "https://livebh.com/apartments/mag-and-may-apartments/",
+        "https://livebh.com/apartments/creekside-apartment-homes/",
+        "https://livebh.com/apartments/the-oakley-apartment-homes/",
+        "https://livebh.com/apartments/mateo-apartment-homes/",
+        "https://livebh.com/apartments/the-ridge-on-161-apartments/",
+        "https://livebh.com/apartments/preslee-apartments/",
+        "https://livebh.com/apartments/verandahs-at-cliffside/",
+        "https://livebh.com/apartments/ridgeview-place-apartments/",
+        "https://livebh.com/apartments/huntington-meadows-apartment-homes/",
+        "https://livebh.com/apartments/skyler-apartments/",
+        "https://livebh.com/apartments/landings-northgate-apartments/",
+        "https://livebh.com/apartments/the-velora-apartments/",
+        "https://livebh.com/apartments/gardens-of-denton/",
+        "https://livebh.com/apartments/hickory-creek-ranch/",
+        "https://livebh.com/apartments/atera-apartments/",
+        "https://livebh.com/apartments/venue-at-8651/",
+        "https://livebh.com/apartments/grandea-northland-apartments/",
+        "https://livebh.com/apartments/maya-at-white-rock-apartment/",
+        "https://livebh.com/apartments/neo-at-midtown-apartments/",
+        "https://livebh.com/apartments/waverly-park-apartments/",
+        "https://livebh.com/apartments/westmount-at-river-park-apartments/",
+        "https://livebh.com/apartments/junction-crossing-apartments/",
+        "https://livebh.com/apartments/sorrento/"
+      ]
+    },
+    {
+      "operator": "bell",
+      "regional_source": "https://bellpartnersinc.com/apartments/",
+      "candidate_urls": [
+        "https://bellpartnersinc.com/properties/bell-southstone-yards/",
+        "https://bellpartnersinc.com/properties/bell-gateway-village/",
+        "https://bellpartnersinc.com/properties/bell-frisco-market-center/",
+        "https://bellpartnersinc.com/properties/bell-presidio/",
+        "https://bellpartnersinc.com/properties/maple-district-lofts/",
+        "https://bellpartnersinc.com/properties/bell-starwood/",
+        "https://bellpartnersinc.com/properties/west-love/"
+      ]
+    },
+    {
+      "operator": "zrs",
+      "regional_source": "https://www.zrsapartments.com/texas/dallas/",
+      "candidate_urls": []
     }
   ]
 }

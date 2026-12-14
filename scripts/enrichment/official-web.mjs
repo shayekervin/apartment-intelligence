@@ -26,7 +26,7 @@ export function extract(html,url,rules,checkedOn) {
   const clean=(v,max)=>typeof v==="string" && v.trim().length<=max && !/[<>{}\r\n]/.test(v) ? v.trim() : "";
   const candidates=[];
   const host=new URL(source).hostname;
-  const brands={"cortland.com":"Cortland","www.camdenliving.com":"Camden","www.amli.com":"AMLI Residential","www.maac.com":"MAA","www.greystar.com":"Greystar","www.willowbridgepc.com":"Willow Bridge Property Company"};
+  const brands={"cortland.com":"Cortland","www.camdenliving.com":"Camden","www.amli.com":"AMLI Residential","www.maac.com":"MAA","www.greystar.com":"Greystar","www.willowbridgepc.com":"Willow Bridge Property Company","www.gables.com":"Gables Residential","bellpartnersinc.com":"Bell Partners","livebh.com":"BH Management","www.zrsapartments.com":"ZRS Management"};
   const footerZip=host==="cortland.com"?html.match(/class=["']footer__contact-text["'][^>]*data-property-zip=["'](\d{5})["']/i)?.[1]:null;
   const phoneLinks=host==="cortland.com"?[...new Set([...html.matchAll(/href=["']tel:([0-9]{10})["']/gi)].map(m=>m[1]))]:[];
   if(host==="www.willowbridgepc.com"){

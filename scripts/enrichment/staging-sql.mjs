@@ -7,7 +7,7 @@ import {isDfwCity,officialWebsite,rpmDirectory} from "./rpm-directory.mjs";
 const operators={
  "cortland.com":"Cortland","www.camdenliving.com":"Camden","www.amli.com":"AMLI Residential",
  "www.maac.com":"MAA","www.greystar.com":"Greystar","www.willowbridgepc.com":"Willow Bridge Property Company",
- "rpmliving.com":"RPM Living",
+ "rpmliving.com":"RPM Living","www.gables.com":"Gables Residential","bellpartnersinc.com":"Bell Partners","livebh.com":"BH Management","www.zrsapartments.com":"ZRS Management",
 };
 const cols="property_name,address,city,state,postal_code,phone,website_url,operator_brand,source_url,source_type,checked_on,phone_type,review_status";
 const spec="property_name text,address text,city text,state text,postal_code text,phone text,website_url text,operator_brand text,source_url text,source_type text,checked_on date,phone_type text,review_status text";
@@ -18,7 +18,7 @@ export function stagingSql(records){
   if(!origin || !r.phone || !/^\+1[2-9]\d{2}[2-9]\d{6}$/.test(r.phone) || r.state!=="TX" ||
      !isDfwCity(r.city) || !/^7[56]\d{3}$/.test(r.postal_code) ||
      !officialWebsite(r.website_url) || r.operator_brand!==operators[new URL(origin).hostname] ||
-     r.source_type!==(origin===rpmDirectory?"official_operator_directory":"official_community_website") ||
+     r.source_type!==([rpmDirectory,"https://www.zrsapartments.com/texas/dallas/","https://www.zrsapartments.com/texas/fort-worth/"].includes(origin)?"official_operator_directory":"official_community_website") ||
      r.review_status!=="held" || !/^\d{4}-\d{2}-\d{2}$/.test(r.checked_on)){
     throw Error("An unverified row was supplied; no SQL emitted");
   }
