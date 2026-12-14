@@ -151,6 +151,7 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
       { label: "Areas", value: "Dallas" },
     ]));
     expect(leads[0].tourStatus).toBe("REQUESTED");
+    expect(leads[0].tourPropertyName).toBeTruthy();
     expect(leads[0]).not.toHaveProperty("intake_transcript");
     expect(leads[0]).not.toHaveProperty("consent_text");
     expect(JSON.stringify(leads)).not.toContain(intakeText);

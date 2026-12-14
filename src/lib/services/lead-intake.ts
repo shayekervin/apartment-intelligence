@@ -3,6 +3,7 @@ import type { LeadRecord } from "@/types/domain";
 export type LeadListItem = Omit<LeadRecord, "intake_transcript" | "consent_text"> & {
   summary: { label: string; value: string }[];
   tourStatus: "REQUESTED" | "CONFIRMED" | null;
+  tourPropertyName?: string | null;
 };
 
 type IntakeFields = {

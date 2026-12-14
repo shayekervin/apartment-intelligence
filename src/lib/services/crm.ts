@@ -964,16 +964,18 @@ const leadPreferenceColumns = "preferred_cities, preferred_neighborhoods, budget
 function mapLeadListRow(row: Pick<LeadRecord, "id"|"agent_id"|"client_id"|"source"|"status"|"consent_status"|"created_at"> & {
   client: (Pick<ClientRecord, "full_name"|"email"|"phone"> & Parameters<typeof summarizeLeadIntake>[0]) | null;
   prefs: Parameters<typeof summarizeLeadIntake>[1];
-  tours: { status: string }[];
+  tours: { status: string; created_at?: string; properties?: { property_name?: string | null } | null }[];
 }): LeadListItem {
+  const tour = row.tours.filter(t => t.status === "REQUESTED" || t.status === "CONFIRMED")
+    .sort((a,b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""))[0];
   return {
     id: row.id, agent_id: row.agent_id, client_id: row.client_id, source: row.source,
     status: row.status, consent_status: row.consent_status, created_at: row.created_at,
     client_name: row.client?.full_name ?? null, client_email: row.client?.email ?? null,
     client_phone: row.client?.phone ?? null,
     summary: summarizeLeadIntake(row.client ?? {}, row.prefs),
-    tourStatus: row.tours.some(t => t.status === "REQUESTED") ? "REQUESTED"
-      : row.tours.some(t => t.status === "CONFIRMED") ? "CONFIRMED" : null,
+    tourStatus: tour?.status === "REQUESTED" || tour?.status === "CONFIRMED" ? tour.status : null,
+    tourPropertyName: tour?.properties?.property_name ?? null,
   };
 }
 type LeadListRow = Parameters<typeof mapLeadListRow>[0];
@@ -983,7 +985,7 @@ export async function listLeads(authUserId: string): Promise<LeadListItem[]> {
     const supabase = await createSupabaseServerClient();
     if (!supabase) return [];
     const { data } = await supabase.from("leads")
-      .select(`${leadListColumns}, clients(${leadClientColumns}, renter_preferences(${leadPreferenceColumns}), tours(status))`)
+      .select(`${leadListColumns}, clients(${leadClientColumns}, renter_preferences(${leadPreferenceColumns}), tours(status, created_at, properties(property_name)))`)
       .order("created_at", { ascending: false });
     return (data ?? []).map(row => {
       const r = row as unknown as LeadListRow & { clients: (NonNullable<LeadListRow["client"]> & {
@@ -1000,7 +1002,8 @@ export async function listLeads(authUserId: string): Promise<LeadListItem[]> {
       `SELECT ${leadListColumns.split(", ").map(c => "l."+c).join(", ")},
         (SELECT to_jsonb(x) FROM (SELECT ${leadClientColumns}) x) AS client,
         (SELECT to_jsonb(x) FROM (SELECT ${leadPreferenceColumns} FROM public.renter_preferences WHERE client_id=c.id AND agent_id=l.agent_id) x) AS prefs,
-        COALESCE((SELECT jsonb_agg(jsonb_build_object('status',t.status)) FROM public.tours t
+        COALESCE((SELECT jsonb_agg(jsonb_build_object('status',t.status,'created_at',t.created_at,'properties',jsonb_build_object('property_name',p.property_name)))
+          FROM public.tours t LEFT JOIN public.properties p ON p.id=t.property_id
           WHERE t.client_id=c.id AND t.agent_id=l.agent_id AND t.status IN ('REQUESTED','CONFIRMED')), '[]'::jsonb) AS tours
        FROM public.leads l JOIN public.clients c ON c.id=l.client_id AND c.agent_id=l.agent_id ORDER BY l.created_at DESC`
     );

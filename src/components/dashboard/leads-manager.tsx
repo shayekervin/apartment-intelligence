@@ -100,7 +100,9 @@ function LeadCard({ lead, statusChanged }: { lead: LeadListItem; statusChanged: 
             </div>)}
           </dl> : <p className="text-muted-foreground">No search criteria recorded.</p>}
           {lead.tourStatus ? <p className="mt-2 text-xs font-semibold">
-            {lead.tourStatus === "REQUESTED" ? "Tour requested · needs confirmation" : "Tour confirmed"}
+            {lead.tourStatus === "REQUESTED" ? "Tour requested" : "Tour confirmed"}
+            {lead.tourPropertyName ? ` · ${lead.tourPropertyName}` : ""}
+            {lead.tourStatus === "REQUESTED" ? " · needs confirmation" : ""}
           </p> : null}
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
