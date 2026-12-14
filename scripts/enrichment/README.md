@@ -38,3 +38,12 @@ The dedicated destination in the existing Supabase `intake` schema is `intake.of
 For a reviewed batch of at most 200 collector records, generate an insert-only statement with `node scripts/enrichment/staging-sql.mjs first.json second.json`; review the input scope and execute it only against the private project. Exact repeated observations collapse. Conflicting rows for a site or a name/city stay out; existing staging rows are never overwritten. A public operator property page is the official website when an operator's separate destination is absent, ambiguous or not HTTPS. No third-party property links are fetched. MAA detail documents have a 4 MB per-response cap for their rendered contact markup; every other HTML page stays at 2 MB. This does not relax any site access restriction.
 
 Additional DFW discovery sources are tracked in the manifest (Gables, BH, Bell and ZRS). The ZRS regional directory confirms management and street address but does not publish a leasing line on its cards. Stage a ZRS row only after cross-checking the exact community against its linked property's official contact page; retain that URL as the property website and the ZRS directory as management evidence. This is a reviewed input, not an automated inference.
+
+Knightvest details are individually reviewed before running the insert-only
+staging generator. The named Knightvest detail page must provide the community
+identity, street, city, leasing telephone and linked official website. If the
+detail omits ZIP, corroborate the exact street number, street, city and state
+against the U.S. Census geocoder's Public Address Ranges benchmark; use its ZIP
+only for a unique exact equivalent match. The geocoder is not evidence of
+management, phone, unit availability or a rooftop coordinate. Hold missing,
+conflicting, or non-exact records and retain the validation outcome privately.

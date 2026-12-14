@@ -5,7 +5,9 @@ import {rules} from "./live-collector.mjs";
 import {safeUrl} from "./official-web.mjs";
 import {isDfwCity,officialWebsite,rpmDirectory} from "./rpm-directory.mjs";
 const weidnerDirectory="https://www.weidner.com/tx/apartments";
+const knightvestSource=/^https:\/\/knightvestresidential\.com\/communities\/[a-z0-9]+(?:-[a-z0-9]+)*\/$/;
 const operators={
+ "knightvestresidential.com":"Knightvest Residential",
  "www.weidner.com":"Weidner Apartment Homes",
  "www.simpsonpropertygroup.com":"Simpson Housing","www.udr.com":"UDR","cortland.com":"Cortland","www.camdenliving.com":"Camden","www.amli.com":"AMLI Residential",
  "www.maac.com":"MAA","www.greystar.com":"Greystar","www.willowbridgepc.com":"Willow Bridge Property Company",
@@ -16,7 +18,8 @@ const spec="property_name text,address text,city text,state text,postal_code tex
 export function stagingSql(records){
  if(!Array.isArray(records)||records.length>200)throw Error("Expected a bounded batch of up to 200 records");
  for(const r of records){
-  const origin=r?.source_url===weidnerDirectory?weidnerDirectory:safeUrl(r?.source_url,rules);
+  const origin=r?.source_url===weidnerDirectory?weidnerDirectory:
+    typeof r?.source_url==="string"&&knightvestSource.test(r.source_url)?r.source_url:safeUrl(r?.source_url,rules);
   if(!origin || !r.phone || !/^\+1[2-9]\d{2}[2-9]\d{6}$/.test(r.phone) || r.state!=="TX" ||
      !isDfwCity(r.city) || !/^7[56]\d{3}$/.test(r.postal_code) ||
      !officialWebsite(r.website_url) || r.operator_brand!==operators[new URL(origin).hostname] ||

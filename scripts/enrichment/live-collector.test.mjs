@@ -49,3 +49,10 @@ test("a moved property is held without following it or disrupting other allowed 
  assert.equal(out.review[0].reason,"http-301");
  assert.equal(out.records.length,1);
 });
+test("staging accepts a named Knightvest detail URL, not the index or other operators",async()=>{
+ const {stagingSql}=await import("./staging-sql.mjs");
+ const record={source_url:"https://knightvestresidential.com/communities/example/",property_name:"Example",address:"123 Test St",city:"Dallas",state:"TX",postal_code:"75201",phone:"+12145550100",website_url:"https://example.com/",operator_brand:"Knightvest Residential",source_type:"official_community_website",checked_on:"2026-12-13",phone_type:"published leasing contact; not phone-confirmed",review_status:"held"};
+ assert.match(stagingSql([record]),/Knightvest Residential/);
+ assert.throws(()=>stagingSql([{...record,source_url:"https://knightvestresidential.com/communities/"}]),/unverified/);
+ assert.throws(()=>stagingSql([{...record,operator_brand:"Different Company"}]),/unverified/);
+});

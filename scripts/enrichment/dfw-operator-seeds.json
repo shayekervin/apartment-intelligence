@@ -501,6 +501,45 @@
         "https://www.simpsonpropertygroup.com/apartments/grapevine-texas/montelena-grapevine",
         "https://www.simpsonpropertygroup.com/apartments/mckinney-texas/villas-at-stonebridge-ranch"
       ]
+    },
+    {
+      "operator": "knightvest-residential",
+      "regional_source": "https://knightvestresidential.com/communities/",
+      "other_official_context": [
+        "https://geocoding.geo.census.gov/geocoder/Geocoding_Services_API.html"
+      ],
+      "candidate_urls": [
+        "https://knightvestresidential.com/communities/aberdeen-at-bellmar/",
+        "https://knightvestresidential.com/communities/archer-medical-district/",
+        "https://knightvestresidential.com/communities/ardan/",
+        "https://knightvestresidential.com/communities/avondale-parc-at-bellmar/",
+        "https://knightvestresidential.com/communities/belclaire/",
+        "https://knightvestresidential.com/communities/benton/",
+        "https://knightvestresidential.com/communities/carrara-at-cole/",
+        "https://knightvestresidential.com/communities/cypress/",
+        "https://knightvestresidential.com/communities/dorian-and-encore/",
+        "https://knightvestresidential.com/communities/hadley-at-bellmar/",
+        "https://knightvestresidential.com/communities/halston/",
+        "https://knightvestresidential.com/communities/kade/",
+        "https://knightvestresidential.com/communities/lauren/",
+        "https://knightvestresidential.com/communities/maddox/",
+        "https://knightvestresidential.com/communities/madison-at-bellmar/",
+        "https://knightvestresidential.com/communities/mission-eagle-pointe/",
+        "https://knightvestresidential.com/communities/perry-row/",
+        "https://knightvestresidential.com/communities/reeves/",
+        "https://knightvestresidential.com/communities/remi/",
+        "https://knightvestresidential.com/communities/seville-at-bellmar/",
+        "https://knightvestresidential.com/communities/slate-at-cole/",
+        "https://knightvestresidential.com/communities/st-james/",
+        "https://knightvestresidential.com/communities/st-martin/",
+        "https://knightvestresidential.com/communities/the-berkeley/",
+        "https://knightvestresidential.com/communities/the-lofts-at-west-7th/",
+        "https://knightvestresidential.com/communities/the-standard/",
+        "https://knightvestresidential.com/communities/trinity-bluff-district/",
+        "https://knightvestresidential.com/communities/vail-cliffside/",
+        "https://knightvestresidential.com/communities/vantage-point/",
+        "https://knightvestresidential.com/communities/wells/"
+      ]
     }
   ]
 }
