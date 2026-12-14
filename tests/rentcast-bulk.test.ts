@@ -164,6 +164,13 @@ it("protects the shared budget, stages 500 privately, groups by street and preve
   await pg.exec("update intake.providers set expires_at=now() where code='housingfeed'");
   expect((await directory()).total).toBe(0);
   await expect(withTenantDb(uid,t=>t.query("select * from intake.hf_names"))).rejects.toThrow();
+  await pg.exec("update intake.hf_names set display_indefinitely=true where name='Example Park'");
+  expect((await directory()).total).toBe(1);
+  await pg.exec("update intake.hf_names set directory_ok=false where name='Example Park'");
+  expect((await directory()).total).toBe(0);
+  await pg.exec(`update intake.hf_names set directory_ok=true where name='Example Park';
+    update intake.providers set display_ok=false where code='housingfeed'`);
+  expect((await directory()).total).toBe(0);
   const property = randomUUID();
   await pg.query(
     "insert into properties(id,property_name,slug,address,city,postal_code) values($1,'Test','fixture','100 Test St','Dallas','75201')",
