@@ -152,7 +152,6 @@ export function ToursManager({
     <div className="space-y-6">
       <PageHeader
         title="Property Tours"
-        description="Coordinate apartment tours, confirm renter tour requests, and record guest-card registration notes."
       />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
@@ -281,8 +280,8 @@ export function ToursManager({
               <ul className="divide-y divide-border/70">
                 {tours.map((tour) => (
                   <li
-                    key={tour.id}
-                    className="py-4 first:pt-0 last:pb-0 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"
+                    key={tour.id} id={`tour-${tour.id}`}
+                    className="py-4 scroll-mt-20 target:bg-blue-50 target:ring-2 target:ring-brand-blue first:pt-0 last:pb-0 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"
                   >
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">

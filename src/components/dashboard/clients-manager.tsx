@@ -8,7 +8,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
+
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -126,8 +126,7 @@ export function ClientsManager({
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Client CRM"
-        description="Manage active renters, housing preferences, apartment shortlists, and lease statuses."
+        title="Client pipeline"
         actions={
           <Button onClick={() => setShowCreate((v) => !v)}>
             <Plus className="h-4 w-4" />
@@ -140,9 +139,7 @@ export function ClientsManager({
         <Card className="border-brand-blue-border">
           <CardHeader>
             <CardTitle>Create New Client Record</CardTitle>
-            <CardDescription>
-              Initializes both a CRM client record and linked structured renter preferences.
-            </CardDescription>
+
           </CardHeader>
           <CardContent>
             <form onSubmit={handleCreate} className="space-y-4">
@@ -278,7 +275,7 @@ export function ClientsManager({
               id="c_search"
               aria-label="Search clients"
               className="pl-9"
-              placeholder="Search name, email, phone, or DFW neighborhood..."
+              placeholder="Search clients or areas"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -291,10 +288,10 @@ export function ClientsManager({
               onChange={(e) => setStatusFilter(e.target.value)}
               aria-label="Filter by status"
             >
-              <option value="ALL">All Statuses</option>
+              <option value="ALL">All stages</option>
               {CLIENT_STATUSES.map((s) => (
                 <option key={s} value={s}>
-                  {s}
+                  {s} ({clients.filter(c=>c.status===s && (showArchived||!c.is_archived)).length})
                 </option>
               ))}
             </Select>
@@ -315,11 +312,11 @@ export function ClientsManager({
         <EmptyState
           icon={<Users className="h-5 w-5" />}
           title="No clients match your view"
-          description="Add a client manually above or share your Renter Concierge link so conversational intakes create client profiles automatically."
+          description={clients.length?"Try another stage or clear the search.":"Add a client or share your renter page."}
           action={
             <Button onClick={() => setShowCreate(true)}>
               <Plus className="h-4 w-4" />
-              Add First Client
+              Add client
             </Button>
           }
         />

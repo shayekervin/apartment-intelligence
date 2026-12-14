@@ -81,7 +81,6 @@ export function TasksManager({
     <div className="space-y-6">
       <PageHeader
         title="Follow-up Tasks"
-        description="Stay ahead of leasing office rate checks, tour confirmations, and application follow-ups."
       />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
@@ -163,8 +162,8 @@ export function TasksManager({
                   const done = task.status === "COMPLETED";
                   return (
                     <li
-                      key={task.id}
-                      className="py-3.5 first:pt-0 last:pb-0 flex items-start justify-between gap-3"
+                      key={task.id} id={`task-${task.id}`}
+                      className="py-3.5 scroll-mt-20 target:bg-blue-50 target:ring-2 target:ring-brand-blue first:pt-0 last:pb-0 flex items-start justify-between gap-3"
                     >
                       <button
                         type="button"

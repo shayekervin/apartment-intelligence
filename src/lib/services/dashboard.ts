@@ -298,6 +298,7 @@ export async function getDashboardOverview(
       supabase
         .from("leads")
         .select("id, agent_id, client_id, source, status, consent_status, created_at, clients(full_name, email, phone)")
+        .in("status", ["NEW", "CONTACTED", "QUALIFIED"])
         .order("created_at", { ascending: false })
         .limit(5),
       supabase
@@ -588,6 +589,7 @@ export async function getDashboardOverview(
           c.full_name AS client_name, c.email AS client_email, c.phone AS client_phone
         FROM public.leads l
         JOIN public.clients c ON c.id = l.client_id
+        WHERE l.status IN ('NEW', 'CONTACTED', 'QUALIFIED')
         ORDER BY l.created_at DESC
         LIMIT 5
       `),
