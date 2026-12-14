@@ -13,3 +13,23 @@ test("rate limit stops host",async()=>{let n=0;const out=await collect([url,url+
 test("redirect not followed",async()=>{const out=await collect([url],options(async()=>resp("redirect","text/plain",302)));assert.equal(out.requests,1);assert.equal(out.records.length,0);});
 test("external host rejected",async()=>{const out=await collect(["https://example.com/apartments/x"],options(async()=>{throw Error("must not fetch");}));assert.equal(out.requests,0);});
 test("maximum batch enforced",async()=>assert.rejects(()=>collect(Array(11).fill(url),options(async()=>{throw Error("must not fetch");}))));
+test("unrelated named crawler group does not block our identified agent",()=>{
+ const p=robotsPolicy("User-agent: OtherBot\nDisallow: /\nUser-agent: *\nDisallow: /private\nUser-agent: ApartmentIntelligenceResearch\nDisallow: /licensed");
+ assert.equal(p.allows("/apartments/a"),true);
+ assert.equal(p.allows("/private"),false);
+ assert.equal(p.allows("/licensed"),false);
+});
+test("mislabeled robots text may be read but an HTML challenge stays blocked",async()=>{
+ let n=0;const out=await collect([url],options(async()=>{n++;return resp("<html>verify</html>","text/html");}));
+ assert.equal(n,1);assert.equal(out.review[0].reason,"robots-unusable");
+});
+test("RPM directory uses only complete in-region operator cards", async()=>{
+ const source="https://rpmliving.com/cities/dallas-texas/";
+ const card=(city,zip)=>`<div class="property-listings-single"><div class="property-title">Synthetic Court</div><div class="address-icon">123 Test St,<br> ${city}, Texas ${zip}</div><div class="phone-icon">214-555-0100</div><a href="https://synthetic.example/?utm_source=test"><!-- icon -->Visit Website</a></div>`;
+ let n=0;
+ const out=await collect([source],options(async()=>++n===1?resp("User-agent: *","text/plain"):resp(card("Dallas","75201")+card("Tyler","75703"),"text/html")));
+ assert.equal(out.records.length,1);
+ assert.equal(out.records[0].website_url,"https://synthetic.example/");
+ assert.equal(out.records[0].operator_brand,"RPM Living");
+ assert.equal(out.review.length,1);
+});

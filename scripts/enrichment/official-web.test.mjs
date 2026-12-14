@@ -18,3 +18,18 @@ return [
 ["no phone",extract(html({...fixture,telephone:undefined}),url,rules,date).record?.phone===null]
 ];}
 for(const [name,pass] of testCases()) test(name,()=>assert.ok(pass));
+test("Cortland's specific rendered postal code supplements its JSON-LD",()=>{
+ const url="https://cortland.com/apartments/example/";
+ const a={streetAddress:"123 Test St",addressLocality:"Dallas",addressRegion:"TX"};
+ const html='<a class="footer__contact-text" data-property-zip="75201"></a><a href="tel:2145550100"></a><script type="application/ld+json">'+JSON.stringify({"@type":"ApartmentComplex",name:"Example",address:a})+'</script>';
+ const out=extract(html,url,[{host:"cortland.com",prefix:"/apartments/"}],"2026-12-13");
+ assert.equal(out.record?.postal_code,"75201");
+ assert.equal(out.record?.phone,"+12145550100");
+});
+test("Willow Bridge requires matching first-party contact fields",()=>{
+ const url="https://www.willowbridgepc.com/properties/example/";
+ const html=`<title>Willow Bridge - Properties - Example</title><a title='Address Link' href='https://www.google.com/maps/?destination=Example,123+Test+St,Dallas,TX+75201'></a><a title='Visit Website' href='https://example.com/'></a><a title='Phone Number' href='tel:2145550100'></a>`;
+ const out=extract(html,url,[{host:"www.willowbridgepc.com",prefix:"/properties/"}],"2026-12-13");
+ assert.equal(out.record?.operator_brand,"Willow Bridge Property Company");
+ assert.equal(out.record?.address,"123 Test St");
+});

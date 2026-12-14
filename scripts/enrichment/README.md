@@ -20,3 +20,17 @@ Example manifest (synthetic):
 ```
 
 Batch maximum: 100 pages, 10 sitemap snapshots, 2 MB per snapshot. Output stays local and is intended for admin review. No credentials required. Use the existing intake review process for a subsequent authorized import; do not insert into the canonical catalog directly.
+
+## Live collection
+
+The owner confirmed automated collection for this pilot. Confirm site-specific access restrictions at each run; do not bypass challenges, denied robots paths, quotas or redirects. The collector uses an identified agent, applicable robots groups, a minimum three-second interval within a host, and no retries after a host stops. The 10-URL cap applies to detail work; RPM's official directory is one request containing multiple public property cards. Prefer current official regional directory URLs for discovery; do not use paid/restricted provider data as seeds. The residency footprint is an explicit DFW city allowlist, not a proof of inventory or a comprehensive metro boundary.
+
+```sh
+pnpm test
+pnpm lint
+node scripts/enrichment/live.mjs --confirmed-permission https://rpmliving.com/cities/dallas-texas/ > /private/official-review.json
+```
+
+For each result, verify that the first-party record identifies a physical DFW community with a published leasing line, website and current operator before saving. The operator's listing can verify the website link without requesting the destination. A listed phone is not phone-confirmed. Current Willow Bridge listings are attributed to Willow Bridge, not Lincoln's remaining corporate entities. MAA results whose advertised leasing address is suite-level stay out of staging. Missing, conflicting, challenged, non-DFW and incomplete records remain held outside the write batch. The source date records website verification, not listing availability.
+
+The dedicated destination in the existing Supabase `intake` schema is `intake.official_community_staging` (see `private-staging.sql`). It is protected by RLS and revoked from browser roles. It is intentionally separate from existing provider evidence, identities, observations and the public property catalog. The collector does not write directly. A privileged operator should reject ambiguous within-batch sites then insert by `postal_code || ':' || intake.street(address)` with `ON CONFLICT DO NOTHING`, read back the count and audit duplicates without overwriting prior evidence. No provider joining, scheduling, public API exposure or auto-publishing.
