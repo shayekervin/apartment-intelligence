@@ -26,7 +26,7 @@ export function extract(html,url,rules,checkedOn) {
   const clean=(v,max)=>typeof v==="string" && v.trim().length<=max && !/[<>{}\r\n]/.test(v) ? v.trim() : "";
   const candidates=[];
   const host=new URL(source).hostname;
-  const brands={"cortland.com":"Cortland","www.camdenliving.com":"Camden","www.amli.com":"AMLI Residential","www.maac.com":"MAA","www.greystar.com":"Greystar","www.willowbridgepc.com":"Willow Bridge Property Company","www.gables.com":"Gables Residential","bellpartnersinc.com":"Bell Partners","livebh.com":"BH Management","www.zrsapartments.com":"ZRS Management"};
+  const brands={"www.udr.com":"UDR","cortland.com":"Cortland","www.camdenliving.com":"Camden","www.amli.com":"AMLI Residential","www.maac.com":"MAA","www.greystar.com":"Greystar","www.willowbridgepc.com":"Willow Bridge Property Company","www.gables.com":"Gables Residential","bellpartnersinc.com":"Bell Partners","livebh.com":"BH Management","www.zrsapartments.com":"ZRS Management"};
   const footerZip=host==="cortland.com"?html.match(/class=["']footer__contact-text["'][^>]*data-property-zip=["'](\d{5})["']/i)?.[1]:null;
   const phoneLinks=host==="cortland.com"?[...new Set([...html.matchAll(/href=["']tel:([0-9]{10})["']/gi)].map(m=>m[1]))]:[];
   if(host==="www.willowbridgepc.com"){
@@ -58,6 +58,8 @@ export function extract(html,url,rules,checkedOn) {
     if(Array.isArray(node)){for(const item of node) walk(item,depth+1);return;}
     const types=[node["@type"]].flat();
     if(types.includes("ApartmentComplex") || (host==="www.greystar.com" && types.includes("LodgingBusiness") && node.brand?.name==="Greystar" && source.endsWith("/p_"+node.identifier))){
+      // UDR also embeds non-property structured objects on its detail pages.
+      if(host==="www.udr.com" && !/^\/dallas-apartments\/[a-z0-9-]+\/[a-z0-9-]+\/$/.test(new URL(source).pathname))return;
       const a=node.address;
       if(!a || typeof a!=="object" || Array.isArray(a)) return;
       const name=maaName||clean(node.name,150),address=clean(a.streetAddress,200),city=clean(maaVisible?.[2]??a.addressLocality,80),zip=clean(a.postalCode||footerZip,10).match(/^\d{5}(?:-\d{4})?$/)?.[0]?.slice(0,5);

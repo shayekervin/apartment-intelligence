@@ -461,6 +461,33 @@
       "operator": "zrs",
       "regional_source": "https://www.zrsapartments.com/texas/dallas/",
       "candidate_urls": []
+    },
+    {
+      "operator": "udr",
+      "regional_source": "https://www.udr.com/dallas-apartments/",
+      "other_official_context": [],
+      "candidate_urls": [
+        "https://www.udr.com/dallas-apartments/addison/addison-apartments-at-the-park/",
+        "https://www.udr.com/dallas-apartments/addison/fiori-on-vitruvian-park/",
+        "https://www.udr.com/dallas-apartments/addison/savoye/",
+        "https://www.udr.com/dallas-apartments/addison/vitruvian-west/",
+        "https://www.udr.com/dallas-apartments/farmers-branch/the-canal/",
+        "https://www.udr.com/dallas-apartments/frisco/central-square-at-frisco/",
+        "https://www.udr.com/dallas-apartments/frisco/cool-springs-at-frisco-bridges/",
+        "https://www.udr.com/dallas-apartments/mansfield/villaggio/",
+        "https://www.udr.com/dallas-apartments/plano/legacy-village-apartment-homes/",
+        "https://www.udr.com/dallas-apartments/richardson/the-flats-at-palisades/",
+        "https://www.udr.com/dallas-apartments/uptown-dallas/thirty377/",
+        "https://www.udr.com/dallas-apartments/vitruvian-park/villas-at-fiori/"
+      ]
+    },
+    {
+      "operator": "weidner",
+      "regional_source": "https://www.weidner.com/tx/apartments",
+      "other_official_context": [
+        "https://www.weidner.com/locations-map"
+      ],
+      "candidate_urls": []
     }
   ]
 }

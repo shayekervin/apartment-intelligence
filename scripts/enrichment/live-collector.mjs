@@ -2,6 +2,7 @@ import {rpmDirectory,parseRpmDirectory} from "./rpm-directory.mjs";
 import {safeUrl,extract,pageByteLimit} from "./official-web.mjs";
 
 export const rules=[
+  {host:"www.udr.com",prefix:"/dallas-apartments/"},
   {host:"cortland.com",prefix:"/apartments/"},
   ...["dallas","addison","fort-worth","plano","richardson","frisco","irving","lewisville","carrollton","mckinney","flower-mound","grapevine","euless","arlington","allen"].map(city=>({host:"www.camdenliving.com",prefix:`/apartments/${city}-tx/`})),
   {host:"www.amli.com",prefix:"/apartments/dallas/"},

@@ -4,8 +4,10 @@ import {pathToFileURL} from "node:url";
 import {rules} from "./live-collector.mjs";
 import {safeUrl} from "./official-web.mjs";
 import {isDfwCity,officialWebsite,rpmDirectory} from "./rpm-directory.mjs";
+const weidnerDirectory="https://www.weidner.com/tx/apartments";
 const operators={
- "cortland.com":"Cortland","www.camdenliving.com":"Camden","www.amli.com":"AMLI Residential",
+ "www.weidner.com":"Weidner Apartment Homes",
+ "www.udr.com":"UDR","cortland.com":"Cortland","www.camdenliving.com":"Camden","www.amli.com":"AMLI Residential",
  "www.maac.com":"MAA","www.greystar.com":"Greystar","www.willowbridgepc.com":"Willow Bridge Property Company",
  "rpmliving.com":"RPM Living","www.gables.com":"Gables Residential","bellpartnersinc.com":"Bell Partners","livebh.com":"BH Management","www.zrsapartments.com":"ZRS Management",
 };
@@ -14,11 +16,11 @@ const spec="property_name text,address text,city text,state text,postal_code tex
 export function stagingSql(records){
  if(!Array.isArray(records)||records.length>200)throw Error("Expected a bounded batch of up to 200 records");
  for(const r of records){
-  const origin=safeUrl(r?.source_url,rules);
+  const origin=r?.source_url===weidnerDirectory?weidnerDirectory:safeUrl(r?.source_url,rules);
   if(!origin || !r.phone || !/^\+1[2-9]\d{2}[2-9]\d{6}$/.test(r.phone) || r.state!=="TX" ||
      !isDfwCity(r.city) || !/^7[56]\d{3}$/.test(r.postal_code) ||
      !officialWebsite(r.website_url) || r.operator_brand!==operators[new URL(origin).hostname] ||
-     r.source_type!==([rpmDirectory,"https://www.zrsapartments.com/texas/dallas/","https://www.zrsapartments.com/texas/fort-worth/"].includes(origin)?"official_operator_directory":"official_community_website") ||
+     r.source_type!==([rpmDirectory,weidnerDirectory,"https://www.zrsapartments.com/texas/dallas/","https://www.zrsapartments.com/texas/fort-worth/"].includes(origin)?"official_operator_directory":"official_community_website") ||
      r.review_status!=="held" || !/^\d{4}-\d{2}-\d{2}$/.test(r.checked_on)){
     throw Error("An unverified row was supplied; no SQL emitted");
   }

@@ -33,3 +33,12 @@ test("Willow Bridge requires matching first-party contact fields",()=>{
  assert.equal(out.record?.operator_brand,"Willow Bridge Property Company");
  assert.equal(out.record?.address,"123 Test St");
 });
+test("UDR accepts nested first-party property details only on a property page",()=>{
+ const host="www.udr.com", prefix="/dallas-apartments/", url="https://"+host+prefix+"addison/example/";
+ const item={"@type":"ApartmentComplex",name:"Example",address:{streetAddress:"123 Example Rd",addressLocality:"Addison",addressRegion:"TX",postalCode:"75001"},telephone:"(214) 555-0100"};
+ const html='<script type="application/ld+json">'+JSON.stringify({"@type":["Product","RealEstateListing"],mainEntity:item})+'</script>';
+ const rules=[{host,prefix}], date="2026-12-13";
+ assert.equal(extract(html,url,rules,date).record?.operator_brand,"UDR");
+ assert.equal(extract(html,"https://"+host+prefix,rules,date).record,undefined);
+ assert.equal(extract(html,url+"apartments-pricing/",rules,date).record,undefined);
+});
