@@ -386,6 +386,7 @@ export interface TourRecord {
 }
 
 export interface CommissionRecord {
+  tour_id?: string | null;
   id: string;
   agent_id: string;
   client_id: string | null;

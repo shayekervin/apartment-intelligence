@@ -1,3 +1,4 @@
+import {isOverdue, type Payout} from "@/lib/tour-time";
 import { withTenantDb } from "@/lib/db";
 import {
   createSupabaseServerClient,
@@ -327,7 +328,7 @@ export async function getDashboardOverview(
         .limit(8),
       supabase
         .from("commissions")
-        .select("status, agent_net_amount"),
+        .select("status, move_in_date, invoice_sent_at, expected_payout_days, agent_net_amount"),
       supabase
         .from("clients")
         .select("*, leased_property:properties!clients_leased_property_id_fkey(property_name)")
@@ -403,8 +404,7 @@ export async function getDashboardOverview(
         };
       });
 
-    const commRows = (commissionsRes.data ?? []) as Array<{
-      status: string;
+    const commRows = (commissionsRes.data ?? []) as Array<Payout & {
       agent_net_amount: number;
     }>;
     const commissionSummary = {
@@ -422,7 +422,7 @@ export async function getDashboardOverview(
       paidAmount: commRows
         .filter((r) => r.status === "PAID")
         .reduce((acc, r) => acc + Number(r.agent_net_amount || 0), 0),
-      overdueCount: commRows.filter((r) => r.status === "OVERDUE").length,
+      overdueCount: commRows.filter((r) => isOverdue(r)).length,
     };
 
     const upcomingRenewals = (renewalsRes.data ?? []).map(
@@ -633,8 +633,8 @@ export async function getDashboardOverview(
         ORDER BY i.interaction_date DESC
         LIMIT 8
       `),
-      tx.query<{ status: string; agent_net_amount: number }>(
-        `SELECT status, agent_net_amount FROM public.commissions`
+      tx.query<Payout & { agent_net_amount: number }>(
+        `SELECT status, move_in_date::text, invoice_sent_at, expected_payout_days, agent_net_amount FROM public.commissions`
       ),
       tx.query<ClientRecord>(`
         SELECT cl.*, p.property_name AS leased_property_name
@@ -691,7 +691,7 @@ export async function getDashboardOverview(
       paidAmount: commSummaryRes.rows
         .filter((r) => r.status === "PAID")
         .reduce((acc, r) => acc + Number(r.agent_net_amount || 0), 0),
-      overdueCount: commSummaryRes.rows.filter((r) => r.status === "OVERDUE")
+      overdueCount: commSummaryRes.rows.filter((r) => isOverdue(r))
         .length,
     };
 

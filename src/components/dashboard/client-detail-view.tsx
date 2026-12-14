@@ -1,5 +1,6 @@
 "use client";
 
+import {tourLabel} from "@/lib/tour-time";
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -1017,10 +1018,10 @@ export function ClientDetailView({
                   {bundle.tours.map((tr) => (
                     <li key={tr.id} className="py-2 space-y-0.5">
                       <div className="font-semibold text-brand-charcoal">
-                        {tr.property_name}
+                        <a className="text-brand-blue hover:underline" href={"/dashboard/tours#tour-"+tr.id}>{tr.property_name}</a>
                       </div>
                       <div className="flex items-center justify-between text-muted-foreground">
-                        <span>{formatDateShort(tr.scheduled_at)}</span>
+                        <span>{tourLabel(tr)}</span>
                         <Badge variant="blue">{tr.status}</Badge>
                       </div>
                     </li>

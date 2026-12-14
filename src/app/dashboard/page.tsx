@@ -179,7 +179,7 @@ export default async function DashboardOverviewPage() {
       </div>
       {money.overdueCount > 0 && (
         <Link
-          href="/dashboard/commissions"
+          href="/dashboard/commissions?view=overdue"
           className="block rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-900"
         >
           Review overdue commission invoices ({money.overdueCount}) →

@@ -232,7 +232,7 @@ export const taskCreateSchema = z.object({
 export const tourCreateSchema = z.object({
   client_id: z.string().uuid(),
   property_id: z.string().uuid(),
-  scheduled_at: z.string().min(4, "Scheduled date/time is required"),
+  scheduled_at: z.string().datetime({offset:true}),
   status: z.enum(["REQUESTED", "CONFIRMED", "COMPLETED", "CANCELLED"]).default("CONFIRMED"),
   notes: z.string().trim().max(2000).optional().nullable(),
   guest_card_registered: z.boolean().optional(),
@@ -242,6 +242,7 @@ export const tourCreateSchema = z.object({
 });
 
 export const tourUpdateSchema = z.object({
+  scheduled_at: z.string().datetime({offset:true}).optional(),
   id: z.string().uuid(),
   status: z.enum(["REQUESTED", "CONFIRMED", "COMPLETED", "CANCELLED"]).optional(),
   guest_card_registered: z.boolean().optional(),
@@ -264,6 +265,7 @@ export const comparisonFeedbackSchema = z.object({
 });
 
 export const commissionCreateSchema = z.object({
+  tour_id: z.string().uuid().optional().nullable(),
   client_id: z.string().uuid().optional().nullable().or(z.literal("")),
   property_id: z.string().uuid().optional().nullable().or(z.literal("")),
   invoice_number: z.string().trim().max(60).optional().nullable(),

@@ -37,6 +37,7 @@ export async function POST(request: Request) {
     );
     return NextResponse.json({ tour }, { status: 201 });
   } catch (err) {
+    if(err instanceof Error && err.message.includes("tours_confirmed_slot")) return NextResponse.json({error:"You already have a confirmed tour at that time."},{status:409});
     const message =
       err instanceof Error ? err.message : "Failed to schedule tour.";
     return NextResponse.json({ error: message }, { status: 400 });
@@ -64,6 +65,7 @@ export async function PATCH(request: Request) {
     }
     return NextResponse.json({ tour });
   } catch (err) {
+    if(err instanceof Error && err.message.includes("tours_confirmed_slot")) return NextResponse.json({error:"You already have a confirmed tour at that time."},{status:409});
     const message =
       err instanceof Error ? err.message : "Failed to update tour.";
     return NextResponse.json({ error: message }, { status: 400 });

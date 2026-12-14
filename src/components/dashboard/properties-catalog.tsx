@@ -29,9 +29,10 @@ import { formatCurrency } from "@/lib/utils";
 import type { PropertyWithIntelligence } from "@/types/domain";
 
 export function PropertiesCatalog({
-  initialProperties,
+  initialProperties, startAdding=false,
 }: {
   initialProperties: PropertyWithIntelligence[];
+  startAdding?: boolean;
 }) {
   const router = useRouter();
   const [properties, setProperties] = useState(initialProperties);
@@ -39,7 +40,7 @@ export function PropertiesCatalog({
   const [cityFilter, setCityFilter] = useState("ALL");
   const [verFilter, setVerFilter] = useState("ALL");
   const [screeningFilter, setScreeningFilter] = useState("ALL");
-  const [showAdd, setShowAdd] = useState(false);
+  const [showAdd, setShowAdd] = useState(startAdding);
 
   // Add property state
   const [name, setName] = useState("");

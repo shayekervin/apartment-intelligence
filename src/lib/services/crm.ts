@@ -1,3 +1,4 @@
+import { tourLabel } from "@/lib/tour-time";
 import crypto from "node:crypto";
 import { withAnonDb, withTenantDb } from "@/lib/db";
 import {
@@ -1230,6 +1231,8 @@ export async function createTourRecord(
   }
 ): Promise<TourRecord> {
   const scheduledIso = new Date(input.scheduled_at).toISOString();
+  const eventText = "Tour " + (input.status || "CONFIRMED").toLowerCase() + " · " +
+    tourLabel({status: input.status || "CONFIRMED",scheduled_at:scheduledIso});
   const passportToken = crypto.randomBytes(24).toString("base64url");
 
   if (isSupabaseServerConfigured()) {
@@ -1257,19 +1260,11 @@ export async function createTourRecord(
       throw new Error(error?.message || "Failed to schedule tour.");
     }
 
-    await supabase
-      .from("clients")
-      .update({ status: "Tour Scheduled" })
-      .eq("id", input.client_id)
-      .in("status", ["New Lead", "Contacted", "Searching", "Shortlist Sent"]);
-
     await supabase.from("interactions").insert({
       agent_id: agentId,
       client_id: input.client_id,
       interaction_type: "TOUR_UPDATE",
-      content: `Scheduled property tour for ${new Date(
-        scheduledIso
-      ).toLocaleString("en-US")}.`,
+      content: eventText,
     });
 
     return tour as TourRecord;
@@ -1300,24 +1295,12 @@ export async function createTourRecord(
     );
 
     await tx.query(
-      `UPDATE public.clients
-       SET status = CASE
-         WHEN status IN ('New Lead', 'Contacted', 'Searching', 'Shortlist Sent') THEN 'Tour Scheduled'
-         ELSE status
-       END
-       WHERE id = $1`,
-      [input.client_id]
-    );
-
-    await tx.query(
       `INSERT INTO public.interactions (agent_id, client_id, interaction_type, content)
        VALUES ($1, $2, 'TOUR_UPDATE', $3)`,
       [
         agentId,
         input.client_id,
-        `Scheduled property tour for ${new Date(scheduledIso).toLocaleString(
-          "en-US"
-        )}.`,
+        eventText,
       ]
     );
 
@@ -1330,6 +1313,7 @@ export async function updateTourRecord(
   tourId: string,
   updates: Partial<{
     status: TourStatus;
+    scheduled_at: string;
     guest_card_registered: boolean;
     guest_card_confirmation_note: string | null;
     leasing_contact_name: string | null;
@@ -1337,10 +1321,13 @@ export async function updateTourRecord(
     notes: string | null;
   }>
 ): Promise<TourRecord | null> {
+  if (updates.status==="CONFIRMED" && !updates.scheduled_at) throw Error("Choose a time to confirm this tour.");
+  if (updates.scheduled_at && updates.status!=="CONFIRMED") throw Error("Confirm the new appointment time.");
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (!supabase) return null;
     const patch: Record<string, unknown> = {};
+    if (updates.scheduled_at) patch.scheduled_at = new Date(updates.scheduled_at).toISOString();
     if (updates.status !== undefined) patch.status = updates.status;
     if (updates.guest_card_registered !== undefined)
       patch.guest_card_registered = updates.guest_card_registered;
@@ -1353,18 +1340,19 @@ export async function updateTourRecord(
       patch.leasing_contact_phone = updates.leasing_contact_phone?.trim() || null;
     if (updates.notes !== undefined) patch.notes = updates.notes?.trim() || null;
 
-    const { data } = await supabase
+    const { data,error } = await supabase
       .from("tours")
       .update(patch)
       .eq("id", tourId)
       .select("*")
       .maybeSingle();
+    if (error) throw Error(error.message);
     return (data as TourRecord) ?? null;
   }
 
   return withTenantDb(authUserId, async (tx) => {
     const curRes = await tx.query<TourRecord>(
-      "SELECT * FROM public.tours WHERE id = $1 LIMIT 1",
+      "SELECT * FROM public.tours WHERE id = $1 FOR UPDATE",
       [tourId]
     );
     const cur = curRes.rows[0];
@@ -1377,7 +1365,7 @@ export async function updateTourRecord(
            guest_card_confirmation_note = $3,
            leasing_contact_name = $4,
            leasing_contact_phone = $5,
-           notes = $6
+           notes = $6, scheduled_at = $8
        WHERE id = $7
        RETURNING *`,
       [
@@ -1395,7 +1383,7 @@ export async function updateTourRecord(
           ? updates.leasing_contact_phone?.trim() || null
           : cur.leasing_contact_phone ?? null,
         updates.notes !== undefined ? updates.notes?.trim() || null : cur.notes,
-        tourId,
+        tourId, updates.scheduled_at ?? cur.scheduled_at,
       ]
     );
     return res.rows[0] ?? null;

@@ -33,29 +33,186 @@ import {
   PageHeader,
   StatusBanner,
 } from "@/components/ui/workspace-primitives";
-import { formatDateShort } from "@/lib/utils";
+import { centralInput, tourInstant, tourLabel } from "@/lib/tour-time";
 import type { ClientRecord, TourRecord, TourStatus } from "@/types/domain";
 
-const TOUR_STATUSES: TourStatus[] = [
-  "REQUESTED",
-  "CONFIRMED",
-  "COMPLETED",
-  "CANCELLED",
-];
+function TourActions({
+  tour,
+  linked,
+  onSave,
+}: {
+  tour: TourRecord;
+  linked?: string;
+  onSave: (t: TourRecord) => void;
+}) {
+  const requested = tour.status === "REQUESTED";
+  const [editing, setEditing] = useState(requested);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const original = centralInput(tour.scheduled_at);
+  async function update(patch: Partial<TourRecord>) {
+    setSaving(true);
+    setError("");
+    try {
+      const res = await fetch("/api/tours", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: tour.id, ...patch }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.tour)
+        throw Error(data.error || "Could not save this tour.");
+      onSave({ ...tour, ...data.tour });
+      setEditing(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to update tour.");
+    } finally {
+      setSaving(false);
+    }
+  }
+  function confirm(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const values = new FormData(e.currentTarget);
+    try {
+      const scheduled_at = tourInstant(
+        values.get("day") + "T" + values.get("time"),
+      );
+      if (Date.parse(scheduled_at) <= Date.now())
+        throw Error("Choose a future appointment.");
+      void update({ scheduled_at, status: "CONFIRMED" });
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+  return (
+    <fieldset disabled={saving} className="min-w-0 space-y-2 pt-2">
+      {editing && (
+        <form className="flex flex-wrap items-end gap-2" onSubmit={confirm}>
+          <Label className="mb-0">
+            Date
+            <Input
+              type="date"
+              name="day"
+              required
+              defaultValue={original.slice(0, 10)}
+            />
+          </Label>
+          <Label className="mb-0">
+            Time (CT)
+            <Input
+              type="time"
+              name="time"
+              required
+              defaultValue={requested ? "" : original.slice(11)}
+            />
+          </Label>
+          <Button size="sm" type="submit">
+            {requested ? "Confirm tour" : "Save time"}
+          </Button>
+          {!requested && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setEditing(false);
+                setError("");
+              }}
+            >
+              Back
+            </Button>
+          )}
+        </form>
+      )}
+      <div className="flex flex-wrap gap-2 items-center">
+        {tour.status === "COMPLETED" && (
+          <Link
+            className="rounded-lg bg-brand-blue px-3 py-2 text-xs font-semibold text-white"
+            href={
+              linked
+                ? "/dashboard/commissions#deal-" + linked
+                : "/dashboard/commissions?tour=" + tour.id
+            }
+          >
+            {linked ? "View commission" : "Record signed lease"}
+          </Link>
+        )}
+        {tour.status === "CONFIRMED" && !editing && (
+          <Button
+            size="sm"
+            onClick={() => void update({ status: "COMPLETED" })}
+          >
+            Mark completed
+          </Button>
+        )}
+        {!editing && !linked && (
+          <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+            {tour.status === "CANCELLED" ? "Rebook" : "Reschedule"}
+          </Button>
+        )}
+        {tour.status !== "CANCELLED" && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              void update({
+                guest_card_registered: !tour.guest_card_registered,
+              })
+            }
+          >
+            {tour.guest_card_registered
+              ? "Unmark guest card"
+              : "Log guest card"}
+          </Button>
+        )}
+        {(requested || tour.status === "CONFIRMED") && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              if (
+                window.confirm("Cancel this tour for " + tour.client_name + "?")
+              )
+                void update({ status: "CANCELLED" });
+            }}
+          >
+            Cancel tour
+          </Button>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="text-sm text-red-700">
+          {error}
+        </p>
+      )}
+    </fieldset>
+  );
+}
 
 export function ToursManager({
   initialTours,
+  linkedDeals,
   clients,
   properties,
 }: {
   initialTours: TourRecord[];
+  linkedDeals: Record<string, string>;
   clients: ClientRecord[];
   properties: Array<{ id: string; property_name: string; city: string }>;
 }) {
   const router = useRouter();
   const [tours, setTours] = useState(initialTours);
-  const [clientId, setClientId] = useState(clients[0]?.id || "");
-  const [propertyId, setPropertyId] = useState(properties[0]?.id || "");
+  const [view, setView] = useState("All");
+  const visible = tours
+    .filter((t) => view === "All" || t.status === view)
+    .sort(
+      (a, b) =>
+        Number(["COMPLETED", "CANCELLED"].includes(a.status)) -
+          Number(["COMPLETED", "CANCELLED"].includes(b.status)) ||
+        Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at),
+    );
+  const [clientId, setClientId] = useState("");
+  const [propertyId, setPropertyId] = useState("");
   const [scheduledAt, setScheduledAt] = useState("");
   const [leasingName, setLeasingName] = useState("");
   const [leasingPhone, setLeasingPhone] = useState("");
@@ -74,13 +231,16 @@ export function ToursManager({
     }
     setSaving(true);
     try {
+      const instant = tourInstant(scheduledAt);
+      if (Date.parse(instant) <= Date.now())
+        throw Error("Choose a future appointment.");
       const res = await fetch("/api/tours", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           client_id: clientId,
           property_id: propertyId,
-          scheduled_at: scheduledAt,
+          scheduled_at: instant,
           status: "CONFIRMED",
           leasing_contact_name: leasingName || null,
           leasing_contact_phone: leasingPhone || null,
@@ -102,6 +262,7 @@ export function ToursManager({
           },
           ...prev,
         ]);
+        setView("All");
         setScheduledAt("");
         setLeasingName("");
         setLeasingPhone("");
@@ -109,33 +270,11 @@ export function ToursManager({
         setNotes("");
         router.refresh();
       }
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setSaving(false);
     }
-  }
-
-  async function handleStatusChange(id: string, status: TourStatus) {
-    setTours((prev) => prev.map((t) => (t.id === id ? { ...t, status } : t)));
-    await fetch("/api/tours", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, status }),
-    });
-    router.refresh();
-  }
-
-  async function handleToggleGuestCard(id: string, nextVal: boolean) {
-    setTours((prev) =>
-      prev.map((t) =>
-        t.id === id ? { ...t, guest_card_registered: nextVal } : t
-      )
-    );
-    await fetch("/api/tours", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, guest_card_registered: nextVal }),
-    });
-    router.refresh();
   }
 
   function copyPassportLink(token: string) {
@@ -150,20 +289,31 @@ export function ToursManager({
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Property Tours"
-      />
+      <PageHeader title="Property Tours" />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card>
           <CardHeader>
             <CardTitle>Schedule a Tour</CardTitle>
             <CardDescription>
-              Automatically advances client status to Tour Scheduled
+              Use Central time for all DFW appointments.
             </CardDescription>
           </CardHeader>
           <CardContent>
-            {clients.length === 0 ? (
+            {!properties.length ? (
+              <div className="space-y-3 text-sm">
+                <p>
+                  Add an active community before booking a tour. Demo properties
+                  are excluded.
+                </p>
+                <Link
+                  className="font-semibold text-brand-blue"
+                  href="/dashboard/properties?add=1"
+                >
+                  Add community →
+                </Link>
+              </div>
+            ) : clients.length === 0 ? (
               <p className="text-xs text-muted-foreground">
                 Add a client in{" "}
                 <Link
@@ -186,6 +336,7 @@ export function ToursManager({
                     value={clientId}
                     onChange={(e) => setClientId(e.target.value)}
                   >
+                    <option value="">Choose client</option>
                     {clients.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.full_name}
@@ -200,6 +351,7 @@ export function ToursManager({
                     value={propertyId}
                     onChange={(e) => setPropertyId(e.target.value)}
                   >
+                    <option value="">Choose community</option>
                     {properties.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.property_name} ({p.city})
@@ -208,7 +360,7 @@ export function ToursManager({
                   </Select>
                 </div>
                 <div>
-                  <Label htmlFor="tr_date">Date &amp; Time *</Label>
+                  <Label htmlFor="tr_date">Date and time (CT) *</Label>
                   <Input
                     id="tr_date"
                     type="datetime-local"
@@ -245,7 +397,7 @@ export function ToursManager({
                   Pre-registered guest card with leasing desk
                 </label>
                 <div>
-                  <Label htmlFor="tr_notes">Showing / Passport Notes</Label>
+                  <Label htmlFor="tr_notes">Notes visible to renter</Label>
                   <Textarea
                     id="tr_notes"
                     rows={2}
@@ -265,23 +417,38 @@ export function ToursManager({
 
         <Card className="lg:col-span-2">
           <CardHeader>
-            <CardTitle>
-              Scheduled &amp; Requested Tours ({tours.length})
-            </CardTitle>
+            <CardTitle>Tours ({visible.length})</CardTitle>
+            <Select
+              aria-label="Filter tours"
+              className="sm:w-48"
+              value={view}
+              onChange={(e) => setView(e.target.value)}
+            >
+              {["All", "REQUESTED", "CONFIRMED", "COMPLETED", "CANCELLED"].map(
+                (k) => (
+                  <option key={k} value={k}>
+                    {k === "All"
+                      ? "All tours"
+                      : k[0] + k.slice(1).toLowerCase()}
+                  </option>
+                ),
+              )}
+            </Select>
           </CardHeader>
           <CardContent>
-            {tours.length === 0 ? (
+            {visible.length === 0 ? (
               <EmptyState
                 icon={<CalendarClock className="h-5 w-5" />}
-                title="No tours scheduled yet"
-                description="Schedule an upcoming property tour on the left to generate a shareable Mobile Tour Passport."
+                title="No tours in this view"
+                description="Choose another view or schedule a tour."
               />
             ) : (
               <ul className="divide-y divide-border/70">
-                {tours.map((tour) => (
+                {visible.map((tour) => (
                   <li
-                    key={tour.id} id={`tour-${tour.id}`}
-                    className="py-4 scroll-mt-20 target:bg-blue-50 target:ring-2 target:ring-brand-blue first:pt-0 last:pb-0 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"
+                    key={tour.id}
+                    id={`tour-${tour.id}`}
+                    className="py-4 scroll-mt-20 target:bg-blue-50 target:ring-2 target:ring-brand-blue first:pt-0 last:pb-0 flex flex-col gap-3 "
                   >
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -291,6 +458,7 @@ export function ToursManager({
                         >
                           {tour.property_name}
                         </Link>
+                        <Badge variant="blue">{tour.status}</Badge>
                         {tour.guest_card_registered ? (
                           <Badge variant="emerald">
                             <ShieldCheck className="h-3 w-3 mr-1" />
@@ -314,7 +482,7 @@ export function ToursManager({
                         >
                           {tour.client_name}
                         </Link>{" "}
-                        · {formatDateShort(tour.scheduled_at)}
+                        · {tourLabel(tour)}
                         {tour.leasing_contact_name
                           ? ` · Leasing: ${tour.leasing_contact_name}`
                           : ""}
@@ -326,11 +494,14 @@ export function ToursManager({
                       ) : null}
                       {tour.post_tour_feedback ? (
                         <p className="text-xs text-brand-charcoal bg-brand-blue-subtle border border-brand-blue-border rounded-md px-2.5 py-1">
-                          Renter feedback: &ldquo;{tour.post_tour_feedback}&rdquo;
+                          Renter feedback: &ldquo;{tour.post_tour_feedback}
+                          &rdquo;
                         </p>
                       ) : null}
                       <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                        {tour.passport_token ? (
+                        {tour.passport_token &&
+                        (tour.status === "CONFIRMED" ||
+                          tour.status === "COMPLETED") ? (
                           <>
                             <Button
                               type="button"
@@ -362,38 +533,20 @@ export function ToursManager({
                             </Link>
                           </>
                         ) : null}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleToggleGuestCard(
-                              tour.id,
-                              !tour.guest_card_registered
-                            )
-                          }
-                          className="text-xs font-medium text-brand-slate hover:text-brand-charcoal underline"
-                        >
-                          {tour.guest_card_registered
-                            ? "Unmark Guest Card"
-                            : "Mark Guest Card Registered"}
-                        </button>
                       </div>
                     </div>
-                    <Select
-                      className="w-full sm:w-36 h-9 text-xs shrink-0"
-                      value={tour.status}
-                      aria-label={`Tour status for ${
-                        tour.property_name || "property"
-                      }`}
-                      onChange={(e) =>
-                        handleStatusChange(tour.id, e.target.value as TourStatus)
-                      }
-                    >
-                      {TOUR_STATUSES.map((s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
-                      ))}
-                    </Select>
+                    <TourActions
+                      key={tour.id + tour.status + tour.scheduled_at}
+                      tour={tour}
+                      linked={linkedDeals[tour.id]}
+                      onSave={(updated) => {
+                        setTours((prev) =>
+                          prev.map((t) => (t.id === updated.id ? updated : t)),
+                        );
+                        if (updated.status !== tour.status) setView("All");
+                        router.refresh();
+                      }}
+                    />
                   </li>
                 ))}
               </ul>

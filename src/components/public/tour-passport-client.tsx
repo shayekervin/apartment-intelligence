@@ -1,5 +1,6 @@
 "use client";
 
+import {tourLabel} from "@/lib/tour-time";
 import React, { useState } from "react";
 import {
   Building2,
@@ -17,7 +18,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge, Label, Textarea } from "@/components/ui/primitives";
 import { SkipToContentLink, StatusBanner } from "@/components/ui/workspace-primitives";
 import { TrecComplianceFooter } from "@/components/public/trec-compliance-footer";
-import { cn, formatDateShort } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import type { PublicTourPassport } from "@/types/domain";
 
 export function TourPassportClient({
@@ -174,9 +175,9 @@ export function TourPassportClient({
             </CardTitle>
             <CardDescription className="flex items-center gap-1.5">
               <CalendarClock className="h-3.5 w-3.5 text-brand-blue" />
-              Scheduled:{" "}
+
               <strong className="text-brand-charcoal">
-                {formatDateShort(passport.scheduled_at)}
+                {tourLabel(passport)}
               </strong>
             </CardDescription>
           </CardHeader>

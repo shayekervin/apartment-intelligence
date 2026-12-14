@@ -40,6 +40,7 @@ export async function POST(request: Request) {
     );
     return NextResponse.json({ commission }, { status: 201 });
   } catch (err) {
+    if(err instanceof Error && err.message.includes("commissions_one_per_tour")) return NextResponse.json({error:"This tour already has a commission. Refresh the ledger."},{status:409});
     const message =
       err instanceof Error ? err.message : "Failed to save commission.";
     return NextResponse.json({ error: message }, { status: 400 });
@@ -74,6 +75,7 @@ export async function PATCH(request: Request) {
     }
     return NextResponse.json({ commission });
   } catch (err) {
+    if(err instanceof Error && err.message.includes("commissions_one_per_tour")) return NextResponse.json({error:"This tour already has a commission. Refresh the ledger."},{status:409});
     const message =
       err instanceof Error ? err.message : "Failed to update commission.";
     return NextResponse.json({ error: message }, { status: 400 });

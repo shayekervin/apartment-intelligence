@@ -3,8 +3,17 @@ import { requireAgentSession } from "@/lib/auth/service";
 import { listSharedPropertiesForAgent } from "@/lib/services/properties";
 import { PropertiesCatalog } from "@/components/dashboard/properties-catalog";
 
-export default async function PropertiesPage() {
+export default async function PropertiesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ add?: string }>;
+}) {
   const { authUserId } = await requireAgentSession();
   const properties = await listSharedPropertiesForAgent(authUserId);
-  return <PropertiesCatalog initialProperties={properties} />;
+  return (
+    <PropertiesCatalog
+      startAdding={(await searchParams).add === "1"}
+      initialProperties={properties}
+    />
+  );
 }

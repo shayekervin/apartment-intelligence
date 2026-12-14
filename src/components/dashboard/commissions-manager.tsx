@@ -13,13 +13,33 @@ import {
   Clock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
-import { Badge, Checkbox, Input, Label, Select, Textarea } from "@/components/ui/primitives";
-import { EmptyState, PageHeader, StatCard, StatusBanner } from "@/components/ui/workspace-primitives";
-import { formatCurrency, formatDateShort } from "@/lib/utils";
+import {
+  Badge,
+  Checkbox,
+  Input,
+  Label,
+  Select,
+  Textarea,
+} from "@/components/ui/primitives";
+import {
+  EmptyState,
+  PageHeader,
+  StatCard,
+  StatusBanner,
+} from "@/components/ui/workspace-primitives";
+import { centralInput, isOverdue, payoutDue } from "@/lib/tour-time";
+import { formatCurrency } from "@/lib/utils";
 import type {
   AgentProfile,
+  TourRecord,
   ClientRecord,
   CommissionRecord,
   CommissionReferralType,
@@ -44,69 +64,87 @@ const PAYOUT_SPEED_LABELS: Record<string, string> = {
 
 export function CommissionsManager({
   initialCommissions,
+  origin,
+  overdueOnly,
   clients,
   properties,
   profile,
 }: {
   initialCommissions: CommissionRecord[];
+  origin?: Pick<
+    TourRecord,
+    | "id"
+    | "property_id"
+    | "client_id"
+    | "client_name"
+    | "property_name"
+    | "guest_card_registered"
+  >;
+  overdueOnly?: boolean;
   clients: ClientRecord[];
   properties: PropertyWithIntelligence[];
   profile: AgentProfile;
 }) {
   const router = useRouter();
   const [commissions, setCommissions] = useState(initialCommissions);
-  const [showForm, setShowForm] = useState(false);
+  const [showForm, setShowForm] = useState(!!origin);
+  const [filter, setFilter] = useState(overdueOnly ? "OVERDUE" : "ALL");
+  const [days, setDays] = useState("45");
+  const [busy, setBusy] = useState("");
+  const [updateError, setUpdateError] = useState("");
+  const source = properties.find((p) => p.id === origin?.property_id);
+  const visible = commissions.filter(
+    (c) => filter === "ALL" || (isOverdue(c) ? "OVERDUE" : c.status) === filter,
+  );
 
   // Deal form state
-  const [clientId, setClientId] = useState(clients[0]?.id || "");
-  const [propertyId, setPropertyId] = useState(properties[0]?.id || "");
+  const [clientId, setClientId] = useState(origin?.client_id || "");
+  const [propertyId, setPropertyId] = useState(origin?.property_id || "");
   const [unitNumber, setUnitNumber] = useState("");
-  const [monthlyRent, setMonthlyRent] = useState("1500");
+  const [monthlyRent, setMonthlyRent] = useState("");
   const [leaseTermMonths, setLeaseTermMonths] = useState("12");
-  const [referralType, setReferralType] = useState<CommissionReferralType>("ESCORT");
+  const [referralType, setReferralType] =
+    useState<CommissionReferralType>("ESCORT");
   const [commissionPct, setCommissionPct] = useState(() => {
-    const first = properties[0]?.locator_notes?.escort_commission_pct;
-    return first !== null && first !== undefined ? String(first) : "100";
+    const first = source?.locator_notes?.escort_commission_pct;
+    return first !== null && first !== undefined ? String(first) : "";
   });
   const [flatBonus, setFlatBonus] = useState(() => {
-    const b = properties[0]?.locator_notes?.flat_bonus_amount;
+    const b = source?.locator_notes?.flat_bonus_amount;
     return b ? String(b) : "0";
   });
   const [brokerageSplit, setBrokerageSplit] = useState("80");
   const [moveInDate, setMoveInDate] = useState("");
   const [leaseEndDate, setLeaseEndDate] = useState("");
   const [accountingEmail, setAccountingEmail] = useState("");
-  const [guestCardConfirmed, setGuestCardConfirmed] = useState(true);
+  const [guestCardConfirmed, setGuestCardConfirmed] = useState(false);
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Invoice Modal
   const [invoiceTarget, setInvoiceTarget] = useState<CommissionRecord | null>(
-    null
+    null,
   );
   const [copiedInvoice, setCopiedInvoice] = useState(false);
 
-  function applyPropertyDefaults(propId: string, refType: CommissionReferralType) {
+  function applyPropertyDefaults(
+    propId: string,
+    refType: CommissionReferralType,
+  ) {
     const prop = properties.find((p) => p.id === propId);
-    if (!prop) return;
-    if (prop.min_rent) setMonthlyRent(String(prop.min_rent));
-    const ln = prop.locator_notes;
-    if (ln) {
-      if (refType === "ESCORT" && ln.escort_commission_pct !== null) {
-        setCommissionPct(String(ln.escort_commission_pct));
-      } else if (refType === "SEND" && ln.send_commission_pct !== null) {
-        setCommissionPct(String(ln.send_commission_pct));
-      }
-      setFlatBonus(ln.flat_bonus_amount ? String(ln.flat_bonus_amount) : "0");
-    }
+    const ln = prop?.locator_notes;
+    const rate =
+      refType === "SEND" ? ln?.send_commission_pct : ln?.escort_commission_pct;
+    setCommissionPct(refType === "FLAT" ? "" : String(rate ?? ""));
+    setFlatBonus(String(ln?.flat_bonus_amount ?? 0));
   }
 
   const liveMath = useMemo(() => {
     const rent = Math.max(0, Number(monthlyRent) || 0);
     const pct = Math.max(0, Number(commissionPct) || 0);
     const bonus = Math.max(0, Number(flatBonus) || 0);
-    const split = Math.min(100, Math.max(0, Number(brokerageSplit) || 80));
+    const split = Math.min(100, Math.max(0, Number(brokerageSplit)));
     const gross =
       referralType === "FLAT"
         ? bonus > 0
@@ -126,15 +164,13 @@ export function CommissionsManager({
         (c) =>
           c.status === "INVOICE_SENT" ||
           c.status === "OVERDUE" ||
-          c.status === "DISPUTED"
+          c.status === "DISPUTED",
       )
       .reduce((acc, c) => acc + c.agent_net_amount, 0);
     const paid = commissions
       .filter((c) => c.status === "PAID")
       .reduce((acc, c) => acc + c.agent_net_amount, 0);
-    const overdueCount = commissions.filter(
-      (c) => c.status === "OVERDUE"
-    ).length;
+    const overdueCount = commissions.filter((c) => isOverdue(c)).length;
     return { pending, invoiced, paid, overdueCount };
   }, [commissions]);
 
@@ -147,6 +183,8 @@ export function CommissionsManager({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          tour_id: origin?.id ?? null,
+          expected_payout_days: Number(days),
           client_id: clientId || null,
           property_id: propertyId || null,
           unit_number: unitNumber || null,
@@ -156,7 +194,7 @@ export function CommissionsManager({
           commission_pct:
             referralType === "FLAT" ? null : Number(commissionPct) || 0,
           flat_bonus_amount: Number(flatBonus) || 0,
-          brokerage_split_pct: Number(brokerageSplit) || 80,
+          brokerage_split_pct: Number(brokerageSplit),
           move_in_date: moveInDate || null,
           lease_end_date: leaseEndDate || null,
           property_accounting_email: accountingEmail || "",
@@ -170,30 +208,56 @@ export function CommissionsManager({
       } else if (data.commission) {
         setCommissions((prev) => [data.commission, ...prev]);
         setShowForm(false);
+        setFilter("ALL");
+        setGuestCardConfirmed(false);
+        setClientId("");
+        setPropertyId("");
+        setMonthlyRent("");
+        setMoveInDate("");
+        setLeaseEndDate("");
+        setAccountingEmail("");
+        setCommissionPct("");
+        setFlatBonus("0");
+        setDays("45");
+        setLeaseTermMonths("12");
+        if (origin)
+          router.replace("/dashboard/commissions#deal-" + data.commission.id);
         setUnitNumber("");
         setNotes("");
         router.refresh();
       }
+    } catch {
+      setError(
+        "Unable to verify the save. Refresh the ledger before trying again.",
+      );
     } finally {
       setSaving(false);
     }
   }
 
-  async function handleStatusUpdate(id: string, status: CommissionStatus) {
-    setCommissions((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, status } : c))
-    );
-    const res = await fetch("/api/commissions", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, status }),
-    });
-    const data = await res.json();
-    if (res.ok && data.commission) {
+  async function updateDeal(
+    id: string,
+    changes: { status?: CommissionStatus; guest_card_confirmed?: boolean },
+  ) {
+    setBusy(id);
+    setUpdateError("");
+    try {
+      const res = await fetch("/api/commissions", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, ...changes }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.commission)
+        throw Error(data.error || "Could not save the change.");
       setCommissions((prev) =>
-        prev.map((c) => (c.id === id ? data.commission : c))
+        prev.map((c) => (c.id === id ? { ...c, ...data.commission } : c)),
       );
       router.refresh();
+    } catch (err) {
+      setUpdateError((err as Error).message);
+    } finally {
+      setBusy("");
     }
   }
 
@@ -215,7 +279,7 @@ export function CommissionsManager({
       `Referral Type: ${c.referral_type}${c.commission_pct ? ` (${c.commission_pct}%)` : ""}${c.flat_bonus_amount ? ` + $${c.flat_bonus_amount} bonus` : ""}`,
       `TOTAL GROSS COMMISSION DUE: $${c.gross_commission_amount.toLocaleString()}`,
       "",
-      `Please remit payment within ${c.expected_payout_days} days of move-in. W-9 attached upon request.`,
+      `Please remit payment within ${c.expected_payout_days} days of ${c.move_in_date ? "move-in" : "the invoice date"}.`,
     ]
       .filter(Boolean)
       .join("\n");
@@ -224,13 +288,28 @@ export function CommissionsManager({
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Commission Pipeline & Invoicing"
-        description="Track pending move-ins, generate property invoices, calculate brokerage splits, and auto-schedule 75-day lease renewals."
+        title="Commissions"
+
         actions={
-          <Button onClick={() => setShowForm((v) => !v)}>
-            <Plus className="h-4 w-4" />
-            {showForm ? "Close Form" : "Log Leased Deal"}
-          </Button>
+          !properties.length ? (
+            <a
+              className="text-sm font-semibold text-brand-blue"
+              href="/dashboard/properties?add=1"
+            >
+              Add community →
+            </a>
+          ) : (
+            <Button
+              onClick={() =>
+                origin
+                  ? router.push("/dashboard/tours")
+                  : setShowForm((v) => !v)
+              }
+            >
+              <Plus className="h-4 w-4" />
+              {showForm ? "Close Form" : "Log Leased Deal"}
+            </Button>
+          )
         }
       />
 
@@ -269,7 +348,11 @@ export function CommissionsManager({
           <CardHeader>
             <CardTitle>Record Leased Deal &amp; Commission</CardTitle>
             <CardDescription>
-              Selecting a property auto-fills its recorded Send/Escort rate &amp; flat bonus. Adding a Lease End Date automatically creates a 75-day renewal reminder task.
+              {origin
+                ? `Completed tour · ${origin.client_name} · ${origin.property_name}. ${origin.guest_card_registered ? "Guest card logged." : "Guest card unconfirmed."} `
+                : ""}
+              Verify signed lease terms and locator credit before saving. Saving
+              marks the linked client leased.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -283,10 +366,17 @@ export function CommissionsManager({
                   <Label htmlFor="c_client">Client</Label>
                   <Select
                     id="c_client"
+                    disabled={!!origin}
                     value={clientId}
                     onChange={(e) => setClientId(e.target.value)}
                   >
                     <option value="">Unlinked / External</option>
+                    {origin &&
+                      !clients.some((c) => c.id === origin.client_id) && (
+                        <option value={origin.client_id}>
+                          {origin.client_name}
+                        </option>
+                      )}
                     {clients.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.full_name}
@@ -298,12 +388,20 @@ export function CommissionsManager({
                   <Label htmlFor="c_property">Leased Community *</Label>
                   <Select
                     id="c_property"
+                    disabled={!!origin}
+                    required
                     value={propertyId}
                     onChange={(e) => {
                       setPropertyId(e.target.value);
                       applyPropertyDefaults(e.target.value, referralType);
                     }}
                   >
+                    <option value="">Choose a community</option>
+                    {origin && !source && (
+                      <option value={origin.property_id}>
+                        {origin.property_name}
+                      </option>
+                    )}
                     {properties.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.property_name} ({p.city})
@@ -327,6 +425,7 @@ export function CommissionsManager({
                   <Label htmlFor="c_rent">Monthly Rent ($)</Label>
                   <Input
                     id="c_rent"
+                    min="1"
                     type="number"
                     required
                     value={monthlyRent}
@@ -354,7 +453,10 @@ export function CommissionsManager({
                   <Input
                     id="c_pct"
                     type="number"
-                    step="5"
+                    step="0.01"
+                    min="0"
+                    max="200"
+                    required
                     disabled={referralType === "FLAT"}
                     value={commissionPct}
                     onChange={(e) => setCommissionPct(e.target.value)}
@@ -364,15 +466,19 @@ export function CommissionsManager({
                   <Label htmlFor="c_bonus">Flat Fee / Bonus ($)</Label>
                   <Input
                     id="c_bonus"
+                    min={referralType === "FLAT" ? 1 : 0}
+                    required
                     type="number"
                     value={flatBonus}
                     onChange={(e) => setFlatBonus(e.target.value)}
                   />
                 </div>
                 <div>
-                  <Label htmlFor="c_split">Brokerage Split (%)</Label>
+                  <Label htmlFor="c_split">Your share (%)</Label>
                   <Input
                     id="c_split"
+                    required
+                    step="0.01"
                     type="number"
                     min="0"
                     max="100"
@@ -413,6 +519,18 @@ export function CommissionsManager({
                   />
                 </div>
                 <div>
+                  <Label htmlFor="payout">Payout days</Label>
+                  <Input
+                    id="payout"
+                    type="number"
+                    required
+                    min={1}
+                    max={365}
+                    value={days}
+                    onChange={(e) => setDays(e.target.value)}
+                  />
+                </div>
+                <div>
                   <Label htmlFor="c_ap_email">Property Accounting Email</Label>
                   <Input
                     id="c_ap_email"
@@ -434,7 +552,8 @@ export function CommissionsManager({
                     checked={guestCardConfirmed}
                     onChange={(e) => setGuestCardConfirmed(e.target.checked)}
                   />
-                  Guest card &amp; locator attribution confirmed on lease application
+                  Guest card &amp; locator attribution confirmed on lease
+                  application
                 </label>
 
                 <div className="text-right text-xs">
@@ -465,7 +584,11 @@ export function CommissionsManager({
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setShowForm(false)}
+                  onClick={() =>
+                    origin
+                      ? router.push("/dashboard/tours")
+                      : setShowForm(false)
+                  }
                 >
                   Cancel
                 </Button>
@@ -483,9 +606,13 @@ export function CommissionsManager({
         <EmptyState
           icon={<DollarSign className="h-5 w-5" />}
           title="No leased deals logged yet"
-          description='Click "Log Leased Deal" when a client applies or signs to generate invoices and track commission payouts.'
+          description={
+            properties.length
+              ? "Record signed leases to track payouts."
+              : "Add a community before logging a lease. Demo properties are excluded."
+          }
           action={
-            !showForm ? (
+            !showForm && properties.length > 0 ? (
               <Button onClick={() => setShowForm(true)}>
                 <Plus className="h-4 w-4" />
                 Log Leased Deal
@@ -496,11 +623,29 @@ export function CommissionsManager({
       ) : (
         <Card>
           <CardHeader>
-            <CardTitle>Tracked Deals &amp; Invoices ({commissions.length})</CardTitle>
+            <CardTitle>Deals and invoices ({visible.length})</CardTitle>
+            <Select
+              className="sm:w-56"
+              aria-label="Filter commissions"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            >
+              <option value="ALL">All stages</option>
+              {Object.entries(STATUS_LABELS).map(([key, label]) => (
+                <option value={key} key={key}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+            {updateError && (
+              <StatusBanner variant="error">{updateError}</StatusBanner>
+            )}
+            {!visible.length && <p>No deals in this view.</p>}
           </CardHeader>
           <CardContent>
             <div className="space-y-3">
-              {commissions.map((c) => {
+              {visible.map((c) => {
+                const due = payoutDue(c);
                 const prop = properties.find((p) => p.id === c.property_id);
                 const payoutSpeed =
                   prop?.locator_notes?.payout_speed_rating &&
@@ -509,7 +654,8 @@ export function CommissionsManager({
                 return (
                   <div
                     key={c.id}
-                    className="rounded-xl border border-border bg-white p-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between"
+                    id={"deal-" + c.id}
+                    className="scroll-mt-20 target:ring-2 target:ring-brand-blue rounded-xl border border-border bg-white p-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between"
                   >
                     <div className="space-y-1.5 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
@@ -526,14 +672,14 @@ export function CommissionsManager({
                           variant={
                             c.status === "PAID"
                               ? "emerald"
-                              : c.status === "OVERDUE" || c.status === "DISPUTED"
-                              ? "red"
-                              : c.status === "INVOICE_SENT"
-                              ? "blue"
-                              : "amber"
+                              : isOverdue(c) || c.status === "DISPUTED"
+                                ? "red"
+                                : c.status === "INVOICE_SENT"
+                                  ? "blue"
+                                  : "amber"
                           }
                         >
-                          {STATUS_LABELS[c.status]}
+                          {isOverdue(c) ? "Overdue" : STATUS_LABELS[c.status]}
                         </Badge>
                         {c.guest_card_confirmed ? (
                           <Badge variant="emerald">
@@ -560,7 +706,8 @@ export function CommissionsManager({
                           {formatCurrency(c.monthly_rent)}/mo
                         </span>{" "}
                         · {c.referral_type}
-                        {c.commission_pct ? ` (${c.commission_pct}%)` : ""} · Gross{" "}
+                        {c.commission_pct ? ` (${c.commission_pct}%)` : ""} ·
+                        Gross{" "}
                         <strong className="text-brand-charcoal tabular-nums">
                           {formatCurrency(c.gross_commission_amount)}
                         </strong>{" "}
@@ -571,12 +718,56 @@ export function CommissionsManager({
                         ({c.brokerage_split_pct}% split)
                       </p>
                       <p className="type-supporting">
-                        {c.move_in_date ? `Move-in ${c.move_in_date}` : "Move-in TBD"}
-                        {c.lease_end_date ? ` · Lease ends ${c.lease_end_date}` : ""}
+                        {c.move_in_date
+                          ? `Move-in ${c.move_in_date}`
+                          : "Move-in TBD"}
+                        {c.lease_end_date
+                          ? ` · Lease ends ${c.lease_end_date}`
+                          : ""}
                         {c.invoice_sent_at
-                          ? ` · Invoiced ${formatDateShort(c.invoice_sent_at)}`
+                          ? ` · Invoiced ${centralInput(c.invoice_sent_at).slice(0, 10)}`
                           : ""}
                       </p>
+                      {c.status === "PAID" ? (
+                        <p className="text-xs text-emerald-700">
+                          Paid{" "}
+                          {c.paid_at
+                            ? centralInput(c.paid_at).slice(0, 10)
+                            : ""}
+                        </p>
+                      ) : (
+                        due && (
+                          <p
+                            className={
+                              isOverdue(c)
+                                ? "text-xs text-red-700"
+                                : "text-xs text-brand-slate"
+                            }
+                          >
+                            Expected {due} · {c.expected_payout_days} days from{" "}
+                            {c.move_in_date ? "move-in" : "invoice"}
+                          </p>
+                        )
+                      )}
+                      <div className="flex flex-wrap gap-3 text-xs font-semibold text-brand-blue">
+                        {c.tour_id && (
+                          <a href={"/dashboard/tours#tour-" + c.tour_id}>
+                            View tour
+                          </a>
+                        )}
+                        <button
+                          disabled={!!busy}
+                          onClick={() =>
+                            updateDeal(c.id, {
+                              guest_card_confirmed: !c.guest_card_confirmed,
+                            })
+                          }
+                        >
+                          {c.guest_card_confirmed
+                            ? "Undo verification"
+                            : "Confirm locator credit"}
+                        </button>
+                      </div>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -596,11 +787,11 @@ export function CommissionsManager({
                         aria-label={`Update commission status for ${c.invoice_number}`}
                         className="w-44 h-9 text-xs"
                         value={c.status}
+                        disabled={!!busy}
                         onChange={(e) =>
-                          handleStatusUpdate(
-                            c.id,
-                            e.target.value as CommissionStatus
-                          )
+                          updateDeal(c.id, {
+                            status: e.target.value as CommissionStatus,
+                          })
                         }
                       >
                         {(Object.keys(STATUS_LABELS) as CommissionStatus[]).map(
@@ -608,7 +799,7 @@ export function CommissionsManager({
                             <option key={st} value={st}>
                               {STATUS_LABELS[st]}
                             </option>
-                          )
+                          ),
                         )}
                       </Select>
                     </div>
@@ -648,7 +839,7 @@ export function CommissionsManager({
                 size="sm"
                 onClick={() => {
                   navigator.clipboard.writeText(
-                    buildInvoicePlainText(invoiceTarget)
+                    buildInvoicePlainText(invoiceTarget),
                   );
                   setCopiedInvoice(true);
                 }}
@@ -665,11 +856,7 @@ export function CommissionsManager({
                   </>
                 )}
               </Button>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => window.print()}
-              >
+              <Button type="button" size="sm" onClick={() => window.print()}>
                 <Printer className="h-3.5 w-3.5" />
                 Print / Save PDF
               </Button>

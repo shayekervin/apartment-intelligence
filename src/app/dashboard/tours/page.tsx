@@ -1,3 +1,4 @@
+import { listAgentCommissions } from "@/lib/services/commissions";
 import React from "react";
 import { requireAgentSession } from "@/lib/auth/service";
 import { listClients, listTours } from "@/lib/services/crm";
@@ -6,13 +7,14 @@ import { ToursManager } from "@/components/dashboard/tours-manager";
 
 export default async function ToursPage() {
   const { authUserId } = await requireAgentSession();
-  const [tours, clients, allProps] = await Promise.all([
+  const [tours, clients, allProps, deals] = await Promise.all([
     listTours(authUserId),
     listClients(authUserId),
     listSharedPropertiesForAgent(authUserId),
+    listAgentCommissions(authUserId),
   ]);
   const properties = allProps
-    .filter((p) => p.property_status !== "INACTIVE")
+    .filter((p) => !p.is_demo_seed && p.property_status !== "INACTIVE")
     .map((p) => ({
       id: p.id,
       property_name: p.property_name,
@@ -21,6 +23,9 @@ export default async function ToursPage() {
 
   return (
     <ToursManager
+      linkedDeals={Object.fromEntries(
+        deals.filter((d) => d.tour_id).map((d) => [d.tour_id!, d.id]),
+      )}
       initialTours={tours}
       clients={clients}
       properties={properties}

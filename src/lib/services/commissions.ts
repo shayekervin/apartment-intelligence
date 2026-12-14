@@ -43,6 +43,8 @@ function normalizeCommissionRow(r: Record<string, unknown>): CommissionRecord {
   const propRel = r.properties as { property_name?: string } | null | undefined;
   return {
     ...(r as unknown as CommissionRecord),
+    move_in_date: r.move_in_date instanceof Date ? r.move_in_date.toISOString().slice(0,10) : r.move_in_date as string | null,
+    lease_end_date: r.lease_end_date instanceof Date ? r.lease_end_date.toISOString().slice(0,10) : r.lease_end_date as string | null,
     commission_pct:
       r.commission_pct !== null && r.commission_pct !== undefined
         ? Number(r.commission_pct)
@@ -94,6 +96,7 @@ export async function createCommissionRecord(
   input: {
     client_id?: string | null;
     property_id?: string | null;
+    tour_id?: string | null;
     invoice_number?: string | null;
     unit_number?: string | null;
     lease_term_months?: number;
@@ -122,7 +125,7 @@ export async function createCommissionRecord(
   const status: CommissionStatus = input.status ?? "PENDING_MOVE_IN";
   const invoiceNumber =
     input.invoice_number?.trim() ||
-    `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    `INV-${new Date().getFullYear()}-${crypto.randomUUID().slice(0,8).toUpperCase()}`;
   const invoiceSentAt =
     status === "INVOICE_SENT" || status === "PAID" || status === "OVERDUE"
       ? new Date().toISOString()
@@ -141,6 +144,7 @@ export async function createCommissionRecord(
       .from("commissions")
       .insert({
         agent_id: agentId,
+        tour_id: input.tour_id || null,
         client_id: input.client_id || null,
         property_id: input.property_id || null,
         invoice_number: invoiceNumber,
@@ -193,9 +197,9 @@ export async function createCommissionRecord(
            flat_bonus_amount, gross_commission_amount, brokerage_split_pct,
            agent_net_amount, move_in_date, lease_end_date, invoice_sent_at,
            expected_payout_days, paid_at, status, property_accounting_email,
-           guest_card_confirmed, notes
+           guest_card_confirmed, notes, tour_id
          ) VALUES (
-           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22
+           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23
          )
          RETURNING *`,
         [
@@ -221,6 +225,7 @@ export async function createCommissionRecord(
           input.property_accounting_email?.trim() || null,
           Boolean(input.guest_card_confirmed),
           input.notes?.trim() || null,
+          input.tour_id || null,
         ]
       );
 
@@ -293,6 +298,8 @@ export async function updateCommissionRecord(
     const patch: Record<string, unknown> = {};
     if (updates.status !== undefined) {
       patch.status = updates.status;
+      if (updates.status!=="PAID") patch.paid_at=null;
+      if (updates.status==="PENDING_MOVE_IN") patch.invoice_sent_at=null;
       if (updates.status === "INVOICE_SENT" && !current.invoice_sent_at) {
         patch.invoice_sent_at = nowIso;
       }
@@ -327,21 +334,21 @@ export async function updateCommissionRecord(
 
   return withTenantDb(authUserId, async (tx) => {
     const curRes = await tx.query<Record<string, unknown>>(
-      "SELECT * FROM public.commissions WHERE id = $1 LIMIT 1",
+      "SELECT * FROM public.commissions WHERE id = $1 FOR UPDATE",
       [commissionId]
     );
     const cur = curRes.rows[0];
     if (!cur) return null;
 
     const nextStatus = (updates.status ?? cur.status) as CommissionStatus;
-    const nextInvoiceSentAt =
+    const nextInvoiceSentAt = nextStatus==="PENDING_MOVE_IN" ? null :
       updates.status &&
       ["INVOICE_SENT", "PAID"].includes(updates.status) &&
       !cur.invoice_sent_at
         ? nowIso
         : cur.invoice_sent_at;
     const nextPaidAt =
-      updates.status === "PAID" ? cur.paid_at || nowIso : cur.paid_at;
+      nextStatus === "PAID" ? cur.paid_at || nowIso : null;
 
     const res = await tx.query<Record<string, unknown>>(
       `UPDATE public.commissions

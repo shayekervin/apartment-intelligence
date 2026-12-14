@@ -11,6 +11,7 @@ import {
   addInteractionRecord,
   createClientRecord,
   createTourRecord,
+  updateTourRecord,
   deleteClientSafely,
   getClientProfileBundle,
   getLeadIntakeDetails,
@@ -632,7 +633,16 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
     );
     const props = await listSharedPropertiesForAgent(agentA.authUserId);
     expect(props.length).toBeGreaterThanOrEqual(2);
-    const prop = props[0];
+    const demo=props.find(p=>p.is_demo_seed)!;
+    await expect(createTourRecord(agentA.authUserId,agentA.profile.id,{
+      client_id:client.id,property_id:demo.id,scheduled_at:"2099-01-01T15:00:00Z"
+    })).rejects.toThrow(/Demo properties/);
+    await expect(createCommissionRecord(agentA.authUserId,agentA.profile.id,{
+      client_id:client.id,property_id:demo.id,monthly_rent:1000,referral_type:"SEND"
+    })).rejects.toThrow(/Demo properties/);
+    const prop = await createSharedProperty(agentA.authUserId,{
+      property_name:"Synthetic Workflow Court",address:"110 Test St",city:"Dallas",postal_code:"75201"
+    });
 
     // 1. Interactive Comparison Portal (Love / Like / Pass + comment -> CRM interaction)
     const comp = await createComparisonReportRecord(
@@ -680,6 +690,22 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
     expect(passportAfter.guest_card_registered).toBe(true);
     expect(passportAfter.post_tour_rating).toBe(5);
 
+    const agent=agentA.authUserId;
+    const request=await createTourRecord(agent,agentA.profile.id,{
+      client_id:client.id,property_id:prop.id,status:"REQUESTED",scheduled_at:"2099-07-03T18:00:00Z"
+    });
+    await expect(updateTourRecord(agent,request.id,{status:"CONFIRMED"})).rejects.toThrow(/time/);
+    await expect(updateTourRecord(agent,request.id,{status:"CONFIRMED",scheduled_at:tour.scheduled_at})).rejects.toThrow(/tours_confirmed_slot/);
+    await updateTourRecord(agent,request.id,{status:"CONFIRMED",scheduled_at:"2099-07-03T19:00:00Z"});
+    await updateTourRecord(agent,request.id,{status:"CANCELLED"});
+    expect((await getClientProfileBundle(agent,client.id))?.client.status).toBe("Tour Scheduled");
+    const deal={tour_id:tour.id,client_id:client.id,property_id:prop.id,monthly_rent:1800,referral_type:"ESCORT" as const};
+    await expect(createCommissionRecord(agent,agentA.profile.id,deal)).rejects.toThrow(/completed tour/);
+    await updateTourRecord(agent,tour.id,{status:"COMPLETED"});
+    expect((await getClientProfileBundle(agent,client.id))?.client.status).toBe("Searching");
+    await expect(createCommissionRecord(agent,agentA.profile.id,{...deal,property_id:crypto.randomUUID()})).rejects.toThrow(/completed tour/);
+    await expect(createCommissionRecord(agentB.authUserId,agentB.profile.id,deal)).rejects.toThrow();
+
     // 3. Commission Pipeline + Split Calculator + 75-day Lease Renewal Auto-Task + RLS isolation
     const math = calculateCommissionAmounts({
       monthly_rent: 1800,
@@ -697,6 +723,7 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
       {
         client_id: client.id,
         property_id: prop.id,
+        tour_id:tour.id,
         unit_number: "408",
         monthly_rent: 1800,
         referral_type: "ESCORT",
@@ -708,6 +735,9 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
         guest_card_confirmed: true,
       }
     );
+    expect(comm.tour_id).toBe(tour.id);
+    await expect(createCommissionRecord(agent,agentA.profile.id,deal)).rejects.toThrow(/commissions_one_per_tour/);
+    await expect(updateTourRecord(agent,tour.id,{status:"CANCELLED"})).rejects.toThrow(/linked/);
     expect(comm.gross_commission_amount).toBe(2050);
     expect(comm.agent_net_amount).toBe(1640);
 
@@ -718,6 +748,10 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
     );
     expect(updatedComm?.status).toBe("INVOICE_SENT");
     expect(updatedComm?.invoice_sent_at).toBeTruthy();
+    const settled=await updateCommissionRecord(agent,comm.id,{status:"PAID"});
+    expect(settled?.paid_at).toBeTruthy();
+    expect((await getDashboardOverview(agent)).commissionSummary.paidAmount).toBe(1640);
+    expect((await updateCommissionRecord(agent,comm.id,{status:"DISPUTED"}))?.paid_at).toBeNull();
 
     // Verify Agent B sees 0 of Agent A's commissions via RLS & anon cannot query commissions
     const agentBCommissions = await listAgentCommissions(agentB.authUserId);
