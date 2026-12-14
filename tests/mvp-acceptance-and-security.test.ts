@@ -1,6 +1,6 @@
 import { evaluateDeterministicMatches } from "@/lib/services/matching";
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
-import { resetPgDatabaseForTests, withAnonDb, withTenantDb } from "@/lib/db";
+import { getPgDatabase, resetPgDatabaseForTests, withAnonDb, withTenantDb } from "@/lib/db";
 import {
   authenticateAgent,
   getPublicAgentBySlug,
@@ -124,6 +124,13 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
 
     const topMatchId = conciergeTurn.matches[0].property_id;
 
+    // Only this in-memory fixture permits the demo shortlist. Real approval and
+    // expiry checks run against the untouched schema in verified-inventory.test.ts.
+    const fixture = await getPgDatabase();
+    await fixture.exec(`alter view intake.current_checks rename to real_checks;
+      create view intake.current_checks as select * from intake.real_checks union all
+        select p.id,f.id,'demo',now() from public.properties p
+        join public.floor_plans f on f.property_id=p.id where p.is_demo_seed;`);
     // Renter opts in with explicit consent & requests tour
     const captured = await capturePublicConciergeLead({
       agentSlug: "hannah-brooks",
@@ -135,9 +142,11 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
         "I consent to sharing my preferences and contact details with Hannah Brooks.",
       criteria: conciergeTurn.criteria,
       transcript: `Renter: ${intakeText}`,
+      shortlistIds: [topMatchId],
       requestedTourPropertyId: topMatchId,
-      preferredTourDate: "2027-02-05",
+      preferredTourDate: "2099-02-05",
     });
+    await fixture.exec("drop view intake.current_checks; alter view intake.real_checks rename to current_checks");
     expect(captured.clientId).toBeTruthy();
     expect(captured.tourId).toBeTruthy();
 
@@ -150,6 +159,7 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
       { label: "Budget & timing", value: "Up to $1,500/mo · Move-in: February" },
       { label: "Layout", value: "1 bed" },
       { label: "Areas", value: "Dallas" },
+      { label: "Renter picks", value: conciergeTurn.matches[0].property.property_name },
     ]));
     expect(leads[0].tourStatus).toBe("REQUESTED");
     expect(leads[0].tourPropertyName).toBeTruthy();
@@ -172,6 +182,7 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
     );
     expect(bundle).not.toBeNull();
     expect(bundle?.preferences?.budget_max).toBe(1500);
+    expect(bundle?.client.status).toBe("New Lead");
     expect(bundle?.tours.length).toBe(1);
 
     // 8, 9 & 10. Agent searches available properties, AI identifies matching apartments, agent reviews explanations

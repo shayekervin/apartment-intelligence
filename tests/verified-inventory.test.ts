@@ -6,6 +6,8 @@ import {
   withAnonDb,
   withTenantDb,
 } from "@/lib/db";
+import { renterChoice } from "@/lib/services/renter-choices";
+import { capturePublicConciergeLead } from "@/lib/services/concierge";
 import { searchProperties } from "@/lib/services/ai-locator";
 import { evaluateDeterministicMatches } from "@/lib/services/matching";
 afterAll(resetPgDatabaseForTests);
@@ -72,7 +74,9 @@ it("admits only authorized, current, same-plan inventory and honors withdrawal",
   await expect(call(grant, randomUUID())).rejects.toThrow();
   await expect(call(q)).rejects.toThrow();
   expect(await real()).toHaveLength(0);
-  await expect(call({...grant,expiry:"2020-01-01T00:00:00Z"})).rejects.toThrow();
+  await expect(
+    call({ ...grant, expiry: "2020-01-01T00:00:00Z" }),
+  ).rejects.toThrow();
   await call(grant);
   await call({ ...q, layout: "A2", baths: 2, rent: 1800 });
   expect(await real({ ...criteria, bathroom_count: 2 })).toHaveLength(0);
@@ -83,6 +87,67 @@ it("admits only authorized, current, same-plan inventory and honors withdrawal",
   expect(
     evaluateDeterministicMatches(criteria, active)[0].hard_requirement_passed,
   ).toBe(true);
+  const choice = renterChoice(
+    evaluateDeterministicMatches(criteria, active)[0],
+  );
+  expect(choice.plans.map((p) => p.rent)).toEqual([1400]);
+  expect(choice).not.toHaveProperty("sources");
+  expect(choice).not.toHaveProperty("website_url");
+  await db.query(
+    "insert into public.profiles(auth_user_id,full_name,email,agent_slug) values($1,'Demo','demo@example.invalid','demo')",
+    [uid],
+  );
+  const capture = (ids: string[]) =>
+    withAnonDb((tx) =>
+      tx.query(
+        `select public.capture_public_concierge_lead('demo','Test','test@example.invalid',null,true,'I consent to contact',$1,'summary',null,$2,$3,now()+interval '1 day')`,
+        [
+          JSON.stringify({ ...criteria, shortlist_ids: ids }),
+          JSON.stringify([{ property_id: choice.id, match_score: 90 }]),
+          choice.id,
+        ],
+      ),
+    );
+  await expect(
+    withAnonDb((tx) =>
+      tx.query(
+        "select intake.capture_public_concierge_lead(null,null,null,null,true,null,null,null,null,null)",
+      ),
+    ),
+  ).rejects.toThrow();
+  await expect(capture([choice.id, choice.id])).rejects.toThrow(/unique/);
+  await expect(
+    capture([choice.id, randomUUID(), randomUUID(), randomUUID()]),
+  ).rejects.toThrow(/three/);
+  await expect(capture([randomUUID()])).rejects.toThrow(/Inventory changed/);
+  await capture([choice.id]);
+  expect(
+    (await db.query("select shortlist_names from public.leads")).rows,
+  ).toEqual([{ shortlist_names: ["Example Court"] }]);
+  expect((await db.query("select status from public.clients")).rows).toEqual([
+    { status: "New Lead" },
+  ]);
+  const lead = {
+    agentSlug: "demo",
+    fullName: "Test",
+    email: "test@example.invalid",
+    consentGranted: true as const,
+    consentText: "I consent to contact",
+    criteria: { ...criteria, preferred_cities: ["Unlisted City"] },
+  };
+  for (const preferredTourDate of [undefined, "2020-01-01", "2099-02-30"]) {
+    await expect(
+      capturePublicConciergeLead({
+        ...lead,
+        requestedTourPropertyId: choice.id,
+        preferredTourDate,
+      }),
+    ).rejects.toThrow(/tour date/);
+  }
+  await expect(
+    capturePublicConciergeLead({ ...lead, shortlistIds: [choice.id] }),
+  ).rejects.toThrow(/Inventory changed/);
+  expect((await capturePublicConciergeLead(lead)).tourId).toBeNull();
   expect((await call({ op: "list" }))[0].plans).toBe(2);
   await db.exec(
     "update intake.plan_checks set checked=now()-interval '8 days'",
@@ -90,10 +155,18 @@ it("admits only authorized, current, same-plan inventory and honors withdrawal",
   expect(await real()).toHaveLength(0);
   await call({ ...q, rent: 1450 });
   expect((await real())[0].min_rent).toBe(1450);
-  await db.exec("update intake.independent_directory_release set withheld_at=now()");
+  await db.exec(
+    "update intake.independent_directory_release set withheld_at=now()",
+  );
   expect(await real()).toHaveLength(0);
-  await db.exec("update intake.independent_directory_release set withheld_at=null");
+  await db.exec(
+    "update intake.independent_directory_release set withheld_at=null",
+  );
   expect(await real()).toHaveLength(1);
   await call({ op: "revoke", site: q.site });
+  await expect(capture([choice.id])).rejects.toThrow(/Inventory changed/);
+  expect(
+    (await db.query("select count(*)::int n from public.leads")).rows[0],
+  ).toEqual({ n: 2 });
   expect(await real()).toHaveLength(0);
 });

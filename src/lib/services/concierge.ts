@@ -13,10 +13,9 @@ import {
   extractRenterPreferences,
   generateConciergeReply,
   generateFollowUpQuestions,
-  matchApartments,
-  searchProperties,
   summarizeClientConversation,
 } from "./ai-locator";
+import { renterMatches } from "./renter-choices";
 
 export async function runPublicConciergeTurn(input: {
   agentSlug: string;
@@ -47,11 +46,10 @@ export async function runPublicConciergeTurn(input: {
     await extractRenterPreferences(
       input.message,
       input.currentCriteria,
-      priorHistory
+      priorHistory,
     );
   const followUps = await generateFollowUpQuestions(preferences, priorHistory);
-  const candidates = await searchProperties(preferences);
-  const matched = await matchApartments(preferences, candidates, { limit: 5 });
+  const matches = await renterMatches(preferences);
 
   const replyResult = await generateConciergeReply({
     agent: {
@@ -63,21 +61,20 @@ export async function runPublicConciergeTurn(input: {
     history: priorHistory,
     previousCriteria: input.currentCriteria,
     criteria: preferences,
-    matches: matched.matches,
+    matches,
     followUpQuestions: followUps.questions,
   });
 
   const usedOpenAi =
     extractProvider === "openai" ||
     replyResult.provider === "openai" ||
-    matched.provider === "openai" ||
     followUps.provider === "openai";
 
   return {
     assistantReply: replyResult.reply,
     criteria: preferences,
     followUpQuestions: followUps.questions,
-    matches: matched.matches,
+    matches,
     provider: usedOpenAi ? "openai" : "deterministic-fallback",
   };
 }
@@ -91,6 +88,7 @@ export async function capturePublicConciergeLead(input: {
   consentText: string;
   criteria: ExtractedSearchCriteria;
   transcript?: string | null;
+  shortlistIds?: string[];
   requestedTourPropertyId?: string | null;
   preferredTourDate?: string | null;
 }): Promise<{
@@ -101,7 +99,7 @@ export async function capturePublicConciergeLead(input: {
 }> {
   if (input.consentGranted !== true) {
     throw new Error(
-      "Explicit renter consent is required before saving personal data."
+      "Explicit renter consent is required before saving personal data.",
     );
   }
 
@@ -110,24 +108,44 @@ export async function capturePublicConciergeLead(input: {
     throw new Error("Apartment locator profile not found.");
   }
 
-  const candidates = await searchProperties(input.criteria);
-  const matched = await matchApartments(input.criteria, candidates, {
-    limit: 6,
-  });
+  const shortlist = input.shortlistIds ?? [];
+  if (shortlist.length > 3 || new Set(shortlist).size !== shortlist.length) {
+    throw new Error("Choose up to three different communities.");
+  }
+  let preferredTourIso: string | null = null;
+  if (input.requestedTourPropertyId || input.preferredTourDate) {
+    const day = input.preferredTourDate ?? "";
+    const today = new Intl.DateTimeFormat("sv-SE", {
+      timeZone: "America/Chicago",
+    }).format(new Date());
+    // Store a date-only preference at midday so the Texas calendar day survives UTC conversion.
+    const date = new Date(day + "T18:00:00Z");
+    if (
+      !input.requestedTourPropertyId ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
+      day < today ||
+      !Number.isFinite(date.getTime()) ||
+      date.toISOString().slice(0, 10) !== day
+    ) {
+      throw new Error("Choose a valid tour date of today or later.");
+    }
+    preferredTourIso = date.toISOString();
+  }
+  const matches = await renterMatches(input.criteria);
+  if (
+    [...shortlist, input.requestedTourPropertyId].some(
+      (id) => id && !matches.some((m) => m.property_id === id),
+    )
+  ) {
+    throw new Error(
+      "Inventory changed. Refresh your search or clear your selections.",
+    );
+  }
+  const criteria = { ...input.criteria, shortlist_ids: shortlist };
   const brief = await summarizeClientConversation(
     input.transcript || "",
-    input.criteria
+    input.criteria,
   );
-
-  let preferredTourIso: string | null = null;
-  if (input.requestedTourPropertyId) {
-    const requestedDate = input.preferredTourDate
-      ? new Date(input.preferredTourDate)
-      : new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
-    preferredTourIso = Number.isNaN(requestedDate.getTime())
-      ? new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString()
-      : requestedDate.toISOString();
-  }
 
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
@@ -142,10 +160,10 @@ export async function capturePublicConciergeLead(input: {
         p_phone: input.phone?.trim() || null,
         p_consent_granted: true,
         p_consent_text: input.consentText,
-        p_criteria: input.criteria,
+        p_criteria: criteria,
         p_brief_summary: brief.summary,
         p_transcript: input.transcript || null,
-        p_matches: matched.matches.map((m) => ({
+        p_matches: matches.map((m) => ({
           property_id: m.property_id,
           match_score: m.match_score,
           match_explanation: m.match_explanation,
@@ -155,7 +173,7 @@ export async function capturePublicConciergeLead(input: {
         })),
         p_requested_tour_property_id: input.requestedTourPropertyId || null,
         p_preferred_tour_at: preferredTourIso,
-      }
+      },
     );
 
     if (error || !data) {
@@ -170,12 +188,14 @@ export async function capturePublicConciergeLead(input: {
   }
 
   return withSystemAuthDb(async (tx) => {
-    const res = await tx.query<{ result: {
-      clientId: string;
-      leadId: string;
-      searchId: string;
-      tourId: string | null;
-    } }>(
+    const res = await tx.query<{
+      result: {
+        clientId: string;
+        leadId: string;
+        searchId: string;
+        tourId: string | null;
+      };
+    }>(
       `SELECT public.capture_public_concierge_lead(
          $1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10::jsonb, $11::uuid, $12::timestamptz
        ) AS result`,
@@ -186,22 +206,22 @@ export async function capturePublicConciergeLead(input: {
         input.phone?.trim() || null,
         true,
         input.consentText,
-        JSON.stringify(input.criteria),
+        JSON.stringify(criteria),
         brief.summary,
         input.transcript || null,
         JSON.stringify(
-          matched.matches.map((m) => ({
+          matches.map((m) => ({
             property_id: m.property_id,
             match_score: m.match_score,
             match_explanation: m.match_explanation,
             mismatch_reasons: m.mismatch_reasons,
             score_breakdown: m.score_breakdown,
             verification_status: m.verification_status,
-          }))
+          })),
         ),
         input.requestedTourPropertyId || null,
         preferredTourIso,
-      ]
+      ],
     );
     return res.rows[0].result;
   });

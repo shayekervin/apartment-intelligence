@@ -957,11 +957,12 @@ export async function addInteractionRecord(
   });
 }
 
-const leadListColumns = "id, agent_id, client_id, source, status, consent_status, created_at";
+const leadListColumns = "id, agent_id, client_id, source, status, consent_status, created_at, shortlist_names";
 const leadClientColumns = "full_name, email, phone, move_in_date, budget_min, budget_max, preferred_locations, bedroom_count, bathroom_count";
 const leadPreferenceColumns = "preferred_cities, preferred_neighborhoods, budget_min, budget_max, bedroom_count, bathroom_count, move_in_date, commute_destination, maximum_commute_minutes, amenities, pet_requirements, parking_requirements, additional_requirements";
 
 function mapLeadListRow(row: Pick<LeadRecord, "id"|"agent_id"|"client_id"|"source"|"status"|"consent_status"|"created_at"> & {
+  shortlist_names?: string[];
   client: (Pick<ClientRecord, "full_name"|"email"|"phone"> & Parameters<typeof summarizeLeadIntake>[0]) | null;
   prefs: Parameters<typeof summarizeLeadIntake>[1];
   tours: { status: string; created_at?: string; properties?: { property_name?: string | null } | null }[];
@@ -973,7 +974,10 @@ function mapLeadListRow(row: Pick<LeadRecord, "id"|"agent_id"|"client_id"|"sourc
     status: row.status, consent_status: row.consent_status, created_at: row.created_at,
     client_name: row.client?.full_name ?? null, client_email: row.client?.email ?? null,
     client_phone: row.client?.phone ?? null,
-    summary: summarizeLeadIntake(row.client ?? {}, row.prefs),
+    summary: [
+      ...summarizeLeadIntake(row.client ?? {}, row.prefs),
+      ...(row.shortlist_names?.length ? [{label: "Renter picks", value: row.shortlist_names.join(" · ")}] : []),
+    ],
     tourStatus: tour?.status === "REQUESTED" || tour?.status === "CONFIRMED" ? tour.status : null,
     tourPropertyName: tour?.properties?.property_name ?? null,
   };

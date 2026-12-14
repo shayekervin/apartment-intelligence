@@ -1,40 +1,37 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useState, useRef } from "react";
 import Link from "next/link";
 import {
-  Bot,
-  Send,
-  Sparkles,
-  CheckCircle2,
-  Phone,
-  Mail,
-  ExternalLink,
-  CalendarClock,
-  Scale,
   ArrowRight,
-  Clock,
-  BookOpen,
+  ArrowLeft,
+  Building2,
+  CalendarDays,
+  CheckCircle2,
+  Heart,
+  Mail,
+  Phone,
+  Search,
+  Send,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import {
-  Badge,
   Checkbox,
   Input,
   Label,
   Select,
-  VerificationBadge,
+  Textarea,
 } from "@/components/ui/primitives";
-import { SkipToContentLink, StatusBanner } from "@/components/ui/workspace-primitives";
+import { SkipToContentLink } from "@/components/ui/workspace-primitives";
 import { TrecComplianceFooter } from "@/components/public/trec-compliance-footer";
 import { formatCurrency } from "@/lib/utils";
+import { summarizeLeadIntake } from "@/lib/services/lead-intake";
 import type {
-  ApartmentMatchResult,
   ExtractedSearchCriteria,
   PublicAgentProfile,
 } from "@/types/domain";
-
+import type { RenterChoice } from "@/lib/services/renter-choices";
 interface ChatMessage {
   role: "assistant" | "renter";
   content: string;
@@ -60,879 +57,826 @@ const emptyCriteria: ExtractedSearchCriteria = {
   additional_requirements: null,
 };
 
+function Preferences({
+  criteria,
+  onSearch,
+}: {
+  criteria: ExtractedSearchCriteria;
+  onSearch: (c: ExtractedSearchCriteria) => void;
+}) {
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const field = (key: string) => String(data.get(key) ?? "").trim();
+    const num = (key: string) => (field(key) ? Number(field(key)) : null);
+    const list = (key: string) =>
+      field(key)
+        .split(",")
+        .map((v) => v.trim())
+        .filter(Boolean);
+    onSearch({
+      ...criteria,
+      preferred_cities: list("cities"),
+      budget_max: num("budget"),
+      bedroom_count: num("beds"),
+      bathroom_count: num("baths"),
+      move_in_date: field("move") || null,
+      preferred_neighborhoods: list("areas"),
+      pet_requirements: field("pets") || null,
+      amenities: list("amenities"),
+      parking_requirements: field("parking") || null,
+      additional_requirements: field("other") || null,
+      commute_destination: field("destination") || null,
+      maximum_commute_minutes: num("minutes"),
+    });
+  }
+  return (
+    <form onSubmit={submit} className="space-y-5">
+      <div className="grid grid-cols-2 gap-x-3 gap-y-2 sm:gap-x-4 sm:gap-y-3">
+        <Label>
+          Preferred cities
+          <Input
+            name="cities"
+            className="mt-1.5 text-base sm:text-sm"
+            placeholder="Dallas, Irving"
+            maxLength={180}
+            defaultValue={criteria.preferred_cities.join(", ")}
+          />
+        </Label>
+        <Label>
+          Max rent ($/mo)
+          <Input
+            name="budget"
+            type="number"
+            min={1}
+            max={50000}
+            inputMode="numeric"
+            className="mt-1.5 text-base sm:text-sm"
+            placeholder="1,800"
+            defaultValue={criteria.budget_max ?? ""}
+          />
+        </Label>
+        <Label>
+          Bedrooms
+          <Select
+            name="beds"
+            className="mt-1.5 text-base sm:text-sm"
+            defaultValue={criteria.bedroom_count ?? ""}
+          >
+            <option value="">Any layout</option>
+            {Array.from({ length: 11 }, (_, n) => (
+              <option key={n} value={n}>
+                {n === 0 ? "Studio" : n + " bed"}
+              </option>
+            ))}
+          </Select>
+        </Label>
+        <Label>
+          Min. bathrooms
+          <Input
+            type="number"
+            inputMode="decimal"
+            name="baths"
+            className="mt-1.5 text-base sm:text-sm"
+            min={0.5}
+            step={0.5}
+            max={10}
+            placeholder="Any"
+            defaultValue={criteria.bathroom_count ?? ""}
+          />
+        </Label>
+        <Label>
+          Move-in timing
+          <Input
+            name="move"
+            className="mt-1.5 text-base sm:text-sm"
+            maxLength={60}
+            placeholder="Mid-February"
+            defaultValue={criteria.move_in_date ?? ""}
+          />
+        </Label>
+        <Label>
+          Neighborhoods
+          <Input
+            name="areas"
+            className="mt-1.5 text-base sm:text-sm"
+            placeholder="Uptown"
+            maxLength={180}
+            defaultValue={criteria.preferred_neighborhoods.join(", ")}
+          />
+        </Label>
+      </div>
+      <details
+        className="border-y py-4"
+        open={
+          !!(
+            criteria.pet_requirements ||
+            criteria.amenities.length ||
+            criteria.parking_requirements ||
+            criteria.commute_destination ||
+            criteria.additional_requirements ||
+            criteria.maximum_commute_minutes
+          )
+        }
+      >
+        <summary className="cursor-pointer font-medium text-brand-blue">
+          Pets, parking, commute and more
+        </summary>
+        <div className="grid gap-3 sm:grid-cols-2 mt-4">
+          <Label>
+            Pets
+            <Input
+              name="pets"
+              maxLength={150}
+              defaultValue={criteria.pet_requirements ?? ""}
+              placeholder="One 40 lb dog"
+            />
+          </Label>
+          <Label>
+            Parking
+            <Input
+              name="parking"
+              maxLength={150}
+              defaultValue={criteria.parking_requirements ?? ""}
+              placeholder="Covered parking"
+            />
+          </Label>
+          <Label>
+            Commute to
+            <Input
+              name="destination"
+              maxLength={150}
+              defaultValue={criteria.commute_destination ?? ""}
+              placeholder="Downtown Dallas"
+            />
+          </Label>
+          <Label>
+            Max commute (minutes)
+            <Input
+              name="minutes"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={180}
+              defaultValue={criteria.maximum_commute_minutes ?? ""}
+            />
+          </Label>
+          <Label className="sm:col-span-2">
+            Amenities
+            <Input
+              name="amenities"
+              maxLength={300}
+              defaultValue={criteria.amenities.join(", ")}
+              placeholder="Gym, pool, in-unit laundry"
+            />
+          </Label>
+          <Label className="sm:col-span-2">
+            Other needs
+            <Textarea
+              name="other"
+              maxLength={800}
+              defaultValue={criteria.additional_requirements ?? ""}
+            />
+          </Label>
+        </div>
+      </details>
+      <Button className="w-full" size="lg">
+        <Search size={17} />
+        Find apartments
+      </Button>
+    </form>
+  );
+}
+
+function layout(plan: RenterChoice["plans"][number]) {
+  return [
+    plan.beds === 0 ? "Studio" : plan.beds + " bed",
+    plan.baths + " bath",
+    plan.sqft && plan.sqft + " sq ft",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function Compare({ picks }: { picks: RenterChoice[] }) {
+  const rows: [string, (p: RenterChoice) => string][] = [
+    ["Base rent", (p) => formatCurrency(p.plans[0].rent)],
+    ["Layout", (p) => layout(p.plans[0])],
+    ["Location", (p) => p.address + ", " + p.city],
+    ["Parking", (p) => p.parking || "Confirm with locator"],
+    ["Pets", (p) => p.pets || "Confirm with locator"],
+    ["Amenities", (p) => p.amenities.join(", ") || "Confirm with locator"],
+  ];
+  return (
+    <div className="overflow-x-auto rounded-xl border" tabIndex={0}>
+      <table className="w-full text-left text-xs">
+        <caption className="text-left font-semibold p-3">
+          Your picks · lowest matching base rent
+        </caption>
+        <thead className="bg-brand-gray">
+          <tr>
+            <th className="p-3">Compare</th>
+            {picks.map((p) => (
+              <th key={p.id} className="p-3 min-w-32">
+                {p.name}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([label, value]) => (
+            <tr key={label} className="border-t align-top">
+              <th scope="row" className="p-3">
+                {label}
+              </th>
+              {picks.map((p) => (
+                <td key={p.id} className="p-3">
+                  {value(p)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function RenterConciergeExperience({
   agent,
 }: {
   agent: PublicAgentProfile;
 }) {
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      role: "assistant",
-      content: `Hi! I'm the AI Apartment Concierge for ${
-        agent.business_name || agent.full_name
-      } (${
-        agent.market_focus
-      }). Tell me when you're moving, where you work or want to live, your bedroom & budget target, and must-have amenities — no account required to start.`,
-    },
-  ]);
-  const [input, setInput] = useState("");
-  const [sending, setSending] = useState(false);
-  const [criteria, setCriteria] =
-    useState<ExtractedSearchCriteria>(emptyCriteria);
-  const [matches, setMatches] = useState<ApartmentMatchResult[]>([]);
-  const [compareIds, setCompareIds] = useState<string[]>([]);
-  const [showCompareModal, setShowCompareModal] = useState(false);
-
-  // Explicit Consent Lead & Tour Request State
-  const [tourPropertyId, setTourPropertyId] = useState<string>("");
-  const [tourDate, setTourDate] = useState<string>("");
-  const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
-  const [consentChecked, setConsentChecked] = useState(false);
-  const [submittingLead, setSubmittingLead] = useState(false);
-  const [leadSubmitted, setLeadSubmitted] = useState(false);
-  const [confirmationEmailSent, setConfirmationEmailSent] = useState(false);
-  const [leadError, setLeadError] = useState<string | null>(null);
-  const chatScrollRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    const el = chatScrollRef.current;
-    if (el) {
-      el.scrollTop = el.scrollHeight;
-    }
-  }, [messages, sending]);
-
-  async function sendMessage(textToSend?: string) {
-    const msg = (textToSend ?? input).trim();
-    if (!msg || sending) return;
-
-    const nextMessages: ChatMessage[] = [
-      ...messages,
-      { role: "renter", content: msg },
-    ];
-    setMessages(nextMessages);
-    setInput("");
-    setSending(true);
-
-    try {
-      const res = await fetch(`/api/concierge/${agent.agent_slug}/chat`, {
+  const [step, setStep] = useState(0);
+  const [chat, setChat] = useState(false);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [message, setMessage] = useState("");
+  const [criteria, setCriteria] = useState(emptyCriteria);
+  const [matches, setMatches] = useState<RenterChoice[]>([]);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [tour, setTour] = useState("");
+  const [date, setDate] = useState("");
+  const [contact, setContact] = useState({
+    fullName: "",
+    email: "",
+    phone: "",
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [emailSent, setEmailSent] = useState(false);
+  const main = useRef<HTMLElement>(null);
+  const consentText =
+    DEFAULT_CONSENT_COPY +
+    (messages.length
+      ? " I also agree to share this chat with my locator."
+      : "");
+  const first = agent.full_name.split(" ")[0];
+  const picks = selected.flatMap((id) => matches.filter((p) => p.id === id));
+  const requested = matches.find((p) => p.id === tour);
+  const summary = summarizeLeadIntake({}, criteria);
+  const today = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "America/Chicago",
+  }).format(new Date());
+  function go(n: number) {
+    setStep(n);
+    setError("");
+    requestAnimationFrame(() => {
+      main.current?.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    });
+  }
+  function requestTour(id: string) {
+    setTour(id);
+    setDate("");
+  }
+  async function post(path: string, body: object) {
+    const response = await fetch(
+      "/api/concierge/" + encodeURIComponent(agent.agent_slug) + "/" + path,
+      {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: msg,
-          history: nextMessages,
-          currentCriteria: criteria,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setMessages((prev) => [
-          ...prev,
-          {
-            role: "assistant",
-            content:
-              data.error ||
-              "Sorry, I couldn't process that search moment. Please try again.",
-          },
-        ]);
-      } else {
-        setCriteria(data.criteria);
-        setMatches(data.matches || []);
-        setMessages((prev) => [
-          ...prev,
+        body: JSON.stringify(body),
+      },
+    );
+    const data = await response.json();
+    if (!response.ok)
+      throw Error(data.error || "We couldn't complete that request.");
+    return data;
+  }
+  async function run(task: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await task();
+    } catch (e) {
+      setError(
+        e instanceof Error && !(e instanceof SyntaxError)
+          ? e.message
+          : "Please check your connection and try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  function search(input?: ExtractedSearchCriteria) {
+    void run(async () => {
+      const data = await post(
+        "chat",
+        input
+          ? { mode: "guided", criteria: input }
+          : {
+              message,
+              history: messages.slice(-20),
+              currentCriteria: criteria,
+            },
+      );
+      if (!input) {
+        setMessages([
+          ...messages,
+          { role: "renter", content: message },
           { role: "assistant", content: data.assistantReply },
         ]);
+        setMessage("");
       }
-    } catch {
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "assistant",
-          content: "Network connection interrupted. Please try again.",
-        },
-      ]);
-    } finally {
-      setSending(false);
-    }
+      setCriteria(data.criteria);
+      setMatches(data.matches);
+      const ids = data.matches.map((p: RenterChoice) => p.id);
+      setSelected(selected.filter((id) => ids.includes(id)));
+      if (!ids.includes(tour)) requestTour("");
+      go(1);
+    });
   }
-
-  function toggleCompare(id: string) {
-    setCompareIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
-  }
-
-  async function handleLeadSubmit(e: React.FormEvent) {
+  function send(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setLeadError(null);
-    if (!consentChecked) {
-      setLeadError(
-        "Please check the consent box so we have permission to save your contact details."
-      );
-      return;
-    }
-
-    setSubmittingLead(true);
-    try {
-      const transcript = messages
-        .map((m) => `${m.role === "renter" ? "Renter" : "AI Assistant"}: ${m.content}`)
-        .join("\n");
-
-      const res = await fetch(`/api/concierge/${agent.agent_slug}/lead`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          fullName,
-          email,
-          phone: phone || null,
-          consentGranted: true,
-          consentText: DEFAULT_CONSENT_COPY,
-          criteria,
-          transcript,
-          requestedTourPropertyId: tourPropertyId || null,
-          preferredTourDate: tourDate || null,
-        }),
+    const consentGranted = new FormData(e.currentTarget).has("consent");
+    void run(async () => {
+      const data = await post("lead", {
+        ...contact,
+        consentGranted,
+        consentText,
+        criteria,
+        shortlistIds: selected,
+        requestedTourPropertyId: tour || null,
+        preferredTourDate: tour ? date : null,
+        transcript:
+          messages
+            .map(
+              (m) =>
+                (m.role === "renter" ? "Renter: " : "AI Assistant: ") +
+                m.content,
+            )
+            .join("\n")
+            .slice(-12000) || null,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setLeadError(data.error || "Unable to submit your request.");
-      } else {
-        setConfirmationEmailSent(Boolean(data.confirmationEmail?.sent));
-        setLeadSubmitted(true);
-      }
-    } catch {
-      setLeadError("Network error while sending request.");
-    } finally {
-      setSubmittingLead(false);
-    }
+      setEmailSent(!!data.confirmationEmail?.sent);
+      go(3);
+    });
   }
-
-  const comparedMatches = matches.filter((m) =>
-    compareIds.includes(m.property_id)
-  );
-
+  const tabs = ["Your search", "Choose homes", "Get in touch"];
   return (
-    <div className="min-h-screen bg-background text-brand-charcoal flex flex-col">
+    <div className="min-h-screen bg-[#F5F7FB] text-sm text-brand-charcoal">
       <SkipToContentLink />
-
-      {/* Branded Locator Header + Explicit AI Disclosure */}
-      <header className="border-b border-border bg-white/95 backdrop-blur sticky top-0 z-20">
-        <div className="mx-auto max-w-5xl px-4 py-3.5 sm:px-6 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-base font-semibold tracking-tight text-brand-charcoal">
-                {agent.business_name || `${agent.full_name} — Apartment Locating`}
-              </h1>
-              <Badge variant="blue" className="rounded-full px-2.5">
-                <Bot className="h-3 w-3" />
-                AI-Assisted Search Concierge
-              </Badge>
+      <header className="border-b bg-white">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
+          <div className="flex items-center gap-3">
+            <span className="rounded-xl bg-brand-blue p-2.5 text-white">
+              <Building2 size={23} />
+            </span>
+            <div>
+              <strong className="text-base">
+                {agent.business_name || agent.full_name}
+              </strong>
+              <p className="text-xs text-brand-slate">
+                {agent.market_focus} · Apartment locating
+              </p>
             </div>
-            <p className="type-supporting mt-0.5">
-              Free {agent.market_focus} apartment locating with {agent.full_name}
-            </p>
           </div>
-
-          <div className="flex flex-wrap items-center gap-3 text-xs">
-            {agent.phone ? (
-              <a
-                href={`tel:${agent.phone}`}
-                className="inline-flex items-center gap-1 font-medium text-brand-charcoal hover:text-brand-blue-hover transition-colors"
-              >
-                <Phone className="h-3.5 w-3.5 text-brand-blue" />
+          <div className="flex flex-wrap gap-4 text-xs font-semibold text-brand-blue">
+            {agent.phone && (
+              <a className="flex gap-2" href={"tel:" + agent.phone}>
+                <Phone size={15} />
                 {agent.phone}
               </a>
-            ) : null}
-            <a
-              href={`mailto:${agent.email}`}
-              className="inline-flex items-center gap-1 font-medium text-brand-charcoal hover:text-brand-blue-hover transition-colors"
-            >
-              <Mail className="h-3.5 w-3.5 text-brand-blue" />
-              Contact {agent.full_name.split(" ")[0]}
+            )}
+            <a className="flex gap-2" href={"mailto:" + agent.email}>
+              <Mail size={15} />
+              Email {first}
             </a>
           </div>
         </div>
       </header>
-
       <main
+        ref={main}
         id="main-content"
-        className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6 space-y-6"
+        tabIndex={-1}
+        className="mx-auto max-w-5xl px-4 py-6 outline-none sm:px-6 sm:py-10"
       >
-        {/* Friendly Intro & AI Transparency Card */}
-        <div className="rounded-xl border border-border bg-white p-4 sm:p-5 flex flex-col gap-2 shadow-subtle">
-          <p className="text-sm text-brand-charcoal leading-relaxed">
-            {agent.bio ||
-              `Welcome! Describe what you want in plain English to explore verified Dallas–Fort Worth apartments. No signup is required to search.`}
-          </p>
-          <p className="type-supporting">
-            <strong className="text-brand-charcoal">
-              AI &amp; Pricing Transparency:
-            </strong>{" "}
-            You are chatting with an AI assistant grounded strictly in our property database. All prices and specials are subject to leasing office confirmation.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Conversational Chat Panel */}
-          <div className="lg:col-span-7 space-y-4">
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-brand-blue" />
-                  Describe Your Ideal Apartment
-                </CardTitle>
-                <CardDescription>
-                  Mention move-in month, commute or neighborhood, bedrooms, budget, pets, or parking.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div
-                  ref={chatScrollRef}
-                  role="log"
-                  aria-live="polite"
-                  aria-label="AI Apartment Concierge chat messages"
-                  className="max-h-[380px] overflow-y-auto space-y-3 pr-1 scroll-smooth"
-                >
-                  {messages.map((m, i) => (
-                    <div
-                      key={i}
-                      className={`flex ${
-                        m.role === "renter" ? "justify-end" : "justify-start"
-                      }`}
-                    >
-                      <div
-                        className={`max-w-[88%] rounded-xl px-4 py-2.5 text-sm whitespace-pre-line ${
-                          m.role === "renter"
-                            ? "bg-brand-blue text-white rounded-br-sm"
-                            : "bg-brand-gray/65 text-brand-charcoal border border-border rounded-bl-sm"
-                        }`}
+        <ol className="mb-6 grid grid-cols-3 gap-2 sm:gap-5">
+          {tabs.map((label, i) => (
+            <li
+              key={label}
+              aria-current={step === i ? "step" : undefined}
+              className={
+                "border-t-[3px] pt-2 text-xs font-semibold sm:text-sm " +
+                (step >= i
+                  ? "border-brand-blue text-brand-blue"
+                  : "border-slate-200 text-brand-slate")
+              }
+            >
+              {i + 1}. {label}
+            </li>
+          ))}
+        </ol>
+        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
+          <Card className="min-w-0 p-5 sm:p-7">
+            <fieldset className="min-w-0 space-y-5" disabled={busy}>
+              {step === 0 && (
+                <>
+                  <div>
+                    <h1 className="text-2xl font-bold tracking-tight">
+                      Find your next apartment
+                    </h1>
+                    <p className="mt-1 text-brand-slate">
+                      Start with a city or a budget. No account needed.
+                    </p>
+                  </div>
+                  <div className="flex rounded-xl bg-brand-gray p-1">
+                    {["Quick search", "AI chat"].map((label, i) => (
+                      <button
+                        type="button"
+                        key={label}
+                        aria-pressed={chat === !!i}
+                        onClick={() => {
+                          setChat(!!i);
+                          setError("");
+                        }}
+                        className={
+                          "flex-1 rounded-lg p-2 font-semibold " +
+                          (chat === !!i
+                            ? "bg-white text-brand-blue shadow-sm"
+                            : "text-brand-slate")
+                        }
                       >
-                        {m.role === "assistant" ? (
-                          <span className="block text-[10px] font-semibold uppercase tracking-wider text-brand-blue-hover mb-0.5">
-                            AI Assistant
-                          </span>
-                        ) : null}
-                        {m.content}
-                      </div>
-                    </div>
-                  ))}
-                  {sending ? (
-                    <div className="flex justify-start">
-                      <div className="max-w-[88%] rounded-xl rounded-bl-sm px-4 py-2.5 text-sm bg-brand-gray/65 text-brand-slate border border-border animate-pulse">
-                        <span className="block text-[10px] font-semibold uppercase tracking-wider text-brand-blue-hover mb-0.5">
-                          AI Assistant
-                        </span>
-                        Checking verified DFW communities...
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-
-                {/* Quick Starter Prompts */}
-                {messages.length === 1 ? (
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        sendMessage(
-                          "I’m moving to Dallas in February. I work downtown and want a one-bedroom under $1,500. I need covered parking and a gym."
-                        )
-                      }
-                      className="rounded-lg border border-border bg-brand-gray/45 px-3 py-1.5 text-xs text-brand-charcoal hover:border-brand-blue hover:bg-brand-blue-subtle transition-colors text-left"
-                    >
-                      &ldquo;1BR near Downtown Dallas under $1,500 with covered parking &amp; gym&rdquo;
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        sendMessage(
-                          "Looking for a 2-bedroom in Frisco or Las Colinas under $2,200 with a dog park for March."
-                        )
-                      }
-                      className="rounded-lg border border-border bg-brand-gray/45 px-3 py-1.5 text-xs text-brand-charcoal hover:border-brand-blue hover:bg-brand-blue-subtle transition-colors text-left"
-                    >
-                      &ldquo;2BR in Frisco or Las Colinas under $2,200 with dog park&rdquo;
-                    </button>
+                        {label}
+                      </button>
+                    ))}
                   </div>
-                ) : matches.length > 0 && !sending ? (
-                  <div className="flex flex-wrap gap-2">
-                    {criteria.pet_requirements === null ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => sendMessage("No pets")}
-                          className="rounded-lg border border-border bg-brand-gray/45 px-3 py-1 text-xs text-brand-charcoal hover:border-brand-blue hover:bg-brand-blue-subtle transition-colors"
-                        >
-                          No pets
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => sendMessage("I have 1 dog under 40 lbs")}
-                          className="rounded-lg border border-border bg-brand-gray/45 px-3 py-1 text-xs text-brand-charcoal hover:border-brand-blue hover:bg-brand-blue-subtle transition-colors"
-                        >
-                          1 dog under 40 lbs
-                        </button>
-                      </>
-                    ) : null}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        sendMessage("Which option has the best specials?")
-                      }
-                      className="rounded-lg border border-border bg-brand-gray/45 px-3 py-1 text-xs text-brand-charcoal hover:border-brand-blue hover:bg-brand-blue-subtle transition-colors"
-                    >
-                      Which option has the best specials?
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        sendMessage("Compare parking across these")
-                      }
-                      className="rounded-lg border border-border bg-brand-gray/45 px-3 py-1 text-xs text-brand-charcoal hover:border-brand-blue hover:bg-brand-blue-subtle transition-colors"
-                    >
-                      Compare parking across these
-                    </button>
+                  <div hidden={chat}>
+                    <Preferences criteria={criteria} onSearch={search} />
                   </div>
-                ) : null}
-
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    sendMessage();
-                  }}
-                  className="flex gap-2"
-                >
-                  <Input
-                    aria-label="Describe your apartment housing needs"
-                    placeholder="Type your housing needs or answer a follow-up question..."
-                    value={input}
-                    onChange={(e) => setInput(e.target.value)}
-                    disabled={sending}
-                  />
-                  <Button type="submit" disabled={sending || !input.trim()}>
-                    <Send className="h-4 w-4" />
-                    {sending ? "..." : "Send"}
-                  </Button>
-                </form>
-              </CardContent>
-            </Card>
-
-            {/* Personalized Apartment Recommendations */}
-            {matches.length > 0 ? (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="type-subheading">
-                    Personalized Recommendations ({matches.length})
-                  </h2>
-                  {compareIds.length >= 2 ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      aria-expanded={showCompareModal}
-                      onClick={() => setShowCompareModal((v) => !v)}
+                  {chat && (
+                    <form
+                      className="space-y-4"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        search();
+                      }}
                     >
-                      <Scale className="h-3.5 w-3.5 text-brand-blue" />
-                      {showCompareModal
-                        ? "Hide Side-by-Side"
-                        : `Compare (${compareIds.length})`}
-                    </Button>
-                  ) : null}
-                </div>
-
-                {showCompareModal && comparedMatches.length >= 2 ? (
-                  <Card className="border-brand-blue-border bg-brand-blue-subtle/40">
-                    <CardHeader className="pb-2">
-                      <CardTitle className="text-sm">
-                        Side-by-Side Property Comparison
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      {/* Mobile Comparison Cards */}
-                      <div className="sm:hidden space-y-2.5">
-                        {comparedMatches.map((cm) => (
-                          <div
-                            key={cm.property_id}
-                            className="rounded-lg border border-border bg-white p-3 text-xs space-y-1.5"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-semibold text-brand-charcoal">
-                                {cm.property.property_name}
-                              </span>
-                              <VerificationBadge status={cm.verification_status} />
-                            </div>
-                            <p className="text-brand-slate tabular-nums">
-                              Est. Base Rent:{" "}
-                              <strong className="text-brand-charcoal">
-                                {formatCurrency(cm.property.min_rent)}+
+                      {messages.length > 0 && (
+                        <details>
+                          <summary className="cursor-pointer text-brand-blue">
+                            Previous messages
+                          </summary>
+                          {messages.map((m, i) => (
+                            <p
+                              key={i}
+                              className="my-3 whitespace-pre-wrap break-words"
+                            >
+                              <strong>
+                                {m.role === "renter" ? "You" : "AI assistant"}{" "}
+                                ·{" "}
                               </strong>
+                              {m.content}
                             </p>
-                            <p className="text-brand-slate">
-                              Parking:{" "}
-                              {cm.property.parking_information || "Ask leasing"}
-                            </p>
-                          </div>
-                        ))}
-                      </div>
-
-                      {/* Desktop Comparison Table */}
-                      <div className="hidden sm:block overflow-x-auto">
-                        <table className="min-w-full text-xs divide-y divide-border">
-                          <thead>
-                            <tr className="text-left font-semibold text-brand-slate">
-                              <th className="py-2 pr-3">Community</th>
-                              <th className="py-2 px-3">Est. Base Rent</th>
-                              <th className="py-2 px-3">Parking</th>
-                              <th className="py-2 pl-3">Status</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-border/70">
-                            {comparedMatches.map((cm) => (
-                              <tr key={cm.property_id}>
-                                <td className="py-2 pr-3 font-semibold text-brand-charcoal">
-                                  {cm.property.property_name}
-                                </td>
-                                <td className="py-2 px-3 tabular-nums text-brand-charcoal">
-                                  {formatCurrency(cm.property.min_rent)}+
-                                </td>
-                                <td className="py-2 px-3 text-brand-slate">
-                                  {cm.property.parking_information || "Ask leasing"}
-                                </td>
-                                <td className="py-2 pl-3">
-                                  <VerificationBadge
-                                    status={cm.verification_status}
-                                  />
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ) : null}
-
-                {matches.map((m) => (
-                  <Card key={m.property_id}>
-                    <CardContent className="p-4 sm:p-5 space-y-3">
-                      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                          ))}
+                        </details>
+                      )}
+                      <Label>
+                        Tell the AI assistant what you need
+                        <Textarea
+                          className="mt-2 min-h-32"
+                          placeholder="I need a one-bedroom in Dallas under $1,600 with covered parking."
+                          required
+                          maxLength={2500}
+                          value={message}
+                          onChange={(e) => setMessage(e.target.value)}
+                        />
+                      </Label>
+                      <p className="text-xs text-brand-slate">
+                        Leave out personal contact details. Review the AI’s
+                        interpretation before sharing it.
+                      </p>
+                      <Button className="w-full" disabled={!message.trim()}>
+                        Send and see results <Send size={15} />
+                      </Button>
+                    </form>
+                  )}
+                </>
+              )}
+              {step === 1 && (
+                <>
+                  <button
+                    className="flex items-center gap-2 font-semibold text-brand-blue"
+                    onClick={() => {
+                      setChat(false);
+                      go(0);
+                    }}
+                  >
+                    <ArrowLeft size={16} />
+                    Edit search
+                  </button>
+                  {chat && messages.length > 0 && (
+                    <div className="rounded-xl bg-blue-50 p-4">
+                      <p className="whitespace-pre-wrap break-words">
+                        {messages.at(-1)?.content}
+                      </p>
+                      <button
+                        className="mt-2 font-semibold text-brand-blue"
+                        onClick={() => go(0)}
+                      >
+                        Continue chat
+                      </button>
+                    </div>
+                  )}
+                  <div>
+                    <h1 className="text-2xl font-bold tracking-tight">
+                      {matches.length
+                        ? "Which homes stand out?"
+                        : "No verified matches yet"}
+                    </h1>
+                    <p className="mt-2 text-brand-slate">
+                      {matches.length
+                        ? "Pick up to three to compare and share. Rent shown excludes fees. Your locator can confirm pricing and availability."
+                        : "We don’t have a current floor plan that fits this search. Send your preferences to " +
+                          first +
+                          " for a personal search."}
+                    </p>
+                  </div>
+                  {matches.map((p) => {
+                    const saved = selected.includes(p.id);
+                    return (
+                      <article
+                        key={p.id}
+                        className={
+                          "space-y-3 rounded-xl border p-4 " +
+                          (saved ? "border-brand-blue bg-blue-50/40" : "")
+                        }
+                      >
                         <div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="font-semibold text-brand-charcoal">
-                              {m.property.property_name}
-                            </h3>
-                            <VerificationBadge
-                              status={m.verification_status}
-                              daysSinceVerified={m.property.days_since_verified}
-                            />
-                          </div>
-                          <p className="type-supporting mt-0.5">
-                            {m.property.address}, {m.property.city}
-                            {m.property.neighborhood
-                              ? ` · ${m.property.neighborhood}`
-                              : ""}
+                          <h2 className="text-lg font-bold">
+                            {p.name} {p.demo && "· Demo"}
+                          </h2>
+                          <p className="text-xs text-brand-slate">
+                            {p.address}, {p.city}
                           </p>
                         </div>
-
-                        <div className="text-left sm:text-right shrink-0">
-                          <span className="text-sm font-semibold text-brand-charcoal tabular-nums">
-                            Est. from{" "}
-                            {formatCurrency(
-                              m.matching_floor_plans[0]?.pricing_min ??
-                                m.property.min_rent
-                            )}
-                            /mo
-                          </span>
-                          <span className="block text-[11px] text-muted-foreground">
-                            Non-guaranteed estimate
-                          </span>
-                        </div>
-                      </div>
-
-                      <p className="text-xs text-brand-slate leading-relaxed">
-                        {m.match_explanation}
-                      </p>
-
-                      {m.mismatch_reasons.length > 0 ? (
-                        <p className="rounded-md bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-xs text-amber-950">
-                          <strong>Heads-up:</strong>{" "}
-                          {m.mismatch_reasons.join(" · ")}
-                        </p>
-                      ) : null}
-
-                      <div className="flex flex-wrap gap-1.5">
-                        {m.property.amenities.slice(0, 5).map((a) => (
-                          <Badge key={a} variant="default">
-                            {a}
-                          </Badge>
+                        {p.plans.map((plan, index) => (
+                          <div
+                            key={index}
+                            className="flex flex-wrap justify-between gap-2 border-t pt-3"
+                          >
+                            <div>
+                              <strong>{plan.name}</strong>
+                              <p className="text-xs text-brand-slate">
+                                {layout(plan)}
+                              </p>
+                            </div>
+                            <strong>
+                              {plan.rent
+                                ? "From " + formatCurrency(plan.rent) + "/mo"
+                                : "Check rent"}
+                            </strong>
+                          </div>
                         ))}
-                      </div>
-
-                      <div className="pt-2.5 border-t border-border/70 flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <label
-                          htmlFor={`cmp_${m.property_id}`}
-                          className="inline-flex items-center gap-2 cursor-pointer text-brand-charcoal font-medium"
-                        >
-                          <Checkbox
-                            id={`cmp_${m.property_id}`}
-                            checked={compareIds.includes(m.property_id)}
-                            onChange={() => toggleCompare(m.property_id)}
-                          />
-                          Compare
-                        </label>
-
-                        <div className="flex items-center gap-3">
-                          {m.property.website_url ? (
-                            <a
-                              href={m.property.website_url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 text-brand-slate hover:text-brand-charcoal"
-                            >
-                              Website <ExternalLink className="h-3 w-3" />
-                            </a>
-                          ) : null}
-                          <button
-                            type="button"
-                            onClick={() => setTourPropertyId(m.property_id)}
-                            className="inline-flex items-center gap-1 font-semibold text-brand-blue-hover hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue"
-                          >
-                            <CalendarClock className="h-3.5 w-3.5" />
-                            Request Tour
-                          </button>
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
-            ) : null}
-          </div>
-
-          {/* Right Column: Extracted Preferences + Consented Locator Connection / Tour Request */}
-          <div className="lg:col-span-5 space-y-4">
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-sm">
-                  Your Live Search Summary
-                </CardTitle>
-                <CardDescription className="text-xs">
-                  Updates automatically as you chat
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="text-xs space-y-1.5 text-brand-slate">
-                <p>
-                  <strong className="text-brand-charcoal">Areas:</strong>{" "}
-                  {[
-                    ...criteria.preferred_neighborhoods,
-                    ...criteria.preferred_cities,
-                  ].join(", ") || "Open across DFW"}
-                </p>
-                {criteria.commute_destination ? (
-                  <p>
-                    <strong className="text-brand-charcoal">Commute:</strong>{" "}
-                    {criteria.commute_destination}
-                  </p>
-                ) : null}
-                <p>
-                  <strong className="text-brand-charcoal">Layout:</strong>{" "}
-                  {criteria.bedroom_count !== null
-                    ? criteria.bedroom_count === 0
-                      ? "Studio"
-                      : `${criteria.bedroom_count} Bedroom`
-                    : "Not specified yet"}
-                </p>
-                {criteria.bathroom_count !== null ? (
-                  <p>
-                    <strong className="text-brand-charcoal">Bathrooms:</strong>{" "}
-                    {criteria.bathroom_count} Bath
-                  </p>
-                ) : null}
-                <p>
-                  <strong className="text-brand-charcoal">Max Budget:</strong>{" "}
-                  {criteria.budget_max
-                    ? `$${criteria.budget_max.toLocaleString()}/mo`
-                    : "Not specified yet"}
-                </p>
-                <p>
-                  <strong className="text-brand-charcoal">Move-In:</strong>{" "}
-                  {criteria.move_in_date || "Flexible"}
-                </p>
-                {criteria.parking_requirements ? (
-                  <p>
-                    <strong className="text-brand-charcoal">Parking:</strong>{" "}
-                    {criteria.parking_requirements}
-                  </p>
-                ) : null}
-                {criteria.pet_requirements ? (
-                  <p>
-                    <strong className="text-brand-charcoal">Pets:</strong>{" "}
-                    {criteria.pet_requirements}
-                  </p>
-                ) : null}
-                {criteria.amenities.length > 0 ? (
-                  <p>
-                    <strong className="text-brand-charcoal">Amenities:</strong>{" "}
-                    {criteria.amenities.join(", ")}
-                  </p>
-                ) : null}
-                {criteria.lifestyle_preferences ? (
-                  <p>
-                    <strong className="text-brand-charcoal">Lifestyle:</strong>{" "}
-                    {criteria.lifestyle_preferences}
-                  </p>
-                ) : null}
-              </CardContent>
-            </Card>
-
-            <Card className="border-brand-blue-border">
-              <CardHeader>
-                <CardTitle className="text-base">
-                  Connect with {agent.full_name} &amp; Request Tours
-                </CardTitle>
-                <CardDescription>
-                  Save your shortlist, verify today&apos;s live leasing specials, or request property tours (100% free for renters).
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                {leadSubmitted ? (
-                  <div className="space-y-4">
-                    <StatusBanner
-                      variant="success"
-                      title="You're one step closer to your next apartment!"
-                    >
-                      <p className="text-xs leading-relaxed">
-                        {agent.full_name} has received your preferences and shortlist
-                        {confirmationEmailSent
-                          ? ` — and we just sent a confirmation summary to ${email}.`
-                          : "."}
-                      </p>
-                    </StatusBanner>
-
-                    <div className="rounded-lg border border-brand-blue-border bg-brand-blue-subtle/60 p-3.5 text-xs text-brand-charcoal space-y-1.5">
-                      <p className="font-semibold flex items-center gap-1.5">
-                        <Clock className="h-3.5 w-3.5 text-brand-blue shrink-0" />
-                        Expect a text or email within 24 hours
-                      </p>
-                      <p className="text-brand-slate leading-relaxed">
-                        Not seeing a message? Check your email spam folder or unknown sender filter in your messaging app.
-                      </p>
-                    </div>
-
-                    <div className="space-y-2">
-                      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                        What to expect next
-                      </p>
-                      <ol className="space-y-2 text-xs text-brand-slate">
-                        <li className="flex items-start gap-2.5">
-                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-charcoal text-[10px] font-semibold text-white">
-                            1
-                          </span>
-                          <span>
-                            <strong className="text-brand-charcoal">Live verification:</strong>{" "}
-                            {agent.full_name} confirms current pricing, specials, and fees directly with leasing offices.
-                          </span>
-                        </li>
-                        <li className="flex items-start gap-2.5">
-                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-charcoal text-[10px] font-semibold text-white">
-                            2
-                          </span>
-                          <span>
-                            <strong className="text-brand-charcoal">Curated shortlist:</strong>{" "}
-                            You receive a mobile-friendly comparison report tailored to your priorities.
-                          </span>
-                        </li>
-                        <li className="flex items-start gap-2.5">
-                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-charcoal text-[10px] font-semibold text-white">
-                            3
-                          </span>
-                          <span>
-                            <strong className="text-brand-charcoal">Tours &amp; move-in support:</strong>{" "}
-                            Scheduled tours, smooth application guidance, and a stress-free move-in checklist.
-                          </span>
-                        </li>
-                      </ol>
-                    </div>
-
-                    <div className="space-y-2 pt-2 border-t border-border">
-                      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                        <BookOpen className="h-3.5 w-3.5 text-brand-blue" />
-                        Helpful guides while you wait
-                      </p>
-                      <div className="grid grid-cols-1 gap-2">
-                        <Link
-                          href="/guides/move-in-checklist"
-                          target="_blank"
-                          rel="noreferrer"
-                          className="group flex items-center justify-between rounded-lg border border-border bg-brand-gray/35 px-3 py-2 text-xs transition-colors hover:border-brand-blue hover:bg-brand-blue-subtle/50"
-                        >
-                          <span>
-                            <strong className="text-brand-charcoal block">
-                              The Move-In Checklist
-                            </strong>
-                            <span className="text-muted-foreground">
-                              Documents, screening &amp; hidden fees
-                            </span>
-                          </span>
-                          <ArrowRight className="h-3.5 w-3.5 text-brand-slate group-hover:text-brand-blue shrink-0" />
-                        </Link>
-                        <Link
-                          href="/guides/total-rent-budget"
-                          target="_blank"
-                          rel="noreferrer"
-                          className="group flex items-center justify-between rounded-lg border border-border bg-brand-gray/35 px-3 py-2 text-xs transition-colors hover:border-brand-blue hover:bg-brand-blue-subtle/50"
-                        >
-                          <span>
-                            <strong className="text-brand-charcoal block">
-                              Building a Total Rent Budget
-                            </strong>
-                            <span className="text-muted-foreground">
-                              All monthly costs beyond base rent
-                            </span>
-                          </span>
-                          <ArrowRight className="h-3.5 w-3.5 text-brand-slate group-hover:text-brand-blue shrink-0" />
-                        </Link>
-                        <Link
-                          href="/guides/leasing-specials"
-                          target="_blank"
-                          rel="noreferrer"
-                          className="group flex items-center justify-between rounded-lg border border-border bg-brand-gray/35 px-3 py-2 text-xs transition-colors hover:border-brand-blue hover:bg-brand-blue-subtle/50"
-                        >
-                          <span>
-                            <strong className="text-brand-charcoal block">
-                              Lower Your Monthly Rent
-                            </strong>
-                            <span className="text-muted-foreground">
-                              Net effective rent calculator &amp; specials
-                            </span>
-                          </span>
-                          <ArrowRight className="h-3.5 w-3.5 text-brand-slate group-hover:text-brand-blue shrink-0" />
-                        </Link>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-border text-xs">
-                      {agent.phone ? (
-                        <a
-                          href={`tel:${agent.phone}`}
-                          className="inline-flex items-center gap-1 font-semibold text-brand-blue-hover hover:underline"
-                        >
-                          <Phone className="h-3.5 w-3.5" />
-                          Call/Text {agent.phone}
-                        </a>
-                      ) : null}
-                      <a
-                        href={`mailto:${agent.email}`}
-                        className="inline-flex items-center gap-1 font-semibold text-brand-blue-hover hover:underline"
-                      >
-                        <Mail className="h-3.5 w-3.5" />
-                        Email {agent.full_name.split(" ")[0]}
-                      </a>
-                    </div>
-                  </div>
-                ) : (
-                  <form onSubmit={handleLeadSubmit} className="space-y-3.5">
-                    {leadError ? (
-                      <StatusBanner variant="error">{leadError}</StatusBanner>
-                    ) : null}
-
-                    <div>
-                      <Label htmlFor="r_name">Your Name *</Label>
-                      <Input
-                        id="r_name"
-                        required
-                        placeholder="Alex Morgan"
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div>
-                        <Label htmlFor="r_email">Email *</Label>
-                        <Input
-                          id="r_email"
-                          type="email"
-                          required
-                          placeholder="alex@example.com"
-                          value={email}
-                          onChange={(e) => setEmail(e.target.value)}
-                        />
-                      </div>
-                      <div>
-                        <Label htmlFor="r_phone">Mobile Phone</Label>
-                        <Input
-                          id="r_phone"
-                          type="tel"
-                          placeholder="(214) 555-0190"
-                          value={phone}
-                          onChange={(e) => setPhone(e.target.value)}
-                        />
-                      </div>
-                    </div>
-
-                    {matches.length > 0 ? (
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div>
-                          <Label htmlFor="r_tour_prop">
-                            Optional Tour Property
-                          </Label>
-                          <Select
-                            id="r_tour_prop"
-                            className="text-xs"
-                            value={tourPropertyId}
-                            onChange={(e) => setTourPropertyId(e.target.value)}
-                          >
-                            <option value="">Just send verified shortlist</option>
-                            {matches.map((m) => (
-                              <option key={m.property_id} value={m.property_id}>
-                                {m.property.property_name}
-                              </option>
+                        {p.amenities.length > 0 && (
+                          <p className="text-xs text-brand-slate">
+                            {p.amenities.slice(0, 5).join(" · ")}
+                          </p>
+                        )}
+                        {(p.warnings.length > 0 || p.pets || p.parking) && (
+                          <details className="text-xs leading-5">
+                            <summary className="cursor-pointer font-medium">
+                              Details to confirm
+                            </summary>
+                            {p.pets && <p>Pets · {p.pets}</p>}
+                            {p.parking && <p>Parking · {p.parking}</p>}
+                            {p.warnings.map((w) => (
+                              <p key={w}>{w}</p>
                             ))}
-                          </Select>
+                          </details>
+                        )}
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            size="sm"
+                            variant={saved ? "default" : "outline"}
+                            aria-pressed={saved}
+                            disabled={!saved && picks.length === 3}
+                            onClick={() =>
+                              setSelected(
+                                saved
+                                  ? selected.filter((id) => id !== p.id)
+                                  : [...selected, p.id],
+                              )
+                            }
+                          >
+                            <Heart
+                              size={15}
+                              fill={saved ? "currentColor" : "none"}
+                            />
+                            {saved ? "Picked" : "Pick home"}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant={tour === p.id ? "dark" : "outline"}
+                            aria-pressed={tour === p.id}
+                            onClick={() =>
+                              requestTour(tour === p.id ? "" : p.id)
+                            }
+                          >
+                            <CalendarDays size={15} />
+                            {tour === p.id ? "Remove tour" : "Request tour"}
+                          </Button>
                         </div>
-                        <div>
-                          <Label htmlFor="r_tour_date">Preferred Tour Date</Label>
+                      </article>
+                    );
+                  })}
+                  {picks.length > 1 && <Compare picks={picks} />}
+                  {requested && (
+                    <p>
+                      Tour preference · <strong>{requested.name}</strong>.
+                      Choose your preferred date next.
+                    </p>
+                  )}
+                  <Button size="lg" className="w-full" onClick={() => go(2)}>
+                    {picks.length || tour
+                      ? "Review request"
+                      : "Ask for a personal search"}
+                    <ArrowRight size={17} />
+                  </Button>
+                </>
+              )}
+              {step === 2 && (
+                <>
+                  <button
+                    className="flex items-center gap-2 font-semibold text-brand-blue"
+                    onClick={() => go(1)}
+                  >
+                    <ArrowLeft size={16} />
+                    Back to results
+                  </button>
+                  <h1 className="text-2xl font-bold tracking-tight">
+                    Share with {agent.full_name}
+                  </h1>
+                  <form onSubmit={send} className="space-y-4">
+                    {picks.length > 0 && (
+                      <p>
+                        Your picks ·{" "}
+                        <strong>{picks.map((p) => p.name).join(", ")}</strong>
+                      </p>
+                    )}
+                    {requested && (
+                      <div className="space-y-2 rounded-xl bg-blue-50 p-4">
+                        <Label>
+                          Preferred tour date at {requested.name}
                           <Input
-                            id="r_tour_date"
+                            className="mt-2"
                             type="date"
-                            value={tourDate}
-                            onChange={(e) => setTourDate(e.target.value)}
+                            min={today}
+                            required
+                            value={date}
+                            onChange={(e) => setDate(e.target.value)}
                           />
-                        </div>
+                        </Label>
+                        <p className="text-xs">
+                          This is a request. {first} will need to confirm a
+                          time.
+                        </p>
                       </div>
-                    ) : null}
-
-                    <label
-                      htmlFor="r_consent"
-                      className="flex items-start gap-2.5 rounded-lg border border-border bg-brand-gray/45 p-3 text-xs text-brand-slate cursor-pointer"
-                    >
-                      <Checkbox
-                        id="r_consent"
-                        className="mt-0.5"
-                        checked={consentChecked}
-                        onChange={(e) => setConsentChecked(e.target.checked)}
-                      />
-                      <span>{DEFAULT_CONSENT_COPY}</span>
-                    </label>
-
-                    <Button
-                      type="submit"
-                      className="w-full"
-                      disabled={submittingLead}
-                    >
-                      {submittingLead
-                        ? "Sending..."
-                        : tourPropertyId
-                        ? "Send Preferences & Request Tour"
-                        : "Send My Preferences to Locator"}
+                    )}
+                    {["fullName", "email", "phone"].map((k, i) => (
+                      <Label key={k}>
+                        {["Full name", "Email", "Phone (optional)"][i]}
+                        <Input
+                          className="mt-1.5 text-base sm:text-sm"
+                          type={["text", "email", "tel"][i]}
+                          autoComplete={["name", "email", "tel"][i]}
+                          required={i !== 2}
+                          minLength={i === 0 ? 2 : undefined}
+                          maxLength={[120, 254, 30][i]}
+                          value={contact[k as keyof typeof contact]}
+                          onChange={(e) =>
+                            setContact({ ...contact, [k]: e.target.value })
+                          }
+                        />
+                      </Label>
+                    ))}
+                    <Label className="flex items-start gap-3 font-normal leading-5">
+                      <Checkbox name="consent" required className="mt-0.5" />
+                      <span>{consentText}</span>
+                    </Label>
+                    <Button size="lg" className="w-full">
+                      Send request <Send size={16} />
                     </Button>
                   </form>
-                )}
-              </CardContent>
-            </Card>
-          </div>
+                  {(picks.length > 0 || tour) && (
+                    <button
+                      onClick={() => {
+                        setSelected([]);
+                        requestTour("");
+                        setError("");
+                      }}
+                      className="text-brand-blue"
+                    >
+                      Clear picks and tour
+                    </button>
+                  )}
+                </>
+              )}
+              {step === 3 && (
+                <>
+                  <CheckCircle2 size={38} className="text-brand-blue" />
+                  <h1 className="text-2xl font-bold">Request received</h1>
+                  <p>
+                    Your search is in {first}’s inbox.
+                    {emailSent && " Check your email for a copy."}
+                  </p>
+                  {requested && (
+                    <p className="rounded-xl bg-blue-50 p-4">
+                      You requested a tour of {requested.name} for {date}.{" "}
+                      <strong>No tour is booked yet.</strong> Wait for {first}{" "}
+                      to confirm the date and time.
+                    </p>
+                  )}
+                  <div className="space-y-2 border-t pt-4">
+                    <h2 className="font-bold">Plan your move</h2>
+                    {[
+                      ["move-in-checklist", "Move-in checklist"],
+                      ["total-rent-budget", "Estimate your monthly costs"],
+                      ["leasing-specials", "Understand leasing specials"],
+                    ].map(([slug, label]) => (
+                      <Link
+                        className="block text-brand-blue"
+                        key={slug}
+                        href={"/guides/" + slug}
+                      >
+                        {label} →
+                      </Link>
+                    ))}
+                  </div>
+                </>
+              )}
+            </fieldset>
+            {busy && (
+              <p role="status" className="mt-3">
+                {step === 2 ? "Sending request…" : "Checking floor plans…"}
+              </p>
+            )}
+            {error && (
+              <p role="alert" className="mt-3 font-medium text-red-700">
+                {error}
+              </p>
+            )}
+          </Card>
+          <aside className="min-w-0 space-y-4">
+            <div className="rounded-2xl bg-brand-charcoal p-6 text-white">
+              <p className="mb-3 text-xs font-semibold uppercase tracking-widest text-blue-200">
+                {step === 0 ? "Your locator" : "Your search"}
+              </p>
+              {step === 0 ? (
+                <>
+                  <h2 className="text-xl font-semibold">{agent.full_name}</h2>
+                  <p className="mt-3 leading-6 text-slate-200">
+                    {agent.bio ||
+                      "Compare current floor plans and send me your favorites. I can check details and coordinate tours with each community."}
+                  </p>
+                </>
+              ) : (
+                <dl className="space-y-3">
+                  {summary.map((item) => (
+                    <div key={item.label}>
+                      <dt className="text-xs text-slate-300">{item.label}</dt>
+                      <dd className="break-words font-semibold">
+                        {item.value}
+                      </dd>
+                    </div>
+                  ))}
+                  {picks.length > 0 && (
+                    <div>
+                      <dt className="text-xs text-slate-300">
+                        Your picks · {picks.length}/3
+                      </dt>
+                      <dd>{picks.map((p) => p.name).join(", ")}</dd>
+                    </div>
+                  )}
+                </dl>
+              )}
+            </div>
+            <p className="px-2 text-xs leading-5 text-brand-slate">
+              Only current, verified floor plans appear here. You can ask{" "}
+              {first} to search for more options even if you don’t pick a home.
+            </p>
+          </aside>
         </div>
       </main>
       <TrecComplianceFooter agent={agent} />

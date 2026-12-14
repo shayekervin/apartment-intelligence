@@ -7,14 +7,14 @@ import { conciergeLeadCaptureSchema } from "@/lib/validations/schemas";
 
 export async function POST(
   request: Request,
-  context: { params: Promise<{ agentSlug: string }> }
+  context: { params: Promise<{ agentSlug: string }> },
 ) {
   const ip = getClientIp(request);
   const limit = checkRateLimit(`concierge-lead:${ip}`, 10, 60_000);
   if (!limit.allowed) {
     return NextResponse.json(
       { error: "Too many submissions. Please wait a minute and try again." },
-      { status: 429 }
+      { status: 429 },
     );
   }
 
@@ -29,11 +29,11 @@ export async function POST(
             parsed.error.issues[0]?.message ||
             "Please complete required contact and consent fields.",
         },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
-    const saved = await capturePublicConciergeLead({
+    await capturePublicConciergeLead({
       agentSlug,
       fullName: parsed.data.fullName,
       email: parsed.data.email,
@@ -42,6 +42,7 @@ export async function POST(
       consentText: parsed.data.consentText,
       criteria: parsed.data.criteria,
       transcript: parsed.data.transcript || null,
+      shortlistIds: parsed.data.shortlistIds,
       requestedTourPropertyId: parsed.data.requestedTourPropertyId || null,
       preferredTourDate: parsed.data.preferredTourDate || null,
     });
@@ -71,8 +72,8 @@ export async function POST(
     }
 
     return NextResponse.json(
-      { ok: true, ...saved, confirmationEmail },
-      { status: 201 }
+      { ok: true, confirmationEmail: { sent: confirmationEmail.sent } },
+      { status: 201 },
     );
   } catch (err) {
     const message =

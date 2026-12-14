@@ -350,6 +350,7 @@ export const conciergeLeadCaptureSchema = z.object({
   consentText: z.string().trim().min(10).max(800),
   criteria: extractedPreferencesSchema,
   transcript: z.string().max(12000).optional().nullable(),
+  shortlistIds: z.array(z.string().uuid()).max(3).default([]),
   requestedTourPropertyId: z.string().uuid().optional().nullable().or(z.literal("")),
   preferredTourDate: z.string().max(80).optional().nullable(),
 });
