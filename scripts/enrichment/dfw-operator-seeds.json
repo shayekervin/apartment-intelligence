@@ -488,6 +488,19 @@
         "https://www.weidner.com/locations-map"
       ],
       "candidate_urls": []
+    },
+    {
+      "operator": "simpson-housing",
+      "regional_source": "https://www.simpsonpropertygroup.com/apartments/dallas-texas",
+      "other_official_context": [],
+      "candidate_urls": [
+        "https://www.simpsonpropertygroup.com/apartments/dallas-texas/icon-at-ross-dallas",
+        "https://www.simpsonpropertygroup.com/apartments/dallas-texas/skyhouse-dallas-victory-park-downtown",
+        "https://www.simpsonpropertygroup.com/apartments/dallas-texas/strata-dallas",
+        "https://www.simpsonpropertygroup.com/apartments/richardson-texas/brick-row-apartments-downtown-plano",
+        "https://www.simpsonpropertygroup.com/apartments/grapevine-texas/montelena-grapevine",
+        "https://www.simpsonpropertygroup.com/apartments/mckinney-texas/villas-at-stonebridge-ranch"
+      ]
     }
   ]
 }

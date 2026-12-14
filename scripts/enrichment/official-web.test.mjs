@@ -42,3 +42,11 @@ test("UDR accepts nested first-party property details only on a property page",(
  assert.equal(extract(html,"https://"+host+prefix,rules,date).record,undefined);
  assert.equal(extract(html,url+"apartments-pricing/",rules,date).record,undefined);
 });
+test("Simpson requires the exact property identity and a matching public leasing phone",()=>{
+ const host="www.simpsonpropertygroup.com",prefix="/apartments/", url="https://"+host+prefix+"dallas-texas/example";
+ const json=JSON.stringify({"@type":"ApartmentComplex","@id":url,name:"Example",address:{streetAddress:"123 Example Rd",addressLocality:"Dallas",addressRegion:"TX",postalCode:"75201"},telephone:"(214) 555-0100"});
+ const f=(phone,u=url)=>extract('<script type="application/ld+json">'+json+'</script><a href="tel:'+phone+'"></a>',u,[{host,prefix}],"2026-12-13");
+ assert.equal(f("12145550100").record?.operator_brand,"Simpson Housing");
+ assert.equal(f("12145550101").record,undefined);
+ assert.equal(f("12145550100",url+"-wrong").record,undefined);
+});

@@ -7,7 +7,7 @@ import {isDfwCity,officialWebsite,rpmDirectory} from "./rpm-directory.mjs";
 const weidnerDirectory="https://www.weidner.com/tx/apartments";
 const operators={
  "www.weidner.com":"Weidner Apartment Homes",
- "www.udr.com":"UDR","cortland.com":"Cortland","www.camdenliving.com":"Camden","www.amli.com":"AMLI Residential",
+ "www.simpsonpropertygroup.com":"Simpson Housing","www.udr.com":"UDR","cortland.com":"Cortland","www.camdenliving.com":"Camden","www.amli.com":"AMLI Residential",
  "www.maac.com":"MAA","www.greystar.com":"Greystar","www.willowbridgepc.com":"Willow Bridge Property Company",
  "rpmliving.com":"RPM Living","www.gables.com":"Gables Residential","bellpartnersinc.com":"Bell Partners","livebh.com":"BH Management","www.zrsapartments.com":"ZRS Management",
 };

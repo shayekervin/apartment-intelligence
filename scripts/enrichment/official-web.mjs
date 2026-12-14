@@ -26,7 +26,7 @@ export function extract(html,url,rules,checkedOn) {
   const clean=(v,max)=>typeof v==="string" && v.trim().length<=max && !/[<>{}\r\n]/.test(v) ? v.trim() : "";
   const candidates=[];
   const host=new URL(source).hostname;
-  const brands={"www.udr.com":"UDR","cortland.com":"Cortland","www.camdenliving.com":"Camden","www.amli.com":"AMLI Residential","www.maac.com":"MAA","www.greystar.com":"Greystar","www.willowbridgepc.com":"Willow Bridge Property Company","www.gables.com":"Gables Residential","bellpartnersinc.com":"Bell Partners","livebh.com":"BH Management","www.zrsapartments.com":"ZRS Management"};
+  const brands={"www.simpsonpropertygroup.com":"Simpson Housing","www.udr.com":"UDR","cortland.com":"Cortland","www.camdenliving.com":"Camden","www.amli.com":"AMLI Residential","www.maac.com":"MAA","www.greystar.com":"Greystar","www.willowbridgepc.com":"Willow Bridge Property Company","www.gables.com":"Gables Residential","bellpartnersinc.com":"Bell Partners","livebh.com":"BH Management","www.zrsapartments.com":"ZRS Management"};
   const footerZip=host==="cortland.com"?html.match(/class=["']footer__contact-text["'][^>]*data-property-zip=["'](\d{5})["']/i)?.[1]:null;
   const phoneLinks=host==="cortland.com"?[...new Set([...html.matchAll(/href=["']tel:([0-9]{10})["']/gi)].map(m=>m[1]))]:[];
   if(host==="www.willowbridgepc.com"){
@@ -60,6 +60,7 @@ export function extract(html,url,rules,checkedOn) {
     if(types.includes("ApartmentComplex") || (host==="www.greystar.com" && types.includes("LodgingBusiness") && node.brand?.name==="Greystar" && source.endsWith("/p_"+node.identifier))){
       // UDR also embeds non-property structured objects on its detail pages.
       if(host==="www.udr.com" && !/^\/dallas-apartments\/[a-z0-9-]+\/[a-z0-9-]+\/$/.test(new URL(source).pathname))return;
+      if(host==="www.simpsonpropertygroup.com" && (!/^\/apartments\/[a-z0-9-]+-texas\/[a-z0-9-]+$/.test(new URL(source).pathname) || node["@id"]!==source))return;
       const a=node.address;
       if(!a || typeof a!=="object" || Array.isArray(a)) return;
       const name=maaName||clean(node.name,150),address=clean(a.streetAddress,200),city=clean(maaVisible?.[2]??a.addressLocality,80),zip=clean(a.postalCode||footerZip,10).match(/^\d{5}(?:-\d{4})?$/)?.[0]?.slice(0,5);
@@ -67,6 +68,10 @@ export function extract(html,url,rules,checkedOn) {
       const country=typeof a.addressCountry==="object"?a.addressCountry?.name:a.addressCountry;
       if(country && !/^(US|USA|United States(?: of America)?)$/i.test(String(country)))return;
       const raw=clean(phoneLinks.length===1?phoneLinks[0]:node.telephone,40).replace(/[^\d]/g,"");
+      if(host==="www.simpsonpropertygroup.com"){
+        const visible=new Set([...html.matchAll(/href=["']tel:([^"']+)/gi)].map(m=>m[1].replace(/[^\d]/g,"").replace(/^1(?=\d{10}$)/,"")));
+        if(![...visible].includes(raw.replace(/^1(?=\d{10}$)/,"")))return;
+      }
       const phone=/^1?[2-9]\d{2}[2-9]\d{6}$/.test(raw)?"+1"+raw.slice(-10):null;
       candidates.push({property_name:name,address,city,state:"TX",postal_code:zip,phone,website_url:source,operator_brand:brands[host]??null,source_url:source,source_type:"official_community_website",checked_on:checkedOn,phone_type:phone?"published leasing contact; not phone-confirmed":null,review_status:"held"});
     }
