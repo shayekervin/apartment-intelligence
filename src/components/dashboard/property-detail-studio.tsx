@@ -1,5 +1,6 @@
 "use client";
 
+import { RateHistory } from "./rate-history";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -745,12 +746,13 @@ export function PropertyDetailStudio({
             </CardContent>
           </Card>
 
+          <RateHistory key={property.id} id={property.id} />
           {/* Private Locator-Only Commission & Guest-Card Rules */}
           <Card className="border-brand-charcoal/25">
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between gap-2">
                 <CardTitle className="text-sm">
-                  Locator Commission &amp; Guest-Card Rules
+                  Unverified notes &amp; guest-card rules
                 </CardTitle>
                 <Badge variant="charcoal">Agents Only</Badge>
               </div>
