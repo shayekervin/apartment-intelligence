@@ -67,6 +67,7 @@ export function AiSearchWorkspace({
   const [commuteDest, setCommuteDest] = useState(
     initialCriteria?.commute_destination || ""
   );
+  const [basis, setBasis] = useState<"BASE"|"TOTAL">(initialCriteria?.budget_basis ?? "BASE");
   const [budgetMax, setBudgetMax] = useState(
     initialCriteria?.budget_max ? String(initialCriteria.budget_max) : ""
   );
@@ -119,6 +120,7 @@ export function AiSearchWorkspace({
         .map((s) => s.trim())
         .filter(Boolean),
       commute_destination: commuteDest.trim() || null,
+      budget_basis: basis,
       budget_max: budgetMax ? Number(budgetMax) : null,
       bedroom_count: bedrooms !== "" ? Number(bedrooms) : null,
       bathroom_count: bathrooms !== "" ? Number(bathrooms) : null,
@@ -136,6 +138,7 @@ export function AiSearchWorkspace({
     setCities(c.preferred_cities.join(", "));
     setNeighborhoods(c.preferred_neighborhoods.join(", "));
     setCommuteDest(c.commute_destination || "");
+    if (c.budget_basis) setBasis(c.budget_basis);
     setBudgetMax(c.budget_max !== null ? String(c.budget_max) : "");
     setBedrooms(c.bedroom_count !== null ? String(c.bedroom_count) : "");
     setBathrooms(c.bathroom_count !== null ? String(c.bathroom_count) : "");
@@ -369,6 +372,11 @@ export function AiSearchWorkspace({
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div>
+                <Label htmlFor="basis">Budget includes</Label>
+                <Select id="basis" value={basis} onChange={e=>setBasis(e.target.value==="TOTAL"?"TOTAL":"BASE")}>
+                  <option value="BASE">Base rent</option>
+                  <option value="TOTAL">Rent + required monthly fees</option>
+                </Select>
                 <Label htmlFor="ai_budget">Max Budget ($/mo)</Label>
                 <Input
                   id="ai_budget"
@@ -555,7 +563,7 @@ export function AiSearchWorkspace({
                           ) : (
                             <Badge variant="amber">
                               <AlertTriangle className="h-3 w-3" />
-                              Has Requirement Mismatch
+                              {m.fit_status ?? "Has Requirement Mismatch"}
                             </Badge>
                           )}
                           {m.property.locator_notes ? (
@@ -610,7 +618,7 @@ export function AiSearchWorkspace({
                       <div className="flex flex-wrap gap-2">
                         {m.matching_floor_plans.map((fp) => (
                           <div
-                            key={fp.id}
+                            key={JSON.stringify([fp.id,fp.quote])}
                             className="rounded-lg border border-border bg-brand-gray-canvas px-3 py-1.5 text-xs text-brand-slate"
                           >
                             <span className="font-semibold text-brand-charcoal">
@@ -624,7 +632,11 @@ export function AiSearchWorkspace({
                               fp.pricing_max !== fp.pricing_min
                                 ? `–${formatCurrency(fp.pricing_max)}`
                                 : ""}
-                              /mo est.
+                              /mo base
+                              {fp.quote?.unit && " · Unit "+fp.quote.unit}
+                              {fp.quote?.months && " · "+fp.quote.months+" months"}
+                              {fp.quote?.ready && " · Ready "+fp.quote.ready}
+                              {fp.quote?.fees != null ? " · $"+fp.quote.fees+" fees · $"+(Number(fp.pricing_min)+fp.quote.fees).toFixed(2)+" total/mo" : " · Fees unknown"}
                             </span>{" "}
                             ({fp.availability_status})
                           </div>

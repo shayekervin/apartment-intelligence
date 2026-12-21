@@ -36,11 +36,22 @@ import {
 import { centralInput, tourInstant, tourLabel } from "@/lib/tour-time";
 import type { ClientRecord, TourRecord, TourStatus } from "@/types/domain";
 
+type Method = "SEND" | "ESCORT";
+function ReferralSelect({methods,initial}:{methods:Method[];initial?:Method|null}) {
+  return <Label>Referral
+    <Select name="referral_method" defaultValue={initial ?? ""} required={!!initial}>
+      <option value="">{initial ? "Recheck permission" : "Internal only · no referral"}</option>
+      {methods.map(m=><option key={m} value={m}>{m==="SEND"?"Send":"Escort"}</option>)}
+    </Select>
+  </Label>;
+}
 function TourActions({
+  methods,
   tour,
   linked,
   onSave,
 }: {
+  methods: Method[];
   tour: TourRecord;
   linked?: string;
   onSave: (t: TourRecord) => void;
@@ -79,7 +90,8 @@ function TourActions({
       );
       if (Date.parse(scheduled_at) <= Date.now())
         throw Error("Choose a future appointment.");
-      void update({ scheduled_at, status: "CONFIRMED" });
+      const method = values.get("referral_method");
+      void update({ scheduled_at, status: "CONFIRMED", referral_method:method==="SEND"||method==="ESCORT"?method:undefined });
     } catch (err) {
       setError((err as Error).message);
     }
@@ -106,6 +118,7 @@ function TourActions({
               defaultValue={requested ? "" : original.slice(11)}
             />
           </Label>
+          <ReferralSelect methods={methods} initial={tour.referral_method}/>
           <Button size="sm" type="submit">
             {requested ? "Confirm tour" : "Save time"}
           </Button>
@@ -198,7 +211,7 @@ export function ToursManager({
   initialTours: TourRecord[];
   linkedDeals: Record<string, string>;
   clients: ClientRecord[];
-  properties: Array<{ id: string; property_name: string; city: string }>;
+  properties: Array<{ id: string; property_name: string; city: string; methods:Method[] }>;
 }) {
   const router = useRouter();
   const [tours, setTours] = useState(initialTours);
@@ -231,6 +244,7 @@ export function ToursManager({
     }
     setSaving(true);
     try {
+      const method = new FormData(e.currentTarget as HTMLFormElement).get("referral_method");
       const instant = tourInstant(scheduledAt);
       if (Date.parse(instant) <= Date.now())
         throw Error("Choose a future appointment.");
@@ -240,6 +254,7 @@ export function ToursManager({
         body: JSON.stringify({
           client_id: clientId,
           property_id: propertyId,
+          referral_method: method || undefined,
           scheduled_at: instant,
           status: "CONFIRMED",
           leasing_contact_name: leasingName || null,
@@ -360,6 +375,7 @@ export function ToursManager({
                   </Select>
                 </div>
                 <div>
+                  <ReferralSelect key={propertyId} methods={properties.find(p=>p.id===propertyId)?.methods ?? []}/>
                   <Label htmlFor="tr_date">Date and time (CT) *</Label>
                   <Input
                     id="tr_date"
@@ -459,6 +475,7 @@ export function ToursManager({
                           {tour.property_name}
                         </Link>
                         <Badge variant="blue">{tour.status}</Badge>
+                        <Badge variant="blue">{tour.referral_method ?? "No referral"}</Badge>
                         {tour.guest_card_registered ? (
                           <Badge variant="emerald">
                             <ShieldCheck className="h-3 w-3 mr-1" />
@@ -537,6 +554,7 @@ export function ToursManager({
                     </div>
                     <TourActions
                       key={tour.id + tour.status + tour.scheduled_at}
+                      methods={properties.find(p=>p.id===tour.property_id)?.methods ?? []}
                       tour={tour}
                       linked={linkedDeals[tour.id]}
                       onSave={(updated) => {

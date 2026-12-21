@@ -38,9 +38,12 @@ export function renterChoice(m: ApartmentMatchResult) {
         beds: Number(f.bedrooms),
         baths: Number(f.bathrooms),
         rent: f.pricing_min,
+        fees: f.quote?.fees ?? null,
+        ready: f.quote?.ready ?? null,
+        months: f.quote?.months ?? null,
+        checked: f.checked_at ?? null,
         sqft: f.square_feet,
-      }))
-      .sort((a, b) => (a.rent ?? Infinity) - (b.rent ?? Infinity)),
+      })),
   };
 }
 export type RenterChoice = ReturnType<typeof renterChoice>;

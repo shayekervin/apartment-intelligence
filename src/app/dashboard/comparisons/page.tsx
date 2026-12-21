@@ -27,7 +27,7 @@ export default async function DashboardComparisonsPage({
     <ComparisonsBuilder
       initialComparisons={comparisons}
       clients={clients}
-      properties={properties}
+      properties={properties.filter(p=>p.floor_plans.some(f=>f.approved))}
       defaultClientId={clientId}
       defaultPropertyIds={parsedPropIds}
     />

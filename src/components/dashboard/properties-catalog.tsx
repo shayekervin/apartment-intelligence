@@ -25,6 +25,8 @@ import {
   PageHeader,
   StatusBanner,
 } from "@/components/ui/workspace-primitives";
+import { fitLabels, reviewOffers } from "@/lib/services/offer-fit";
+const emptySearch = {beds:"", baths:"", cap:"", date:"", basis:"BASE", method:"", status:""};
 import { formatCurrency } from "@/lib/utils";
 import type { PropertyWithIntelligence } from "@/types/domain";
 
@@ -68,8 +70,22 @@ export function PropertiesCatalog({
     [properties]
   );
 
+  const [search, setSearch] = useState(emptySearch);
+  const setField = (key:keyof typeof emptySearch, value:string) =>
+    setSearch(old=>({...old,[key]:value}));
+  const reviews = useMemo(()=>new Map(properties.map(p=>[p.id,reviewOffers(p,{
+    bedroom_count:search.beds ? Number(search.beds) : null,
+    bathroom_count:search.baths ? Number(search.baths) : null,
+    budget_max:search.cap ? Number(search.cap) : null,
+    budget_basis:search.basis==="TOTAL"?"TOTAL":"BASE",
+    move_in_date:search.date || null,
+  })])),[properties,search]);
   const filtered = useMemo(() => {
     return properties.filter((p) => {
+      const review = reviews.get(p.id)!;
+      if (search.status && fitLabels[review.status]!==search.status) return false;
+      if (!search.status && review.status===2) return false;
+      if (search.method && !p.floor_plans.some(plan=>plan.referral_methods?.some(m=>m===search.method))) return false;
       if (cityFilter !== "ALL" && p.city !== cityFilter) return false;
       if (
         verFilter !== "ALL" &&
@@ -111,7 +127,7 @@ export function PropertiesCatalog({
       }
       return true;
     });
-  }, [properties, query, cityFilter, verFilter, screeningFilter]);
+  }, [properties, query, cityFilter, verFilter, screeningFilter, reviews, search]);
 
   async function handleCreateProperty(e: React.FormEvent) {
     e.preventDefault();
@@ -404,6 +420,23 @@ export function PropertiesCatalog({
         </CardContent>
       </Card>
 
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-sm">
+        {(["beds","baths","cap","date"] as const).map((k,i)=>
+          <label key={k}>{["Bedrooms","Minimum baths","Maximum $/mo","Ready by"][i]}
+            <Input type={k==="date"?"date":"number"} min={k==="date"?undefined:0} step={k==="baths"?0.5:1}
+              value={search[k]} onChange={e=>setField(k,e.target.value)}/>
+          </label>)}
+        <label>Budget basis<Select value={search.basis} onChange={e=>setField("basis",e.target.value)}>
+          <option value="BASE">Base rent</option><option value="TOTAL">Rent + required fees</option>
+        </Select></label>
+        <label>Referral method<Select value={search.method} onChange={e=>setField("method",e.target.value)}>
+          <option value="">All records</option><option value="SEND">Send</option><option value="ESCORT">Escort</option>
+        </Select></label>
+        <label>Offer fit<Select value={search.status} onChange={e=>setField("status",e.target.value)}>
+          <option value="">Matches + review</option>{fitLabels.map(s=><option key={s}>{s}</option>)}
+        </Select></label>
+        <Button variant="outline" onClick={()=>setSearch(emptySearch)}>Clear offer filters</Button>
+      </div>
       {/* Property Cards */}
       {filtered.length === 0 ? (
         <EmptyState
@@ -415,6 +448,7 @@ export function PropertiesCatalog({
               type="button"
               variant="outline"
               onClick={() => {
+                setSearch(emptySearch);
                 setQuery("");
                 setCityFilter("ALL");
                 setVerFilter("ALL");
@@ -451,6 +485,8 @@ export function PropertiesCatalog({
               </CardHeader>
 
               <CardContent className="space-y-3">
+                <OfferSummary review={reviews.get(p.id)!}/>
+                {!search.cap && !search.beds && !search.baths && !search.date &&
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-brand-gray-canvas px-3 py-2 text-xs">
                   <span className="text-brand-slate">
                     Recorded Range (Est.):{" "}
@@ -466,7 +502,7 @@ export function PropertiesCatalog({
                     {p.floor_plans.length} floor{" "}
                     {p.floor_plans.length === 1 ? "plan" : "plans"}
                   </span>
-                </div>
+                </div>}
 
                 {p.active_special ? (
                   <p className="text-xs text-brand-charcoal bg-brand-blue-subtle border border-brand-blue-border rounded-md px-2.5 py-1.5">
@@ -569,4 +605,17 @@ export function PropertiesCatalog({
       )}
     </div>
   );
+}
+
+function OfferSummary({review}:{review:ReturnType<typeof reviewOffers>}) {
+  const plan = review.best?.plan, q = plan?.quote;
+  return <div className="text-sm space-y-1">
+    <strong>{fitLabels[review.status]}</strong> · {plan?.referral_methods?.join(" / ") || "Referral unavailable"}
+    {plan && <p>{plan.floor_plan_name} {q?.unit && " · Unit "+q.unit}
+      {q?.months && " · "+q.months+" months"} {q?.ready && " · Ready "+q.ready}</p>}
+    {review.status===0 && plan?.pricing_min != null && <p>{formatCurrency(plan.pricing_min)} base
+      {q?.fees!=null ? " + $"+q.fees+" fees = $"+(plan.pricing_min+q.fees).toFixed(2)+"/mo" : " · Fees unknown"}</p>}
+    {plan?.checked_at && <p>Leasing office · {new Date(plan.checked_at).toLocaleDateString("en-US",{timeZone:"America/Chicago"})}</p>}
+    {review.reasons.length>0 && <p>{review.reasons.join(" · ")}</p>}
+  </div>;
 }

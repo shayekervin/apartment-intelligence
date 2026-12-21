@@ -78,10 +78,22 @@ it("admits only authorized, current, same-plan inventory and honors withdrawal",
     call({ ...grant, expiry: "2020-01-01T00:00:00Z" }),
   ).rejects.toThrow();
   await call(grant);
-  await call({ ...q, layout: "A2", baths: 2, rent: 1800 });
+  const batch = { ...q, methods:["ESCORT"], offers:[
+    {unit:"101",rent:1400,fees:100,ready:"2027-01-15",months:12},
+    {unit:"102",rent:1550,fees:0,ready:"2027-01-01",months:12},
+  ]};
+  await expect(call({...batch,methods:["BAD"]})).rejects.toThrow();
+  await call(batch);
+  await call({ ...q, layout: "A2", baths: 2, rent: 1800, methods:["ESCORT"] });
   expect(await real({ ...criteria, bathroom_count: 2 })).toHaveLength(0);
   const active = await real();
   expect(active).toHaveLength(1);
+  const budget = {...criteria,budget_basis:"TOTAL" as const,move_in_date:"2027-01-15"};
+  expect(evaluateDeterministicMatches(budget,active)[0].matching_floor_plans[0].quote?.unit).toBe("101");
+  expect(evaluateDeterministicMatches({...budget,move_in_date:"2027-01-10"},active)[0].hard_requirement_passed).toBe(false);
+  expect(active[0].floor_plans[0].referral_methods).toEqual([]);
+  const agentPlans = await searchProperties(criteria,{authUserId:uid});
+  expect(agentPlans.find(p=>p.id===active[0].id)?.floor_plans[0].referral_methods).toEqual(["ESCORT"]);
   expect(active[0].floor_plans).toHaveLength(1);
   expect(JSON.stringify(active)).not.toContain("private evidence");
   expect(
@@ -149,6 +161,19 @@ it("admits only authorized, current, same-plan inventory and honors withdrawal",
   ).rejects.toThrow(/Inventory changed/);
   expect((await capturePublicConciergeLead(lead)).tourId).toBeNull();
   expect((await call({ op: "list" }))[0].plans).toBe(2);
+  const token = randomUUID();
+  await db.query(`with report as (
+    insert into public.comparisons(agent_id,title,share_token)
+    select id,'Example',$1 from public.profiles where auth_user_id=$2 returning id
+  ) insert into public.comparison_properties(comparison_id,property_id) select id,$3 from report`,
+    [token,uid,choice.id]);
+  const report = () => withAnonDb(async tx => (await tx.query<{data:unknown}>(
+    "select public.get_public_comparison_by_token($1) data",[token])).rows[0].data);
+  expect(await report()).not.toBeNull();
+  expect(JSON.stringify(await report())).not.toContain("private evidence");
+  const refer = (method:string) => db.query("update public.tours set referral_method=$1 where property_id=$2 returning id",[method,choice.id]);
+  await expect(refer("SEND")).rejects.toThrow(/not currently approved/);
+  expect((await refer("ESCORT")).rows).toHaveLength(1);
   await db.exec(
     "update intake.plan_checks set checked=now()-interval '8 days'",
   );
@@ -164,6 +189,8 @@ it("admits only authorized, current, same-plan inventory and honors withdrawal",
   );
   expect(await real()).toHaveLength(1);
   await call({ op: "revoke", site: q.site });
+  expect(await report()).toBeNull();
+  await expect(refer("ESCORT")).rejects.toThrow(/not currently approved/);
   await expect(capture([choice.id])).rejects.toThrow(/Inventory changed/);
   expect(
     (await db.query("select count(*)::int n from public.leads")).rows[0],

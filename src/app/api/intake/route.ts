@@ -23,6 +23,12 @@ const requestSchema = z.discriminatedUnion("action", [
         beds: z.number().int().min(0).max(10),
         baths: z.number().min(0.5).max(10),
         rent: z.number().int().positive().max(50000),
+        methods: z.array(z.enum(["SEND","ESCORT"])).max(2).optional(),
+        offers: z.array(z.object({
+          unit:z.string().trim().max(40).nullable(), ready:z.string().date().nullable(),
+          rent:z.number().int().positive().max(50000), fees:z.number().min(0).max(50000).nullable(),
+          months:z.number().int().min(1).max(120).nullable()
+        })).max(50).optional(),
       }),
     ]),
   }),

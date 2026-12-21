@@ -32,6 +32,7 @@ export default function Inventory({
 }: {
   changed: () => Promise<void>;
 }) {
+  const [count, setCount] = useState(1);
   const [list, set] = useState<Entry[]>([]),
     [search, query] = useState(""),
     [selected, open] = useState(""),
@@ -132,6 +133,7 @@ export default function Inventory({
                 size="sm"
                 variant="outline"
                 onClick={() => {
+                  setCount(1);
                   open(selected === x.site_key ? "" : x.site_key);
                   say("");
                 }}
@@ -158,6 +160,12 @@ export default function Inventory({
                     )
                   )
                     return;
+                  const offers = Array.from({length:count},(_,i)=>{
+                    const get = (key:string) => String(d.get(key+i) || "").trim();
+                    return {unit:get("unit") || null, ready:get("ready") || null,
+                      months:get("months") ? Number(get("months")) : null,
+                      rent:Number(get("rent")), fees:get("fees") ? Number(get("fees")) : null};
+                  });
                   save({
                     op: "verify",
                     site: x.site_key,
@@ -170,7 +178,7 @@ export default function Inventory({
                     layout: d.get("layout"),
                     beds: Number(d.get("beds")),
                     baths: Number(d.get("baths")),
-                    rent: Number(d.get("rent")),
+                    rent: Math.min(...offers.map(o=>o.rent)), offers, methods:d.getAll("methods"),
                     confirmed: d.has("confirmed"),
                   });
                 }}
@@ -238,18 +246,23 @@ export default function Inventory({
                       className={field}
                     />
                   </label>
-                  <label>
-                    Monthly base rent ($)
-                    <input
-                      type="number"
-                      name="rent"
-                      required
-                      min="1"
-                      max="50000"
-                      className={field}
-                    />
-                  </label>
                 </div>
+                <p>Replace this layout’s previous quotes. Leave unknown fees blank. Enter 0 only when confirmed.</p>
+                {Array.from({length:count},(_,i)=><fieldset key={i} className="grid gap-2 sm:grid-cols-5">
+                  <legend>Offer {i+1}</legend>
+                  <label>Unit<input name={"unit"+i} maxLength={40} className={field}/></label>
+                  <label>Rent ($)<input required type="number" min="1" max="50000" name={"rent"+i} className={field}/></label>
+                  <label>Required fees ($/mo)<input type="number" step=".01" min="0" max="50000" name={"fees"+i} className={field}/></label>
+                  <label>Lease months<input type="number" min="1" max="120" name={"months"+i} className={field}/></label>
+                  <label>Ready date<input type="date" name={"ready"+i} className={field}/></label>
+                </fieldset>)}
+                <Button type="button" disabled={count>=50} onClick={()=>setCount(count+1)}>Add offer</Button>
+                {count>1 && <Button type="button" variant="outline" onClick={()=>setCount(count-1)}>Remove last</Button>}
+                <fieldset className="space-x-3">
+                  <legend>Confirmed community referral methods · replaces previous permissions. Leave both off to block referrals.</legend>
+                  <label><input type="checkbox" name="methods" value="SEND"/> Send</label>
+                  <label><input type="checkbox" name="methods" value="ESCORT"/> Escort</label>
+                </fieldset>
                 <label className="block">
                   <input required type="checkbox" name="confirmed" /> I verified
                   the community’s authorization to offer this plan and confirmed

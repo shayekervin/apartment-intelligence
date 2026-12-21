@@ -1223,6 +1223,7 @@ export async function createTourRecord(
     property_id: string;
     scheduled_at: string;
     status?: TourStatus;
+    referral_method?: "SEND" | "ESCORT";
     notes?: string | null;
     guest_card_registered?: boolean;
     guest_card_confirmation_note?: string | null;
@@ -1246,6 +1247,7 @@ export async function createTourRecord(
         property_id: input.property_id,
         scheduled_at: scheduledIso,
         status: input.status || "CONFIRMED",
+        referral_method: input.referral_method ?? null,
         notes: input.notes?.trim() || null,
         passport_token: passportToken,
         guest_card_registered: Boolean(input.guest_card_registered),
@@ -1275,9 +1277,9 @@ export async function createTourRecord(
       `INSERT INTO public.tours (
          agent_id, client_id, property_id, scheduled_at, status, notes,
          passport_token, guest_card_registered, guest_card_confirmation_note,
-         leasing_contact_name, leasing_contact_phone
+         leasing_contact_name, leasing_contact_phone, referral_method
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        RETURNING *`,
       [
         agentId,
@@ -1291,6 +1293,7 @@ export async function createTourRecord(
         input.guest_card_confirmation_note?.trim() || null,
         input.leasing_contact_name?.trim() || null,
         input.leasing_contact_phone?.trim() || null,
+        input.referral_method ?? null,
       ]
     );
 
@@ -1313,6 +1316,7 @@ export async function updateTourRecord(
   tourId: string,
   updates: Partial<{
     status: TourStatus;
+    referral_method: "SEND" | "ESCORT";
     scheduled_at: string;
     guest_card_registered: boolean;
     guest_card_confirmation_note: string | null;
@@ -1327,6 +1331,7 @@ export async function updateTourRecord(
     const supabase = await createSupabaseServerClient();
     if (!supabase) return null;
     const patch: Record<string, unknown> = {};
+    if (updates.referral_method) patch.referral_method = updates.referral_method;
     if (updates.scheduled_at) patch.scheduled_at = new Date(updates.scheduled_at).toISOString();
     if (updates.status !== undefined) patch.status = updates.status;
     if (updates.guest_card_registered !== undefined)
@@ -1365,7 +1370,7 @@ export async function updateTourRecord(
            guest_card_confirmation_note = $3,
            leasing_contact_name = $4,
            leasing_contact_phone = $5,
-           notes = $6, scheduled_at = $8
+           notes = $6, scheduled_at = $8, referral_method = $9
        WHERE id = $7
        RETURNING *`,
       [
@@ -1383,7 +1388,7 @@ export async function updateTourRecord(
           ? updates.leasing_contact_phone?.trim() || null
           : cur.leasing_contact_phone ?? null,
         updates.notes !== undefined ? updates.notes?.trim() || null : cur.notes,
-        tourId, updates.scheduled_at ?? cur.scheduled_at,
+        tourId, updates.scheduled_at ?? cur.scheduled_at, updates.referral_method ?? cur.referral_method ?? null,
       ]
     );
     return res.rows[0] ?? null;

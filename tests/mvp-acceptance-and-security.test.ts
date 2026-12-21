@@ -29,6 +29,7 @@ import {
 } from "@/lib/services/ai-locator";
 import {
   createSharedProperty,
+  addFloorPlanToProperty,
   listPublicActiveProperties,
   listSharedPropertiesForAgent,
   recordPropertyVerificationAndPricing,
@@ -147,7 +148,7 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
       requestedTourPropertyId: topMatchId,
       preferredTourDate: "2099-02-05",
     });
-    await fixture.exec("drop view intake.current_checks; alter view intake.real_checks rename to current_checks");
+
     expect(captured.clientId).toBeTruthy();
     expect(captured.tourId).toBeTruthy();
 
@@ -252,6 +253,9 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
     expect(publicReport?.items.length).toBe(2);
     expect(publicReport?.items[0].agent_notes).toContain("Katy Trail");
     expect(publicReport?.agent?.full_name).toBe("Hannah Brooks");
+
+    await fixture.exec("drop view intake.current_checks; alter view intake.real_checks rename to current_checks");
+    expect(await getPublicComparisonByShareToken(comparison.share_token)).toBeNull();
 
     // 14. Agent drafts & records follow-up activity
     const followUpDraft = await draftClientFollowUp(
@@ -644,6 +648,19 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
       property_name:"Synthetic Workflow Court",address:"110 Test St",city:"Dallas",postal_code:"75201"
     });
 
+    const publish = () => createComparisonReportRecord(agentA.authUserId, agentA.profile.id, {
+      title:"Unapproved", properties:[{property_id:prop.id}]
+    });
+    await expect(publish()).rejects.toThrow(/approval/);
+    // Extend only this synthetic database's existing inventory fixture.
+    const checked = await addFloorPlanToProperty(agentA.authUserId,prop.id,{
+      floor_plan_name:"Test", bedrooms:1,bathrooms:1,pricing_min:1300
+    });
+    const database = await getPgDatabase();
+    await database.exec(`alter view intake.current_checks rename to prior_checks;
+      create view intake.current_checks as select * from intake.prior_checks union all
+      select '${prop.id}'::uuid,'${checked.id}'::uuid,'test',now();`);
+
     // 1. Interactive Comparison Portal (Love / Like / Pass + comment -> CRM interaction)
     const comp = await createComparisonReportRecord(
       agentA.authUserId,
@@ -799,6 +816,7 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
     expect(updatedProp?.locator_notes?.min_credit_score).toBe(580);
     expect(updatedProp?.locator_notes?.payout_speed_rating).toBe("FAST_UNDER_30D");
 
+    await database.exec("drop view intake.current_checks; alter view intake.prior_checks rename to current_checks");
     const anonProps = await listPublicActiveProperties();
     for (const ap of anonProps) {
       expect(ap.locator_notes).toBeUndefined();

@@ -8,6 +8,7 @@ import type {
   ComparisonPropertyItem,
   ComparisonReportRecord,
   ComparisonStatus,
+  PropertyWithIntelligence,
   PublicAgentProfile,
   RenterReaction,
 } from "@/types/domain";
@@ -17,6 +18,16 @@ import {
   hydratePropertiesFromExecutor,
   hydratePropertiesFromSupabase,
 } from "./properties";
+
+// Only current approved layouts may supply renter-facing prices.
+function forSharing(p: PropertyWithIntelligence): PropertyWithIntelligence {
+  const plans = p.floor_plans.filter(f=>f.approved).map(f=>({...f,referral_methods:undefined}));
+  const prices = plans.flatMap(f=>f.pricing_min == null ? [] : [f.pricing_min]);
+  return {...p, floor_plans:plans, pricing_records:[], locator_notes:undefined,
+    sources:[], verified_fee_notes:null, active_special:null,
+    min_rent:prices.length ? Math.min(...prices) : null,
+    max_rent:prices.length ? Math.max(...prices) : null};
+}
 
 export function generateSecureShareToken(): string {
   return crypto.randomBytes(24).toString("base64url");
@@ -56,9 +67,14 @@ export async function createComparisonReportRecord(
     throw new Error("None of the selected properties could be found.");
   }
 
+  const sharing = (input.status ?? "SHARED") === "SHARED";
+  if (sharing && propIds.some(id=>!selectedProperties.find(p=>p.id===id)?.floor_plans.some(f=>f.approved))) {
+    throw new Error("Recheck partner approval and current floor plans before sharing.");
+  }
   const orderedProps = input.properties
     .map((item) => selectedProperties.find((p) => p.id === item.property_id))
-    .filter((p): p is NonNullable<typeof p> => Boolean(p));
+    .filter((p): p is NonNullable<typeof p> => Boolean(p))
+    .map(p=>sharing ? forSharing(p) : p);
 
   const aiSynthesis = await generateComparisonReport(
     clientBundle?.preferences ?? null,
@@ -104,7 +120,8 @@ export async function createComparisonReportRecord(
       };
     });
 
-    await supabase.from("comparison_properties").insert(itemRows);
+    const saved = await supabase.from("comparison_properties").insert(itemRows);
+    if (saved.error) throw Error("Could not save the comparison items. Recheck approvals.");
 
     if (input.client_id) {
       await supabase
@@ -392,7 +409,8 @@ export async function getPublicComparisonByShareToken(
             propertyIds: propIds,
           })
         : [];
-    const propMap = new Map(hydrated.map((p) => [p.id, p]));
+    if (propIds.some(id=>!hydrated.find(p=>p.id===id)?.floor_plans.some(f=>f.approved))) return null;
+    const propMap = new Map(hydrated.map((p) => [p.id, forSharing(p)]));
 
     const items: ComparisonPropertyItem[] = (payload.raw_items ?? [])
       .map((i) => ({
@@ -458,7 +476,8 @@ export async function getPublicComparisonByShareToken(
           hydratePropertiesFromExecutor(tx, { propertyIds: propIds })
         )
       : [];
-  const propMap = new Map(hydrated.map((p) => [p.id, p]));
+  if (propIds.some(id=>!hydrated.find(p=>p.id===id)?.floor_plans.some(f=>f.approved))) return null;
+    const propMap = new Map(hydrated.map((p) => [p.id, forSharing(p)]));
 
   const items: ComparisonPropertyItem[] = (rpcRes.raw_items ?? [])
     .map((i) => ({

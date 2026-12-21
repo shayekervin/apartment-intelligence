@@ -179,6 +179,7 @@ export interface RenterPreferencesRecord {
 }
 
 export interface ExtractedSearchCriteria {
+  budget_basis?: "BASE" | "TOTAL";
   preferred_cities: string[];
   preferred_neighborhoods: string[];
   commute_destination: string | null;
@@ -195,7 +196,21 @@ export interface ExtractedSearchCriteria {
   additional_requirements: string | null;
 }
 
+export interface UnitOffer {
+  unit: string | null;
+  rent: number;
+  fees: number | null;
+  months: number | null;
+  ready: string | null;
+}
+
 export interface FloorPlanRecord {
+  approved?: boolean;
+  checked_at?: string;
+  valid_until?: string;
+  offers?: UnitOffer[];
+  quote?: UnitOffer | null;
+  referral_methods?: ("SEND" | "ESCORT")[];
   feed_observed_at?: string | null;
   feed_confidence?: number | null;
   id: string;
@@ -284,6 +299,7 @@ export interface MatchScoreBreakdown {
 }
 
 export interface ApartmentMatchResult {
+  fit_status?: "Matches" | "Needs confirmation" | "Doesn’t fit";
   id?: string;
   search_id?: string;
   property_id: string;
@@ -366,6 +382,7 @@ export interface TaskRecord {
 }
 
 export interface TourRecord {
+  referral_method?: "SEND" | "ESCORT" | null;
   id: string;
   agent_id: string;
   client_id: string;

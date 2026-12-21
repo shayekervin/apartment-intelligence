@@ -78,6 +78,7 @@ function Preferences({
       ...criteria,
       preferred_cities: list("cities"),
       budget_max: num("budget"),
+      budget_basis: field("basis")==="TOTAL" ? "TOTAL" : "BASE",
       bedroom_count: num("beds"),
       bathroom_count: num("baths"),
       move_in_date: field("move") || null,
@@ -104,7 +105,14 @@ function Preferences({
           />
         </Label>
         <Label>
-          Max rent ($/mo)
+          Budget basis
+          <Select name="basis" defaultValue={criteria.budget_basis ?? "BASE"} className="mt-1.5">
+            <option value="BASE">Base rent</option>
+            <option value="TOTAL">Rent + required monthly fees</option>
+          </Select>
+        </Label>
+        <Label>
+          Maximum ($/mo)
           <Input
             name="budget"
             type="number"
@@ -151,7 +159,7 @@ function Preferences({
             name="move"
             className="mt-1.5 text-base sm:text-sm"
             maxLength={60}
-            placeholder="Mid-February"
+            placeholder="YYYY-MM-DD or month"
             defaultValue={criteria.move_in_date ?? ""}
           />
         </Label>
@@ -258,9 +266,16 @@ function layout(plan: RenterChoice["plans"][number]) {
     .join(" · ");
 }
 
+function monthly(plan:RenterChoice["plans"][number]) {
+  return plan.fees == null || plan.rent == null ? "Confirm with leasing" :
+    "$"+(plan.rent+plan.fees).toFixed(2);
+}
+
 function Compare({ picks }: { picks: RenterChoice[] }) {
   const rows: [string, (p: RenterChoice) => string][] = [
     ["Base rent", (p) => formatCurrency(p.plans[0].rent)],
+    ["Required fees / mo", (p) => p.plans[0].fees == null ? "Unknown" : "$"+p.plans[0].fees.toFixed(2)],
+    ["Total / mo", (p) => monthly(p.plans[0])],
     ["Layout", (p) => layout(p.plans[0])],
     ["Location", (p) => p.address + ", " + p.city],
     ["Parking", (p) => p.parking || "Confirm with locator"],
@@ -271,7 +286,7 @@ function Compare({ picks }: { picks: RenterChoice[] }) {
     <div className="overflow-x-auto rounded-xl border" tabIndex={0}>
       <table className="w-full text-left text-xs">
         <caption className="text-left font-semibold p-3">
-          Your picks · lowest matching base rent
+          Your picks · best matching offers
         </caption>
         <thead className="bg-brand-gray">
           <tr>
@@ -640,11 +655,18 @@ export function RenterConciergeExperience({
                               <strong>{plan.name}</strong>
                               <p className="text-xs text-brand-slate">
                                 {layout(plan)}
+                                {plan.months && " · "+plan.months+" months"}
+                                {plan.ready && " · Ready "+plan.ready}
+                              </p>
+                              <p className="text-xs">
+                                {plan.fees == null ? "Required fees unknown" :
+                                  "$"+plan.fees.toFixed(2)+" required fees · "+monthly(plan)+" total/mo"}
+                                {plan.checked && " · Leasing office "+new Date(plan.checked).toLocaleDateString("en-US",{timeZone:"America/Chicago"})}
                               </p>
                             </div>
                             <strong>
                               {plan.rent
-                                ? "From " + formatCurrency(plan.rent) + "/mo"
+                                ? formatCurrency(plan.rent) + "/mo base"
                                 : "Check rent"}
                             </strong>
                           </div>

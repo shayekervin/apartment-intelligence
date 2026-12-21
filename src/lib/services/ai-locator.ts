@@ -124,6 +124,7 @@ function normalizeAndMergeCriteria(
 
   const rawMaxCommute = parseNullableInt(r.maximum_commute_minutes);
   const candidate = {
+    budget_basis: existing?.budget_basis,
     preferred_cities: unionStringLists(
       existing?.preferred_cities,
       normalizeStringList(r.preferred_cities)
@@ -336,7 +337,9 @@ function deterministicExtractPreferences(
   if (isoMatch) {
     moveInDate = isoMatch[1];
   } else if (monthMatch) {
-    moveInDate = monthMatch[0].trim();
+    const full = monthMatch[0].match(/^([a-z]+) +(\d{1,2}),? +(20\d{2})$/i);
+    const month = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ").indexOf(monthMatch[2].slice(0,3).toLowerCase())+1;
+    moveInDate = full ? [full[3],String(month).padStart(2,"0"),full[2].padStart(2,"0")].join("-") : monthMatch[0].trim();
   } else if (/\b(?:asap|immediately|right away)\b/i.test(text)) {
     moveInDate = "Immediate / ASAP";
   }
@@ -442,6 +445,8 @@ function deterministicExtractPreferences(
     commute_destination: commuteDestination,
     maximum_commute_minutes: maxCommute,
     budget_min: budgetMin,
+    budget_basis: /\b(?:all[- ]in|including (?:required |monthly )*fees|with (?:required |monthly )*fees)\b/i.test(text)
+      ? "TOTAL" : /\bbase rent only\b/i.test(text) ? "BASE" : existing?.budget_basis,
     budget_max: budgetMax,
     bedroom_count: bedroomCount,
     bathroom_count: bathroomCount,
@@ -661,10 +666,10 @@ export async function searchProperties(
     });
     ({properties,allowed}=options?.authUserId ? await withTenantDb(options.authUserId,load) : await withAnonDb(load));
   }
-  return properties.flatMap(p=>{
-    if(p.is_demo_seed) return process.env.PAI_TEST_DB_URI ? [p] : [];
+  return properties.flatMap<PropertyWithIntelligence>(p=>{
+    if(p.is_demo_seed) return process.env.PAI_TEST_DB_URI ? [{...p,floor_plans:p.floor_plans.map(f=>({...f,approved:undefined}))}] : [];
     // Keep cost, layout and availability on the same checked floor plan.
-    const plans=p.floor_plans.filter(f=>allowed[f.id]===p.id &&
+    const plans=p.floor_plans.filter(f=>f.approved && allowed[f.id]===p.id &&
       f.availability_status==="AVAILABLE" && f.pricing_min!=null &&
       (criteria.bedroom_count==null || f.bedrooms===criteria.bedroom_count) &&
       (criteria.bathroom_count==null || f.bathrooms>=criteria.bathroom_count) &&
@@ -783,7 +788,7 @@ export async function matchApartments(
 
   const enriched = await Promise.all(
     top.map(async (m, idx) => {
-      if (idx > 3) return m;
+      if (idx > 3 || !m.hard_requirement_passed || criteria.budget_basis === "TOTAL") return m;
       const explained = await explainPropertyMatch(criteria, m);
       return {
         ...m,
@@ -1133,7 +1138,7 @@ function buildDeterministicConciergeReply(input: {
   if (mentionedMatch && (asksSpecials || asksParking || asksPets || /\?/.test(input.message))) {
     const p = mentionedMatch.property;
     const minRent =
-      mentionedMatch.matching_floor_plans[0]?.pricing_min ?? p.min_rent;
+      mentionedMatch.matching_floor_plans[0]?.pricing_min ?? null;
     const rentPart = minRent ? `starting around $${minRent.toLocaleString()}/mo` : "pricing on request";
     const details: string[] = [];
     if (p.parking_information) details.push(`Parking: ${p.parking_information}`);
@@ -1167,7 +1172,7 @@ function buildDeterministicConciergeReply(input: {
     const highlights = topMatches
       .map((m) => {
         const rent =
-          m.matching_floor_plans[0]?.pricing_min ?? m.property.min_rent;
+          m.matching_floor_plans[0]?.pricing_min ?? null;
         const rentStr = rent ? `est. from $${rent.toLocaleString()}/mo` : "pricing on request";
         return `${m.property.property_name} (${m.property.neighborhood || m.property.city}, ${rentStr})`;
       })
@@ -1183,7 +1188,7 @@ function buildDeterministicConciergeReply(input: {
   } else if (newlyCaptured.length > 0) {
     const topPick = topMatches[0];
     const topStr = topPick
-      ? ` ${strongMatches.length} ${strongMatches.length === 1 ? "community" : "communities"} fit best right now, led by ${topPick.property.property_name} (${topPick.property.neighborhood || topPick.property.city}${(topPick.matching_floor_plans[0]?.pricing_min ?? topPick.property.min_rent) ? `, est. from $${(topPick.matching_floor_plans[0]?.pricing_min ?? topPick.property.min_rent)!.toLocaleString()}/mo` : ""}).`
+      ? ` ${strongMatches.length} ${strongMatches.length === 1 ? "community" : "communities"} fit best right now, led by ${topPick.property.property_name} (${topPick.property.neighborhood || topPick.property.city}${(topPick.matching_floor_plans[0]?.pricing_min ?? null) ? `, est. from $${(topPick.matching_floor_plans[0]?.pricing_min ?? null)!.toLocaleString()}/mo` : ""}).`
       : "";
     paragraphs.push(`Got it — updated your search with ${newlyCaptured.join(", ")}.${topStr}`);
   } else {
@@ -1240,9 +1245,9 @@ export async function generateConciergeReply(input: {
     neighborhood: m.property.neighborhood,
     city: m.property.city,
     starting_rent:
-      m.matching_floor_plans[0]?.pricing_min ?? m.property.min_rent,
+      m.matching_floor_plans[0]?.pricing_min ?? null,
     max_rent:
-      m.matching_floor_plans[0]?.pricing_max ?? m.property.max_rent,
+      m.matching_floor_plans[0]?.pricing_max ?? null,
     verification_status: m.verification_status,
     active_special: m.property.active_special,
     parking_information: m.property.parking_information,

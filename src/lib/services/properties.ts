@@ -86,6 +86,11 @@ export function computeVerificationSummary(sources: PropertySourceRecord[]): {
   };
 }
 
+type OfferIndex = Record<string, Pick<FloorPlanRecord, "offers" | "checked_at" | "approved" | "valid_until" | "referral_methods">>;
+function attachOffers(plans: FloorPlanRecord[], data: OfferIndex) {
+  return plans.map(plan => ({...plan, approved:false, ...data[plan.id]}));
+}
+
 function assembleHydratedProperties(
   propRows: RawPropertyRow[],
   fpRows: FloorPlanRecord[],
@@ -123,6 +128,8 @@ function assembleHydratedProperties(
     const list = fpByProp.get(fp.property_id) ?? [];
     list.push({
       ...fp,
+      pricing_min: fp.pricing_min == null ? null : Number(fp.pricing_min),
+      pricing_max: fp.pricing_max == null ? null : Number(fp.pricing_max),
       bedrooms: Number(fp.bedrooms),
       bathrooms: Number(fp.bathrooms),
     });
@@ -241,7 +248,9 @@ export async function hydratePropertiesFromSupabase(
         ? pages<PropertyLocatorNotesRecord>((a,b) => related("property_locator_notes").order("id").range(a,b))
         : [],
     ]);
-    result.push(...assembleHydratedProperties(group, plans, sources, pricing, notes));
+    const checked = await supabase.rpc("checked_offer_data", {ids});
+    if (checked.error) throw Error("Could not verify unit offers");
+    result.push(...assembleHydratedProperties(group, attachOffers(plans, checked.data), sources, pricing, notes));
   }
   return result;
 }
@@ -312,7 +321,9 @@ export async function hydratePropertiesFromExecutor(
 
   return assembleHydratedProperties(
     propRes.rows,
-    fpRes.rows,
+    attachOffers(fpRes.rows, (await tx.query<{data:OfferIndex}>(
+      "select public.checked_offer_data($1::uuid[]) data", [ids]
+    )).rows[0].data),
     srcRes.rows,
     priceRes.rows,
     notesRes.rows

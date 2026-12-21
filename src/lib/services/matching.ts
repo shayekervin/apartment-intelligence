@@ -1,7 +1,7 @@
+import { fitLabels, reviewOffers } from "./offer-fit";
 import type {
   ApartmentMatchResult,
   ExtractedSearchCriteria,
-  FloorPlanRecord,
   MatchScoreBreakdown,
   PropertyWithIntelligence,
 } from "@/types/domain";
@@ -88,60 +88,24 @@ export function evaluateDeterministicMatches(
       moveIn: 0,
     };
 
-    // 1. Bedroom & Floor Plan selection (0..20)
-    let candidatePlans: FloorPlanRecord[] = property.floor_plans;
-    if (criteria.bedroom_count !== null && criteria.bedroom_count !== undefined) {
-      const exactBeds = property.floor_plans.filter(
-        (fp) => Math.floor(fp.bedrooms) === Math.floor(criteria.bedroom_count!)
-      );
-      if (exactBeds.length > 0) {
-        candidatePlans = exactBeds;
-        breakdown.bedrooms = 20;
-      } else {
-        hardPassed = false;
-        const availableBeds = Array.from(
-          new Set(property.floor_plans.map((f) => `${f.bedrooms}BR`))
-        ).join(", ");
-        mismatchReasons.push(
-          `No ${criteria.bedroom_count}-bedroom floor plan on record (listed layouts: ${availableBeds || "none"})`
-        );
-        breakdown.bedrooms = 0;
-      }
-    } else {
-      breakdown.bedrooms = 18;
-    }
-
-    // 2. Bathroom requirements (0..10)
-    if (criteria.bathroom_count !== null && criteria.bathroom_count !== undefined) {
-      const meetsBath = candidatePlans.some(
-        (fp) => fp.bathrooms >= criteria.bathroom_count!
-      );
-      if (meetsBath) {
-        breakdown.bathrooms = 10;
-      } else {
-        hardPassed = false;
-        mismatchReasons.push(
-          `Floor plans offer fewer than ${criteria.bathroom_count} bathrooms`
-        );
-        breakdown.bathrooms = 2;
-      }
-    } else {
-      breakdown.bathrooms = 10;
-    }
-
-    // 3. Budget fit (0..25)
-    const planMins = candidatePlans
-      .map((fp) => fp.pricing_min)
-      .filter((n): n is number => typeof n === "number");
-    const relevantMinRent =
-      planMins.length > 0 ? Math.min(...planMins) : property.min_rent;
+    // A month-only preference is not a promised move-in deadline.
+    const monthOnly = /^(January|February|March|April|May|June|July|August|September|October|November|December)$/i.test(criteria.move_in_date || "");
+    if (monthOnly) mismatchReasons.push("Confirm the exact move-in date and unit before booking");
+    const review = reviewOffers(property, monthOnly ? {...criteria, move_in_date:null} : criteria);
+    const candidatePlans = review.matches;
+    const choice = review.best;
+    const bestPlan = choice?.plan;
+    mismatchReasons.push(...review.reasons);
+    breakdown.bedrooms = criteria.bedroom_count == null ? 18 :
+      bestPlan?.bedrooms === criteria.bedroom_count ? 20 : 0;
+    breakdown.bathrooms = criteria.bathroom_count == null ||
+      (bestPlan && bestPlan.bathrooms >= criteria.bathroom_count) ? 10 : 2;
+    const relevantMinRent = choice?.cost == null ? null : choice.cost / 100;
 
     if (criteria.budget_max !== null && criteria.budget_max !== undefined) {
       if (relevantMinRent === null) {
         breakdown.budget = 12;
-        mismatchReasons.push(
-          "Pricing is missing on record — must call leasing office before quoting"
-        );
+
       } else if (relevantMinRent <= criteria.budget_max) {
         // Reward comfortable margin while honoring min budget if specified
         if (
@@ -156,7 +120,7 @@ export function evaluateDeterministicMatches(
       } else {
         hardPassed = false;
         const overBy = relevantMinRent - criteria.budget_max;
-        mismatchReasons.push(
+        if (review.reasons.length === 1) mismatchReasons.push(
           `Starting rate ($${relevantMinRent.toLocaleString()}/mo) exceeds $${criteria.budget_max.toLocaleString()}/mo max budget by $${overBy.toLocaleString()}/mo`
         );
         breakdown.budget = overBy <= 150 ? 10 : 2;
@@ -329,7 +293,8 @@ export function evaluateDeterministicMatches(
     }
 
     // 8. Move-in & Verification Readiness (0..5)
-    const hasAvailablePlan = candidatePlans.some(
+    const supportingPlans = bestPlan ? [bestPlan] : [];
+    const hasAvailablePlan = supportingPlans.some(
       (fp) =>
         fp.availability_status === "AVAILABLE" ||
         fp.availability_status === "LIMITED"
@@ -353,7 +318,7 @@ export function evaluateDeterministicMatches(
     // Keep budget, location and hard constraints unchanged. A recent feed
     // sync is not a verification. Use the oldest contributing layout fact.
     const feed = property.sources.find((s) => s.feed_confidence != null);
-    const reliability = candidatePlans.flatMap((plan) =>
+    const reliability = supportingPlans.flatMap((plan) =>
       plan.feed_observed_at && plan.feed_confidence != null
         ? [{ time: plan.feed_observed_at, confidence: plan.feed_confidence }]
         : []
@@ -384,12 +349,12 @@ export function evaluateDeterministicMatches(
       )
     );
 
-    const bestPlan = candidatePlans[0];
-    const priceText = bestPlan?.pricing_min
-      ? `starting at $${bestPlan.pricing_min.toLocaleString()}/mo (${bestPlan.floor_plan_name})`
-      : property.min_rent
-      ? `starting around $${property.min_rent.toLocaleString()}/mo`
-      : "pricing requires confirmation";
+    const status = hardPassed ? review.status : 2;
+    hardPassed = status === 0;
+    const priceText = hardPassed && bestPlan?.pricing_min != null
+      ? 'from $' + bestPlan.pricing_min.toLocaleString() + '/mo base (' + bestPlan.floor_plan_name + ')' +
+        (bestPlan.quote?.fees != null ? ' plus $' + bestPlan.quote.fees + '/mo required fees' : '')
+      : 'without a confirmed matching quote';
 
     const explanationParts: string[] = [
       `${property.property_name} in ${property.neighborhood ? `${property.neighborhood} (${property.city})` : property.city} offers ${bestPlan ? `${bestPlan.bedrooms}BR/${bestPlan.bathrooms}BA layouts` : "apartments"} ${priceText} [${property.effective_verification_status}].`,
@@ -403,6 +368,7 @@ export function evaluateDeterministicMatches(
     }
 
     results.push({
+      fit_status: fitLabels[status],
       property_id: property.id,
       property,
       matching_floor_plans: candidatePlans,
@@ -416,10 +382,18 @@ export function evaluateDeterministicMatches(
     });
   }
 
+  const cost = (match: ApartmentMatchResult) => {
+    const first = match.matching_floor_plans[0];
+    if (first?.pricing_min == null) return Infinity;
+    return first.pricing_min + (criteria.budget_basis === "TOTAL" ? first.quote?.fees ?? 0 : 0);
+  };
   return results.sort((a, b) => {
     if (a.hard_requirement_passed !== b.hard_requirement_passed) {
       return a.hard_requirement_passed ? -1 : 1;
     }
-    return b.match_score - a.match_score;
+    return fitLabels.indexOf(a.fit_status!) - fitLabels.indexOf(b.fit_status!) ||
+      b.match_score - a.match_score ||
+      cost(a) - cost(b) ||
+      a.property_id.localeCompare(b.property_id);
   });
 }

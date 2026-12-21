@@ -106,6 +106,7 @@ export const extractedPreferencesSchema = z.object({
   commute_destination: z.string().nullable().default(null),
   maximum_commute_minutes: z.number().int().positive().max(180).nullable().default(null),
   budget_min: z.number().int().min(0).max(50000).nullable().default(null),
+  budget_basis: z.enum(["BASE","TOTAL"]).optional(),
   budget_max: z.number().int().min(0).max(50000).nullable().default(null),
   bedroom_count: z.number().min(0).max(10).nullable().default(null),
   bathroom_count: z.number().min(0).max(10).nullable().default(null),
@@ -230,6 +231,7 @@ export const taskCreateSchema = z.object({
 });
 
 export const tourCreateSchema = z.object({
+  referral_method: z.enum(["SEND","ESCORT"]).optional(),
   client_id: z.string().uuid(),
   property_id: z.string().uuid(),
   scheduled_at: z.string().datetime({offset:true}),
@@ -242,6 +244,7 @@ export const tourCreateSchema = z.object({
 });
 
 export const tourUpdateSchema = z.object({
+  referral_method: z.enum(["SEND","ESCORT"]).optional(),
   scheduled_at: z.string().datetime({offset:true}).optional(),
   id: z.string().uuid(),
   status: z.enum(["REQUESTED", "CONFIRMED", "COMPLETED", "CANCELLED"]).optional(),
