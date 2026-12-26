@@ -12,7 +12,7 @@ import type {
   RenterReaction,
 } from "@/types/domain";
 import { generateComparisonReport } from "./ai-locator";
-import { getClientProfileBundle } from "./crm";
+import { assertClientOwnedByAgent, getClientProfileBundle } from "./crm";
 import {
   hydratePropertiesFromExecutor,
   hydratePropertiesFromSupabase,
@@ -36,6 +36,9 @@ export async function createComparisonReportRecord(
     }>;
   }
 ): Promise<ComparisonReportRecord> {
+  if (input.client_id) {
+    await assertClientOwnedByAgent(authUserId, input.client_id);
+  }
   const clientBundle = input.client_id
     ? await getClientProfileBundle(authUserId, input.client_id)
     : null;
@@ -403,8 +406,8 @@ export async function getPublicComparisonByShareToken(
 
     return {
       id: payload.id,
-      agent_id: payload.agent_id,
-      client_id: payload.client_id,
+      agent_id: payload.agent?.id ?? "",
+      client_id: null,
       title: payload.title,
       summary_note: payload.summary_note,
       share_token: payload.share_token,
@@ -469,8 +472,8 @@ export async function getPublicComparisonByShareToken(
 
   return {
     id: rpcRes.id,
-    agent_id: rpcRes.agent_id,
-    client_id: rpcRes.client_id,
+    agent_id: rpcRes.agent?.id ?? "",
+    client_id: null,
     title: rpcRes.title,
     summary_note: rpcRes.summary_note,
     share_token: rpcRes.share_token,

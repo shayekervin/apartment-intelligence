@@ -37,3 +37,19 @@ export function formatDateShort(dateInput: string | null | undefined): string {
     year: "numeric",
   });
 }
+
+/**
+ * Returns the URL only when it uses http:// or https://, so stored
+ * javascript: or data: values can never become clickable links.
+ */
+export function safeExternalUrl(
+  value: string | null | undefined
+): string | undefined {
+  if (!value) return undefined;
+  try {
+    const protocol = new URL(value).protocol;
+    return protocol === "https:" || protocol === "http:" ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}

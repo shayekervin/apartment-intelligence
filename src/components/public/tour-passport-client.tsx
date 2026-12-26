@@ -18,7 +18,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge, Label, Textarea } from "@/components/ui/primitives";
 import { SkipToContentLink, StatusBanner } from "@/components/ui/workspace-primitives";
 import { TrecComplianceFooter } from "@/components/public/trec-compliance-footer";
-import { cn } from "@/lib/utils";
+import { cn, safeExternalUrl } from "@/lib/utils";
 import type { PublicTourPassport } from "@/types/domain";
 
 export function TourPassportClient({
@@ -232,9 +232,9 @@ export function TourPassportClient({
                 <MapPin className="h-3.5 w-3.5 text-brand-blue" />
                 Open Directions
               </a>
-              {passport.property.website_url ? (
+              {safeExternalUrl(passport.property.website_url) ? (
                 <a
-                  href={passport.property.website_url}
+                  href={safeExternalUrl(passport.property.website_url)}
                   target="_blank"
                   rel="noreferrer"
                   className={buttonVariants({ variant: "outline", size: "sm" })}

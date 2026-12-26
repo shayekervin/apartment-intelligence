@@ -28,7 +28,7 @@ import {
   VerificationBadge,
 } from "@/components/ui/primitives";
 import { PageHeader, StatusBanner } from "@/components/ui/workspace-primitives";
-import { formatCurrency, formatDateShort } from "@/lib/utils";
+import { formatCurrency, formatDateShort, safeExternalUrl } from "@/lib/utils";
 import type {
   PayoutSpeedRating,
   PropertyWithIntelligence,
@@ -327,7 +327,7 @@ export function PropertyDetailStudio({
             </a>
             {property.website_url ? (
               <a
-                href={property.website_url}
+                href={safeExternalUrl(property.website_url)}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 text-xs font-semibold text-brand-blue-hover hover:underline"

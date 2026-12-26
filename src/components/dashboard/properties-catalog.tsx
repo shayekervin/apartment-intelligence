@@ -25,7 +25,7 @@ import {
   PageHeader,
   StatusBanner,
 } from "@/components/ui/workspace-primitives";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, safeExternalUrl } from "@/lib/utils";
 import type { PropertyWithIntelligence } from "@/types/domain";
 
 export function PropertiesCatalog({
@@ -540,7 +540,7 @@ export function PropertiesCatalog({
                 <div className="pt-2 border-t border-border flex items-center justify-between">
                   {p.website_url ? (
                     <a
-                      href={p.website_url}
+                      href={safeExternalUrl(p.website_url)}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-brand-charcoal"
