@@ -4,10 +4,18 @@ import { cookies } from "next/headers";
 export const SESSION_COOKIE_NAME = "pai_session";
 
 function getJwtSecret(): Uint8Array {
-  const secret =
-    process.env.LOCAL_AUTH_JWT_SECRET ||
-    "project-apartment-intelligence-local-dev-secret-key-32b";
-  return new TextEncoder().encode(secret);
+  const secret = process.env.LOCAL_AUTH_JWT_SECRET?.trim();
+  if (secret) {
+    return new TextEncoder().encode(secret);
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "LOCAL_AUTH_JWT_SECRET must be set before signing local sessions in production."
+    );
+  }
+  return new TextEncoder().encode(
+    "project-apartment-intelligence-local-dev-secret-key-32b"
+  );
 }
 
 export interface SessionClaims {

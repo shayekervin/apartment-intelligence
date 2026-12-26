@@ -17,7 +17,7 @@ import { Badge, VerificationBadge } from "@/components/ui/primitives";
 import { SkipToContentLink } from "@/components/ui/workspace-primitives";
 import { ComparisonFeedbackControls } from "@/components/public/comparison-feedback-controls";
 import { TrecComplianceFooter } from "@/components/public/trec-compliance-footer";
-import { formatCurrency, formatDateShort } from "@/lib/utils";
+import { formatCurrency, formatDateShort, safeExternalUrl } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -143,9 +143,9 @@ export default async function PublicComparisonReportPage({
                           <MapPin className="h-3 w-3" />
                           Map
                         </a>
-                        {p.website_url ? (
+                        {safeExternalUrl(p.website_url) ? (
                           <a
-                            href={p.website_url}
+                            href={safeExternalUrl(p.website_url)}
                             target="_blank"
                             rel="noreferrer"
                             className="inline-flex items-center gap-1 font-semibold text-brand-blue-hover hover:underline"
@@ -301,11 +301,11 @@ export default async function PublicComparisonReportPage({
                         ? formatDateShort(p.last_verified_at)
                         : "Unconfirmed"}
                       {latestSource ? ` (${latestSource.source_name})` : ""}
-                      {latestSource?.source_url ? (
+                      {safeExternalUrl(latestSource?.source_url) ? (
                         <>
                           {" · "}
                           <a
-                            href={latestSource.source_url}
+                            href={safeExternalUrl(latestSource.source_url)}
                             target="_blank"
                             rel="noreferrer"
                             className="text-brand-blue-hover hover:underline"

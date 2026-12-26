@@ -2,6 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { ExternalLink, ShieldCheck } from "lucide-react";
 import type { PublicAgentProfile } from "@/types/domain";
+import { safeExternalUrl } from "@/lib/utils";
 
 const DEFAULT_TREC_CONSUMER_PROTECTION_URL =
   "https://www.trec.texas.gov/sites/default/files/pdf-forms/CN%201-5_0.pdf";
@@ -12,7 +13,7 @@ export function TrecComplianceFooter({
   agent?: PublicAgentProfile | null;
 }) {
   const consumerNoticeUrl =
-    agent?.consumer_protection_url || DEFAULT_TREC_CONSUMER_PROTECTION_URL;
+    safeExternalUrl(agent?.consumer_protection_url) || DEFAULT_TREC_CONSUMER_PROTECTION_URL;
 
   return (
     <footer className="mt-10 border-t border-border bg-white">
@@ -46,9 +47,9 @@ export function TrecComplianceFooter({
               TREC Consumer Protection Notice
               <ExternalLink className="h-3 w-3" />
             </a>
-            {agent?.iabs_url ? (
+            {safeExternalUrl(agent?.iabs_url) ? (
               <a
-                href={agent.iabs_url}
+                href={safeExternalUrl(agent?.iabs_url)}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 font-semibold text-brand-blue-hover hover:underline"

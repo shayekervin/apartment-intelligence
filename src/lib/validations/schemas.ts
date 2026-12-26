@@ -1,6 +1,23 @@
 import { z } from "zod";
 import { CLIENT_STATUSES } from "@/types/domain";
 
+const httpUrl = (message: string) =>
+  z
+    .string()
+    .trim()
+    .url(message)
+    .refine(
+      (value) => {
+        try {
+          const protocol = new URL(value).protocol;
+          return protocol === "https:" || protocol === "http:";
+        } catch {
+          return false;
+        }
+      },
+      { message: "Enter a valid http:// or https:// URL" }
+    );
+
 export const signupSchema = z.object({
   fullName: z.string().trim().min(2, "Full name must be at least 2 characters").max(100),
   email: z.string().trim().email("Enter a valid email address").toLowerCase(),
@@ -39,17 +56,13 @@ export const profileUpdateSchema = z.object({
   marketFocus: z.string().trim().min(2).max(100).optional(),
   trecLicenseNumber: z.string().trim().max(40).optional().nullable(),
   sponsoringBrokerName: z.string().trim().max(140).optional().nullable(),
-  iabsUrl: z
-    .string()
-    .trim()
-    .url("Enter a valid https:// URL for your IABS form")
+  iabsUrl: httpUrl("Enter a valid https:// URL for your IABS form")
     .optional()
     .nullable()
     .or(z.literal("")),
-  consumerProtectionUrl: z
-    .string()
-    .trim()
-    .url("Enter a valid https:// URL for the TREC Consumer Protection Notice")
+  consumerProtectionUrl: httpUrl(
+    "Enter a valid https:// URL for the TREC Consumer Protection Notice"
+  )
     .optional()
     .nullable()
     .or(z.literal("")),
@@ -148,7 +161,7 @@ export const propertyCreateSchema = z.object({
   neighborhood: z.string().trim().max(100).optional().nullable(),
   latitude: z.coerce.number().min(-90).max(90).optional().nullable(),
   longitude: z.coerce.number().min(-180).max(180).optional().nullable(),
-  website_url: z.string().trim().url("Enter a valid https:// URL").optional().nullable().or(z.literal("")),
+  website_url: httpUrl("Enter a valid https:// URL").optional().nullable().or(z.literal("")),
   phone: z.string().trim().max(30).optional().nullable(),
   description: z.string().trim().max(3000).optional().nullable(),
   pet_policy: z.string().trim().max(1500).optional().nullable(),
@@ -156,7 +169,7 @@ export const propertyCreateSchema = z.object({
   amenities: z.array(z.string().trim().min(1)).default([]),
   property_status: z.enum(["ACTIVE", "LEASE_UP", "INACTIVE"]).default("ACTIVE"),
   source_name: z.string().trim().min(2).max(160).default("Agent Direct Entry"),
-  source_url: z.string().trim().url().optional().nullable().or(z.literal("")),
+  source_url: httpUrl("Enter a valid https:// URL").optional().nullable().or(z.literal("")),
   source_type: z
     .enum([
       "PROPERTY_WEBSITE",
@@ -203,7 +216,7 @@ export const pricingCreateSchema = z.object({
       "MANUAL_ENTRY",
     ])
     .default("LEASING_OFFICE"),
-  source_url: z.string().trim().url().optional().nullable().or(z.literal("")),
+  source_url: httpUrl("Enter a valid https:// URL").optional().nullable().or(z.literal("")),
   verification_notes: z.string().trim().max(1000).optional().nullable(),
 });
 
