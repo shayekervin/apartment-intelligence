@@ -919,6 +919,40 @@ export async function upsertRenterPreferences(
   });
 }
 
+/**
+ * Throws unless `clientId` is empty or belongs to the signed-in agent.
+ * The lookup runs under the agent's own RLS context, so another agent's
+ * client is invisible and treated as not found.
+ */
+export async function assertClientOwnedByAgent(
+  authUserId: string,
+  clientId: string | null | undefined
+): Promise<void> {
+  const id = clientId?.trim();
+  if (!id) return;
+
+  if (isSupabaseServerConfigured()) {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) throw new Error("Supabase client unavailable.");
+    const { data } = await supabase
+      .from("clients")
+      .select("id")
+      .eq("id", id)
+      .maybeSingle();
+    if (!data) throw new Error("Client not found.");
+    return;
+  }
+
+  const owned = await withTenantDb(authUserId, async (tx) => {
+    const res = await tx.query<{ id: string }>(
+      "SELECT id FROM public.clients WHERE id = $1 LIMIT 1",
+      [id]
+    );
+    return res.rows.length > 0;
+  });
+  if (!owned) throw new Error("Client not found.");
+}
+
 export async function addInteractionRecord(
   authUserId: string,
   agentId: string,
@@ -928,6 +962,8 @@ export async function addInteractionRecord(
     content: string;
   }
 ): Promise<InteractionRecord> {
+  await assertClientOwnedByAgent(authUserId, input.client_id);
+
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (!supabase) throw new Error("Supabase client unavailable.");
@@ -1118,6 +1154,8 @@ export async function createTaskRecord(
       ? new Date(input.due_date).toISOString()
       : null;
 
+  await assertClientOwnedByAgent(authUserId, input.client_id);
+
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (!supabase) throw new Error("Supabase client unavailable.");
@@ -1234,6 +1272,8 @@ export async function createTourRecord(
   const eventText = "Tour " + (input.status || "CONFIRMED").toLowerCase() + " · " +
     tourLabel({status: input.status || "CONFIRMED",scheduled_at:scheduledIso});
   const passportToken = crypto.randomBytes(24).toString("base64url");
+
+  await assertClientOwnedByAgent(authUserId, input.client_id);
 
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();

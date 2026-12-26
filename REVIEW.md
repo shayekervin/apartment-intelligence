@@ -10,10 +10,10 @@ Branch: `security/audit-and-high-fixes` (based on `main` after PR #3 merged)
 |---|---|---|---|
 | Critical | 0 | 0 | 0 |
 | High | 2 | 2 | 0 |
-| Medium | 5 | 0 | 5 |
+| Medium | 5 | 5 | 0 |
 | Low | 5 | 0 | 5 |
 
-Both High findings are patched in this branch. No Critical findings were found. Medium and Low findings are listed for later and were not changed.
+Both High findings and all five Medium findings are patched in this branch. No Critical findings were found. Low findings are listed for later and were not changed.
 
 ## Critical
 
@@ -39,45 +39,43 @@ No Critical findings.
 
 ## Medium
 
-### M1. Passport tokens generated with `md5()` and `random()` in the database
+All five Medium findings were fixed after the initial audit, at Shaye's request.
 
-- File: `supabase/migrations/0007_locator_advantage_v2.sql` lines 258 and 271
-- Problem: The backfill and the `private.ensure_tour_passport_token()` trigger build passport tokens from `md5(... random() ...)`. `random()` is not a cryptographic generator.
-- Why it matters: `docs/SECURITY.md` requires cryptographic entropy for share and passport tokens. Impact is limited because the trigger input also includes `gen_random_uuid()`, which is cryptographic, and app created tours set `crypto.randomBytes(24)` in `src/lib/services/crm.ts` line 1236. The trigger path is used when tours are created by `public.capture_public_concierge_lead` (`supabase/migrations/0004_supabase_auth_and_public_rpcs.sql` line 339) without a token.
-- Recommended fix: Add a new migration that replaces the trigger expression with cryptographic bytes, for example two concatenated `gen_random_uuid()` values with hyphens removed, and decide whether to rotate existing trigger generated tokens (rotation breaks links already sent to renters).
-- Status: Open, left for later.
+### M1. Passport tokens generated with `md5()` and `random()` in the database (Fixed)
 
-### M2. Public comparison RPC returns internal `client_id` and `agent_id`
+- Original location: `supabase/migrations/0007_locator_advantage_v2.sql` lines 258 and 271
+- Problem: The backfill and the `private.ensure_tour_passport_token()` trigger built passport tokens from `md5(... random() ...)`. `random()` is not a cryptographic generator.
+- Fix: New forward migration `supabase/migrations/20261226223000_security_medium_fixes.sql` replaces `private.ensure_tour_passport_token()` so database generated tokens are two `gen_random_uuid()` values with hyphens removed (64 hex characters, 244 bits of cryptographic entropy). `gen_random_uuid()` is built into PostgreSQL and PGlite. `pgcrypto` `gen_random_bytes()` was tested and is not available in the embedded PGlite runtime, so it was not used. Existing tokens are not rotated so links already sent to renters keep working. The migration applied cleanly in PGlite.
+- Status: Fixed.
 
-- File: `supabase/migrations/0007_locator_advantage_v2.sql` lines 81 and 82
-- Problem: `public.get_public_comparison_by_token` is executable by `anon` and includes the comparison's `client_id` and `agent_id`.
-- Why it matters: Anyone holding a share link can call the RPC directly and learn internal record identifiers. No commission or contact data is exposed this way, but internal ids are not needed by renters.
-- Recommended fix: Remove `client_id` and `agent_id` from the returned JSON in a new migration and from the mapping in `src/lib/services/comparisons.ts`.
-- Status: Open, left for later.
+### M2. Public comparison RPC returns internal `client_id` and `agent_id` (Fixed)
 
-### M3. Records can reference another agent's client id
+- Original location: `supabase/migrations/0007_locator_advantage_v2.sql` lines 81 and 82
+- Problem: `public.get_public_comparison_by_token` is executable by `anon` and included the comparison's `client_id` and `agent_id`, plus the agent profile `id` inside the agent object.
+- Fix: The same new migration redefines `public.get_public_comparison_by_token` without `client_id`, `agent_id` or the agent profile `id`. `src/lib/services/comparisons.ts` maps public reports with `client_id: null` and `agent_id` taken from the agent object when present (otherwise an empty string). The shared comparison view does not use these ids and still renders.
+- Status: Fixed.
 
-- Files: `src/lib/services/crm.ts` lines 922 to 958 (`addInteractionRecord`), lines 1105 onward (`createTaskRecord`) and line 1218 onward (`createTourRecord`), plus `src/lib/services/comparisons.ts` lines 73 to 80
-- Problem: These inserts store a caller supplied `client_id` without confirming the client belongs to the current agent. Foreign keys only check that the client exists, and RLS checks only the new row's own `agent_id`. Only commissions enforce same agent ownership (`supabase/migrations/20261214060445_tour_commission_workflow.sql` lines 17 to 19).
-- Why it matters: A locator who knows another agent's client UUID could attach tours, tasks, interactions or comparisons to it. Reads still go through RLS joins so the other client's details are not returned, but this weakens tenant integrity.
-- Recommended fix: Check client ownership before insert (as `upsertRenterPreferences` does locally at `src/lib/services/crm.ts` lines 844 to 850) or add a database trigger that enforces `clients.agent_id = NEW.agent_id`.
-- Status: Open, left for later.
+### M3. Records can reference another agent's client id (Fixed)
 
-### M4. Preference arrays and strings have no size limits
+- Original locations: `src/lib/services/crm.ts` (`addInteractionRecord`, `createTaskRecord`, `createTourRecord`) and `src/lib/services/comparisons.ts` (`createComparisonReportRecord`)
+- Problem: These inserts stored a caller supplied `client_id` without confirming the client belongs to the current agent.
+- Fix: `src/lib/services/crm.ts` adds `assertClientOwnedByAgent()`, which looks up the client under the caller's own RLS context and throws `Client not found.` when it is missing. It runs before inserts in `addInteractionRecord`, `createTaskRecord`, `createTourRecord` and `createComparisonReportRecord`. The new migration also adds restrictive RLS `INSERT` and `UPDATE` policies on `tours`, `tasks`, `interactions` and `comparisons` that call `private.client_belongs_to_current_agent(client_id)`, so direct table writes are blocked too. Null `client_id` values remain allowed.
+- Status: Fixed.
 
-- File: `src/lib/validations/schemas.ts` lines 102, 117, 125 and nearby fields in `extractedPreferencesSchema`
-- Problem: Arrays such as `preferred_cities`, `preferred_neighborhoods` and `amenities` and strings such as `commute_destination` and `pet_requirements` have no maximum length or item count.
-- Why it matters: The public concierge chat accepts `currentCriteria` with this schema. The guided mode caps total size at 6000 characters (`src/app/api/concierge/[agentSlug]/chat/route.ts` line 34) but normal chat mode does not, so large payloads can be stored or sent to the AI provider.
-- Recommended fix: Add `.max()` limits to each array and string in `extractedPreferencesSchema`.
-- Status: Open, left for later.
+### M4. Preference arrays and strings have no size limits (Fixed)
 
-### M5. Rate limiting is in memory and trusts `x-forwarded-for`
+- File: `src/lib/validations/schemas.ts` (`extractedPreferencesSchema`)
+- Problem: Arrays and free text fields had no maximum length or item count, and the public concierge chat accepts these criteria.
+- Fix: `preferred_cities` and `preferred_neighborhoods` allow at most 20 items of 80 characters, `amenities` at most 30 items of 80 characters. String limits: `commute_destination` 200, `pet_requirements`, `parking_requirements` and `lifestyle_preferences` 500, `move_in_date` 80 and `additional_requirements` 1500. Oversized public input now returns `400`.
+- Status: Fixed.
 
-- File: `src/lib/security/rate-limit.ts` lines 8 and 60
-- Problem: Counters live in a process local `Map`, and the client IP is taken from the first `x-forwarded-for` value.
-- Why it matters: On serverless hosting each instance keeps its own counters, so limits on `/api/auth/*` and `/api/concierge/*` are weaker than configured. If a proxy does not overwrite `x-forwarded-for`, a client could rotate the header to bypass limits.
-- Recommended fix: Use a shared store for counters and prefer a platform provided client IP header.
-- Status: Open, left for later.
+### M5. Rate limiting is in memory and trusts `x-forwarded-for` (Fixed in code, distributed limiting optional)
+
+- File: `src/lib/security/rate-limit.ts`
+- Problem: The client IP came from the first `x-forwarded-for` value without validation, and the in memory store only pruned expired keys after 2000 entries, so active spoofed keys could grow memory.
+- Fix: `getClientIp()` now prefers `x-vercel-forwarded-for`, then `x-real-ip`, then `x-forwarded-for`. Each candidate is capped at 64 characters and must look like an IPv4 or IPv6 address, otherwise the next header is tried and finally `unknown` is used. The store now tracks keys in least recently used order, prunes expired keys and enforces a hard cap of `MAX_RATE_LIMIT_BUCKETS` (5000) by evicting the least recently used keys.
+- Remaining note: Counters are still per server instance. A shared distributed rate limiter (for example Redis or Upstash) remains an optional future infrastructure upgrade and is not required for this fix. Outside Vercel, `x-real-ip` and `x-forwarded-for` are only trustworthy if the hosting proxy overwrites them.
+- Status: Fixed in code.
 
 ## Low
 
@@ -132,8 +130,8 @@ No Critical findings.
 
 ## Verification
 
-After the patches, the full gate passed:
+After the High and Medium patches, the full gate passed:
 
 - `pnpm lint` (`tsc --noEmit`): passed with no type errors.
-- `pnpm test`: passed. Vitest ran 12 files and 36 tests, all passed, and the `node --test` enrichment suite passed 1 of 1.
+- `pnpm test`: passed. Vitest ran 13 files and 40 tests, all passed, including 4 new tests in `tests/security-medium-fixes.test.ts` covering M1 to M5. The `node --test` enrichment suite passed 1 of 1.
 - `pnpm build`: compiled successfully and generated all routes.

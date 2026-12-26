@@ -114,20 +114,20 @@ export const clientUpdateSchema = clientCreateSchema.partial().extend({
 });
 
 export const extractedPreferencesSchema = z.object({
-  preferred_cities: z.array(z.string()).default([]),
-  preferred_neighborhoods: z.array(z.string()).default([]),
-  commute_destination: z.string().nullable().default(null),
+  preferred_cities: z.array(z.string().max(80)).max(20).default([]),
+  preferred_neighborhoods: z.array(z.string().max(80)).max(20).default([]),
+  commute_destination: z.string().max(200).nullable().default(null),
   maximum_commute_minutes: z.number().int().positive().max(180).nullable().default(null),
   budget_min: z.number().int().min(0).max(50000).nullable().default(null),
   budget_max: z.number().int().min(0).max(50000).nullable().default(null),
   bedroom_count: z.number().min(0).max(10).nullable().default(null),
   bathroom_count: z.number().min(0).max(10).nullable().default(null),
-  amenities: z.array(z.string()).default([]),
-  pet_requirements: z.string().nullable().default(null),
-  parking_requirements: z.string().nullable().default(null),
-  lifestyle_preferences: z.string().nullable().default(null),
-  move_in_date: z.string().nullable().default(null),
-  additional_requirements: z.string().nullable().default(null),
+  amenities: z.array(z.string().max(80)).max(30).default([]),
+  pet_requirements: z.string().max(500).nullable().default(null),
+  parking_requirements: z.string().max(500).nullable().default(null),
+  lifestyle_preferences: z.string().max(500).nullable().default(null),
+  move_in_date: z.string().max(80).nullable().default(null),
+  additional_requirements: z.string().max(1500).nullable().default(null),
 });
 
 export const followUpQuestionsSchema = z.object({
