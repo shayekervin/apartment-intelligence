@@ -1,137 +1,45 @@
-# Security Review
+# Security review · 27 December 2026
 
-Audit date: December 26, 2026
-Scope: `src/app/api/**`, `src/lib/**`, `src/components/**`, `src/app/**` and `supabase/migrations/**`, checked against every item in `docs/SECURITY_REVIEW_PROMPT.md`.
-Branch: `security/audit-and-high-fixes` (based on `main` after PR #3 merged)
+**Decision** — Proceed with the isolated fictional exercise only. Keep real renter use and hosted release blocked. This is a code and local enforcement review, not a penetration test of any hosted system or a legal compliance opinion.
 
-## Summary
-
-| Severity | Found | Patched | Open |
-|---|---|---|---|
-| Critical | 0 | 0 | 0 |
-| High | 2 | 2 | 0 |
-| Medium | 5 | 5 | 0 |
-| Low | 5 | 0 | 5 |
-
-Both High findings and all five Medium findings are patched in this branch. No Critical findings were found. Low findings are listed for later and were not changed.
+The reference is [main after PR #4](https://github.com/shayekervin/apartment-intelligence/blob/bda166a5c8e8b7e587a36d31b075d3cfeeeb1e03/REVIEW.md). Findings below refer to the pilot checkout. SQL line numbers under “Pilot migration” refer to [20261227000000_pilot_integrity.sql](supabase/migrations/20261227000000_pilot_integrity.sql). See [pilot QA](docs/PILOT_QA.md) for exact builds and evidence.
 
 ## Critical
 
-No Critical findings.
+No open critical finding identified in the local exercise. Hosted policy and provider configuration were out of scope.
 
 ## High
 
-### H1. Hardcoded fallback session signing secret (Patched)
+| Finding and location | Impact | Resolution and check |
+| --- | --- | --- |
+| Shared catalog writes and property notes · Pilot migration lines 15–54, `src/app/api/properties/route.ts` line 27 | An ordinary account could change shared facts and see another locator’s terms. This raises the prior L1 finding for a multi-locator pilot. | Restricted catalog writes to intake administrators. Notes now require the owner and property together. Unowned legacy entries stay hidden. Direct inserts and updates were tested by role. |
+| Client references and opt-in · Pilot migration lines 56–106, `src/lib/validations/schemas.ts` lines 365–379 | An owner-bound row could point at an unrelated client. A manual CRM entry could look like consent and arbitrary text could be recorded. | Reused the merged ownership helper, matched consent copy in API and SQL, required the chat clause where applicable, made manual entries pending and limited lead updates to workflow status. Tested foreign references, false consent and receipt changes. |
+| Public tour administration · Pilot migration lines 247–380, `src/app/api/tours/[passportToken]/passport/route.ts` line 23 | A passport exposed administrative state and accepted guest-card assertions from a link holder. | Replaced the projection, rejected the legacy field and limited feedback to completed visits. Checked anonymous SQL, API, HTML and browser responses. |
+| Local session replay · `src/lib/auth/session.ts` lines 16–123, `src/middleware.ts` lines 60–70 | A copied cookie could survive logout or rely on a shared development default. | Local sessions require a live, expiring database row and a validated key. Logout revokes the identifier. Replayed cookies were denied at the API and dashboard. |
 
-- File: `src/lib/auth/session.ts` lines 6 to 11 (before the patch)
-- Problem: When `LOCAL_AUTH_JWT_SECRET` was unset, local session JWTs were signed with the constant `"project-apartment-intelligence-local-dev-secret-key-32b"`, which is committed to this public repository. There was no production guard.
-- Why it matters: If the app ever runs in embedded local PostgreSQL mode in production (Supabase env vars missing or removed), anyone who reads the repo could forge a `pai_session` cookie for any `auth.users` id and take over any locator account.
-- Fix: Patched in `src/lib/auth/session.ts`. The fallback is now used only outside production. In production, signing or verifying a local session without `LOCAL_AUTH_JWT_SECRET` throws, so forged cookies cannot be accepted. Development and tests keep the existing fallback. Supabase cloud mode does not use this secret and is unaffected.
-- Status: Patched.
-
-### H2. `javascript:` and `data:` URLs accepted and rendered as links (Patched)
-
-- Files: `src/lib/validations/schemas.ts` (`iabsUrl`, `consumerProtectionUrl`, `website_url` and both `source_url` fields), `src/components/public/trec-compliance-footer.tsx` lines 15 and 51, `src/app/comparisons/[shareToken]/page.tsx` lines 148 and 308, `src/components/public/tour-passport-client.tsx` line 237, `src/components/dashboard/property-detail-studio.tsx` line 330 and `src/components/dashboard/properties-catalog.tsx` line 543
-- Problem: Zod's `.url()` accepts any scheme. A check confirmed `javascript:alert(1)` and `data:text/html,x` both pass. Those stored values were placed directly into `href` attributes, including the TREC footer that appears on every renter page.
-- Why it matters: A locator account (or a compromised one, or imported feed data) could store a `javascript:` link that runs script in a renter's browser on `/comparisons/[shareToken]`, `/tours/[passportToken]` or `/search/[agentSlug]` when clicked. That is stored cross site scripting on public renter pages.
-- Fix: Patched. `src/lib/validations/schemas.ts` now validates these fields with an `httpUrl` helper that only allows `http:` and `https:` and returns `400` otherwise. `src/lib/utils.ts` adds `safeExternalUrl()`, and every listed render site uses it so previously stored unsafe URLs are not rendered as links. The consumer protection link falls back to the official TREC PDF when the stored value is unsafe.
-- Status: Patched.
+No open High finding was identified for the isolated local workflow. Retest these controls after any hosted migration.
 
 ## Medium
 
-All five Medium findings were fixed after the initial audit, at Shaye's request.
-
-### M1. Passport tokens generated with `md5()` and `random()` in the database (Fixed)
-
-- Original location: `supabase/migrations/0007_locator_advantage_v2.sql` lines 258 and 271
-- Problem: The backfill and the `private.ensure_tour_passport_token()` trigger built passport tokens from `md5(... random() ...)`. `random()` is not a cryptographic generator.
-- Fix: New forward migration `supabase/migrations/20261226223000_security_medium_fixes.sql` replaces `private.ensure_tour_passport_token()` so database generated tokens are two `gen_random_uuid()` values with hyphens removed (64 hex characters, 244 bits of cryptographic entropy). `gen_random_uuid()` is built into PostgreSQL and PGlite. `pgcrypto` `gen_random_bytes()` was tested and is not available in the embedded PGlite runtime, so it was not used. Existing tokens are not rotated so links already sent to renters keep working. The migration applied cleanly in PGlite.
-- Status: Fixed.
-
-### M2. Public comparison RPC returns internal `client_id` and `agent_id` (Fixed)
-
-- Original location: `supabase/migrations/0007_locator_advantage_v2.sql` lines 81 and 82
-- Problem: `public.get_public_comparison_by_token` is executable by `anon` and included the comparison's `client_id` and `agent_id`, plus the agent profile `id` inside the agent object.
-- Fix: The same new migration redefines `public.get_public_comparison_by_token` without `client_id`, `agent_id` or the agent profile `id`. `src/lib/services/comparisons.ts` maps public reports with `client_id: null` and `agent_id` taken from the agent object when present (otherwise an empty string). The shared comparison view does not use these ids and still renders.
-- Status: Fixed.
-
-### M3. Records can reference another agent's client id (Fixed)
-
-- Original locations: `src/lib/services/crm.ts` (`addInteractionRecord`, `createTaskRecord`, `createTourRecord`) and `src/lib/services/comparisons.ts` (`createComparisonReportRecord`)
-- Problem: These inserts stored a caller supplied `client_id` without confirming the client belongs to the current agent.
-- Fix: `src/lib/services/crm.ts` adds `assertClientOwnedByAgent()`, which looks up the client under the caller's own RLS context and throws `Client not found.` when it is missing. It runs before inserts in `addInteractionRecord`, `createTaskRecord`, `createTourRecord` and `createComparisonReportRecord`. The new migration also adds restrictive RLS `INSERT` and `UPDATE` policies on `tours`, `tasks`, `interactions` and `comparisons` that call `private.client_belongs_to_current_agent(client_id)`, so direct table writes are blocked too. Null `client_id` values remain allowed.
-- Status: Fixed.
-
-### M4. Preference arrays and strings have no size limits (Fixed)
-
-- File: `src/lib/validations/schemas.ts` (`extractedPreferencesSchema`)
-- Problem: Arrays and free text fields had no maximum length or item count, and the public concierge chat accepts these criteria.
-- Fix: `preferred_cities` and `preferred_neighborhoods` allow at most 20 items of 80 characters, `amenities` at most 30 items of 80 characters. String limits: `commute_destination` 200, `pet_requirements`, `parking_requirements` and `lifestyle_preferences` 500, `move_in_date` 80 and `additional_requirements` 1500. Oversized public input now returns `400`.
-- Status: Fixed.
-
-### M5. Rate limiting is in memory and trusts `x-forwarded-for` (Fixed in code, distributed limiting optional)
-
-- File: `src/lib/security/rate-limit.ts`
-- Problem: The client IP came from the first `x-forwarded-for` value without validation, and the in memory store only pruned expired keys after 2000 entries, so active spoofed keys could grow memory.
-- Fix: `getClientIp()` now prefers `x-vercel-forwarded-for`, then `x-real-ip`, then `x-forwarded-for`. Each candidate is capped at 64 characters and must look like an IPv4 or IPv6 address, otherwise the next header is tried and finally `unknown` is used. The store now tracks keys in least recently used order, prunes expired keys and enforces a hard cap of `MAX_RATE_LIMIT_BUCKETS` (5000) by evicting the least recently used keys.
-- Remaining note: Counters are still per server instance. A shared distributed rate limiter (for example Redis or Upstash) remains an optional future infrastructure upgrade and is not required for this fix. Outside Vercel, `x-real-ip` and `x-forwarded-for` are only trustworthy if the hosting proxy overwrites them.
-- Status: Fixed in code.
+| Finding and location | Impact and recommendation | State |
+| --- | --- | --- |
+| Booking and referral evidence · Pilot migration lines 108–244 | An unconfirmed date or unqualified visit could drive a deal. Require explicit evidence, eligible method, elapsed start, owner-matched visit and private history. | Fixed locally. Unknown policies fail closed. Only test checks were assigned policies. Verify real policy evidence before live operation. |
+| Stale reports · Pilot migration lines 382–414 and `src/lib/services/comparisons.ts` lines 380–412 | Previously shared costs could survive withdrawal or a plan change. Recheck every property and rebuild cost details. | Fixed for checked data. Review authored introductions and notes manually when prices change. |
+| Rate limit coverage · `src/lib/security/rate-limit.ts` lines 10–100 and Pilot migration line 106 | Process-local limits do not cover multiple instances or direct provider RPC access. Local callers share one route budget. | Local invalid requests and throttling tested. Verify independent hosted protections, origin configuration and provider signup restrictions before live use. |
+| Hosted consistency · `docs/PROVIDER_HANDOFF.md` line 69 and `src/lib/services/commissions.ts` lines 140–187, 260–270 | Historical hosted schema divergence and separate hosted deal, client and renewal writes may leave inconsistent records. | Open for hosting. Reconcile schema and grants on a disposable copy. Verify rollback or repair on partial writes. Do not replay initial migrations. |
+| Legacy capabilities · `supabase/migrations/0007_locator_advantage_v2.sql` lines 258–271 and `20261226223000_security_medium_fixes.sql` lines 6–23 | The merged generator affects new tokens. Old links can stay usable, and anyone holding a valid link can read the intended public fields. | Inventory historical links and approve rotation or expiry before live use. No historical links were modified. |
 
 ## Low
 
-### L1. Shared locator notes are editable by every authenticated locator
+- **Private error handling** — `src/app/api/tasks/route.ts` lines 47 and 77, `src/app/api/clients/route.ts` line 46 and `src/app/api/profile/route.ts` line 36 still forward some authenticated service errors. Replace with fixed messages and apply the bounded reader consistently across remaining private JSON routes. Public routes and the pilot booking and ledger handlers already limit error detail.
+- **Custom header handlers** — `src/app/api/auth/logout/route.ts` line 5 is bodyless. Provider handlers under `src/app/api/intake` in `rentcast-bulk/route.ts` line 4, `rentcast-test/route.ts` line 9 and `housingfeed-test/route.ts` line 5 use custom ticket and header checks. Standardize input validation before enabling these operational paths. Practice mode disables provider calls.
+- **Invite-only navigation** — `src/app/login/page.tsx` line 114 still offers general workspace creation. The pilot redirects signup to login and denies the API. Sign in with the issued account. A dedicated hosted invite experience should hide the generic registration link.
 
-- File: `supabase/migrations/0006_trec_compliance_and_locator_commissions.sql` lines 46 to 60
-- Problem: Policies allow any authenticated user to read and update `property_locator_notes`.
-- Why it matters: The catalog is intentionally shared, and `anon` has no access, so renters cannot see it. Still, one locator can overwrite another locator's commission notes.
-- Recommended fix: Confirm this shared edit model is intended or restrict writes to intake admins.
-- Status: Open, left for later.
+## Recheck against the audit prompt
 
-### L2. Intake report fields have no maximum length
-
-- File: `src/app/api/intake/route.ts` lines 65 to 67
-- Problem: `area`, `issue` and `provider` in the `report` action are unbounded strings.
-- Why it matters: Only authenticated intake admins can call this route, so risk is low.
-- Recommended fix: Add `.max()` limits.
-- Status: Open, left for later.
-
-### L3. No security response headers configured
-
-- File: `next.config.mjs`
-- Problem: No `Content-Security-Policy`, `X-Frame-Options`, `Referrer-Policy` or `Strict-Transport-Security` headers are set.
-- Why it matters: Headers add defense in depth against clickjacking and script injection.
-- Recommended fix: Add a `headers()` block in `next.config.mjs`.
-- Status: Open, left for later.
-
-### L4. Login returns raw error messages
-
-- File: `src/app/api/auth/login/route.ts` line 34
-- Problem: Any thrown error message is returned to the client with status 401.
-- Why it matters: Internal error details could leak. Invalid credentials already return a generic message.
-- Recommended fix: Return a generic message for unexpected errors.
-- Status: Open, left for later.
-
-### L5. Path ids are not always checked as UUIDs
-
-- Files: `src/app/api/clients/[id]/route.ts` and other `[id]` routes
-- Problem: Route `id` params are passed to queries without a UUID check, unlike `src/app/api/leads/[id]/intake/route.ts` line 11.
-- Why it matters: A malformed id causes a database error that is returned as `400`. RLS still prevents cross tenant access.
-- Recommended fix: Validate path ids with `z.string().uuid()` and return `400` or `404`.
-- Status: Open, left for later.
-
-## Checklist Results
-
-1. Input validation and bounds: Every `POST`, `PATCH`, `PUT` and `DELETE` handler under `src/app/api/` either validates with Zod and returns `400` or takes no body (logout and client delete). `PUT` routes for preferences and locator notes also use Zod. Gaps are unbounded preference fields (M4) and intake report fields (L2). URL scheme checks were missing (H2, patched).
-2. Tenant isolation and RLS: Every agent owned table, including `commissions` and `property_locator_notes`, has `ENABLE` and `FORCE ROW LEVEL SECURITY`. Private API routes call `getCurrentAgentSession()` and return `401` without a session. Local queries run under `SET LOCAL ROLE authenticated` with the JWT subject set. Gap: cross tenant `client_id` references (M3).
-3. Renter data boundary: `renterChoice()` projects only public fields. Public comparison and passport RPCs do not return commissions, splits or locator notes. Tour `notes` are labeled "Notes visible to renter" in the dashboard. Comparison `agent_notes` and `summary_note` are written for the renter. Internal ids are returned by the comparison RPC (M2).
-4. Public endpoint protections: Sliding window limits are applied on `/api/concierge/*`, `/api/auth/login`, `/api/auth/signup`, `/api/auth/forgot-password`, comparison feedback and passport updates. `consentGranted: true` is enforced by `z.literal(true)` and again in the database. Comparison share tokens and app created passport tokens use `crypto.randomBytes(24)`. Database generated passport tokens use `md5()` (M1). Rate limit storage is noted in M5.
-5. Secrets and auth: No server only secret is referenced in client components. The settings page passes only booleans. Session cookies use `httpOnly: true`, `sameSite: "lax"` and `secure` in production. No hardcoded keys were found in tracked files. The hardcoded fallback JWT secret was H1 and is patched.
-6. Compliance: The AI extraction prompt forbids protected characteristics. `TrecComplianceFooter` with the TREC Consumer Protection Notice, IABS and Equal Housing Opportunity text is rendered on the concierge, comparison and tour passport pages. The comparison page shows the non guaranteed pricing disclosure.
-
-## Verification
-
-After the High and Medium patches, the full gate passed:
-
-- `pnpm lint` (`tsc --noEmit`): passed with no type errors.
-- `pnpm test`: passed. Vitest ran 13 files and 40 tests, all passed, including 4 new tests in `tests/security-medium-fixes.test.ts` covering M1 to M5. The `node --test` enrichment suite passed 1 of 1.
-- `pnpm build`: compiled successfully and generated all routes.
+- **Merged H1 and H2** — Tested production key rejection plus HTTP(S) validation and safe rendering of stored links in `tests/security-medium-fixes.test.ts` lines 72–169. The pilot removes the remaining known development fallback.
+- **Merged M1–M5** — Rechecked new UUID passport generation, omitted comparison identity fields, client ownership, preference bounds and proxy handling in that suite. Comparison and application-issued passport tokens use 24 random bytes. The limiter ignores untrusted forwarding headers locally.
+- **Prior L1–L5** — Per-owner note enforcement, intake report limits, response headers, generic login errors and UUID path validation are present on this branch. Pilot checks include the response headers and a second account.
+- **Inputs and isolation** — Reviewed 31 API route files including bodyless and ticket exceptions above. Dashboard pages use `requireAgentSession`. The local tests inspected forced RLS flags for every application table and exercised anonymous, independent locator and reviewer roles. No claim of exhaustive hosted policy coverage.
+- **Secrets** — Reviewed changes, tracked environment files, client components and production JS for private environment accesses. No live credential or server-only value was identified in the browser assets. Only `.env.example` is tracked as an environment file. The launcher generates its own credentials.
+- **Public content** — Checked rendered search, comparison and passport screens for TREC Consumer Protection Notice, IABS information, Equal Housing Opportunity and non-guaranteed pricing. Matching uses housing criteria. The fixture has a request-for-IABS fallback. Real broker credentials, documents and live AI outputs require separate review.

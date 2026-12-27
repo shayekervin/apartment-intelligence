@@ -28,7 +28,7 @@ Defined centrally via CSS custom properties in `src/app/globals.css` and Tailwin
 
 ## 3. Typography (`Inter`)
 
-`Inter` is loaded centrally via `next/font/google` in `src/app/layout.tsx` (`--font-inter`). Standardized scale classes live in `src/app/globals.css`:
+`Inter` is loaded centrally via the bundled `@fontsource-variable/inter` package in `src/app/layout.tsx` (`--font-inter`). Standardized scale classes live in `src/app/globals.css`:
 
 - `.type-page-title` — Page titles (`20px–24px`, semibold, tight tracking)
 - `.type-section-heading` — Section headings (`16px–18px`, semibold, tight tracking)
@@ -55,10 +55,9 @@ Centralized reusable primitives in `src/components/ui/`:
 
 ## 6. Unified Dashboard Architecture
 
-`src/app/dashboard/page.tsx` and `src/lib/services/dashboard.ts` unify three pillars using strictly real PostgreSQL records:
-1. **Business Performance**: Active clients, property matches, scheduled tours, lease conversion funnel metrics, and commission pipeline tracking (Pending, Invoiced, Paid Net).
-2. **Actionable Priorities**: Recommended next actions, overdue follow-ups & incomplete tasks, priority clients & upcoming lease renewals, and tour guest-card alerts.
-3. **Activity**: New inquiries (leads + consent status), recent client updates & interactions, upcoming appointments, and property verification activity.
+Use the database-backed priorities on `src/app/dashboard/page.tsx` and keep performance and commission detail secondary. The locator should be able to distinguish a request, a property confirmation, a completed visit and a cancellation on the lead, tour and passport surfaces. A preferred date never carries a booked time. Show every canceled visit in the lead history.
+
+Keep private office evidence and referral rules in the locator workspace. Label renter-visible copy before entry. A printable draft must contain just the invoice. Copying, printing and manually changing a status must never suggest that the app sent a message or collected payment.
 
 ## 7. Responsive Design & Progressive Disclosure
 

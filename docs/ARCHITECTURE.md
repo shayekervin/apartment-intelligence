@@ -1,68 +1,26 @@
-# System Architecture
+# Architecture
 
-**Project:** Project Apartment Intelligence
-**Stack:** Next.js 15 (App Router) · TypeScript · Tailwind CSS + shadcn/ui primitives · PostgreSQL (Supabase + Embedded PGlite Runtime) · OpenAI Structured Outputs
+Apartment Intelligence uses the Next.js 15 App Router, TypeScript and Tailwind with shared React primitives. Server pages and Node route handlers call domain services. The browser never needs privileged database credentials. Inter is bundled locally.
 
----
+| Entry | Data path | Result |
+| --- | --- | --- |
+| `/search/[agentSlug]` | `concierge.ts` → `ai-locator.ts` → `renter-choices.ts` | Guided or conversational search, explicit opt-in and a date-only request |
+| `/dashboard/*` | `requireAgentSession` → `crm.ts`, `properties.ts`, `comparisons.ts`, `commissions.ts`, `dashboard.ts` | Owner-scoped workspace and separate administrative controls |
+| `/comparisons/[shareToken]` | Shared-report RPC → current eligible plans → generated cost details | Public report, reactions and comments |
+| `/tours/[passportToken]` | Passport RPC with an explicit projection | Appointment state, directions and completed-visit feedback |
+| `/dashboard/coverage` | Intake permissions and inventory review | Restricted evidence, independent publication and plan checks |
 
-## 1. High-Level Topology
+## Identity and storage
 
-```
-+-----------------------------------------------------------------------+
-|                        Next.js 15 App Router                          |
-|                                                                       |
-|  Public Marketing          Renter Concierge         Agent Workspace   |
-|  /, /how-it-works,         /search/[agentSlug]      /dashboard/*      |
-|  /for-locators             /comparisons/[token]     (Auth Protected)  |
-+-------------------+-----------------+-------------------+-------------+
-                    |                 |                   |
-                    v                 v                   v
-+-----------------------------------------------------------------------+
-|             Server Route Handlers & Typed Domain Services             |
-|  - Zod Input Validation & Rate Limiting (`src/lib/security`)          |
-|  - Auth Session Resolution (`src/lib/auth`)                           |
-|  - CRM, Property Intelligence, Matching & Comparison Services         |
-|  - AI Locator Service (`src/lib/ai` — OpenAI + Deterministic Engine)  |
-+-----------------------------------+-----------------------------------+
-                                    |
-                                    v
-+-----------------------------------------------------------------------+
-|           PostgreSQL Data Layer (`src/lib/db`) + RLS Policies         |
-|                                                                       |
-|  Mode A (Cloud): Supabase PostgreSQL + Supabase Auth (`@supabase/ssr`)|
-|  Mode B (Local Zero-Docker): Persistent Embedded PostgreSQL (PGlite)  |
-|    executing exact `supabase/migrations/*.sql` with `SET LOCAL ROLE   |
-|    authenticated` and `request.jwt.claim.sub` enforcing RLS           |
-+-----------------------------------------------------------------------+
-```
+- The default local store is persistent PGlite under `.data/pglite`. `src/lib/db` applies the repository SQL in order and bootstraps local auth primitives. Tenant transactions set the local PostgreSQL role to `authenticated` and the JWT subject to the signed-in user. Public queries use `anon`. System access handles bootstrap, identity and test setup.
+- `pnpm pilot` starts a new loopback instance with `PAI_PRIVATE_PILOT=1`, a dedicated `PAI_TEST_DB_URI` and generated local credentials. Its seed runs the inventory review procedure, then attaches fictional booking policies and private terms. The reviewer has no usable login. Ordinary locators cannot publish inventory. No data is imported into the real directory.
+- Hosted mode uses `src/lib/supabase/server.ts` with Supabase Auth and PostgREST when both public Supabase settings exist and there is no test database override. Cookie refresh happens in middleware. Every private page and API verifies identity on the server. Local testing exercises the SQL policies without exercising hosted grants, gateway configuration, provider authentication or deployment.
+- The [provider handoff](PROVIDER_HANDOFF.md) records differing hosted migration history. Compare actual schemas and test forward-only changes on an isolated copy before approving any hosted rollout. Never infer hosted state from migration filenames.
 
-## 2. Dual-Mode PostgreSQL & Auth Adapter Decision
+## Transaction boundaries
 
-### Context
-The production specification targets **Supabase (PostgreSQL + Supabase Auth)**. On local machines or CI environments where Docker (`supabase start`) is unavailable and cloud `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` credentials have not yet been supplied, fabricating mock JSON/in-memory stores would violate core architectural rules (real SQL constraints, real persistence, real Row Level Security).
+The lead RPC creates the inquiry and its linked records together. The server recomputes choices on submission. Booking evidence, lifecycle checks, slot uniqueness and linked-deal checks run in PostgreSQL. A requested date uses a midday timestamp internally. Only a confirmed appointment has a property-approved time. See `src/lib/tour-time.ts` for Central time and due dates.
 
-### Decision
-We implement a unified PostgreSQL execution layer:
-1. **Canonical Migrations (`supabase/migrations/*.sql`):** Written in standard PostgreSQL compatible with both hosted Supabase and local PostgreSQL 16+. Includes `auth.uid()` helper schema when absent, all 15 normalized tables, indexes, foreign keys, and `ENABLE/FORCE ROW LEVEL SECURITY` policies.
-2. **Cloud Supabase Mode:** Activated automatically when `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are set. Uses `@supabase/ssr` cookie sessions and Supabase Auth.
-3. **Embedded Persistent PostgreSQL Mode (PGlite):** Activated automatically when Supabase cloud env vars are omitted. Persists PostgreSQL data files to `./.data/pglite`, stores bcrypt-hashed user credentials in `auth.users`, issues HTTP-only `HS256` signed session cookies (`jose`), and wraps every tenant query in a transaction executing:
-   ```sql
-   SET LOCAL ROLE authenticated;
-   SELECT set_config('request.jwt.claim.sub', $1, true);
-   ```
-   This guarantees **PostgreSQL itself enforces every RLS policy** identically in local tests and production.
+The local lease write also updates the client. Hosted writes use separate calls and renewal tasks are follow-up operations. Verify partial-failure handling before relying on a hosted ledger. Invoice printing, recording a status and collecting actual payment are separate actions. Optional email and OpenAI integrations remain disabled during practice.
 
-## 3. Modular Directory Layout
-
-- `supabase/migrations/` — Numbered SQL schema, RLS policy, and clearly labeled demo DFW property seed migrations.
-- `src/lib/db/` — Database connection manager, RLS transaction runner, migration bootstrapper, and Supabase client factory.
-- `src/lib/auth/` — Session management, password hashing, route protection helpers, and current-agent profile loader.
-- `src/lib/validations/` — Zod schemas for Auth, CRM, Preferences, Properties, AI outputs, Renter intake, and Comparisons.
-- `src/lib/services/` — Pure server-side domain modules:
-  - `matching.ts` — Deterministic Fair-Housing-compliant apartment scoring and verification status calculation.
-  - `ai-locator.ts` — All 8 required AI functions with OpenAI Structured Outputs + grounded deterministic fallback.
-  - `crm.ts`, `properties.ts`, `comparisons.ts`, `concierge.ts` — Domain operations.
-- `src/components/ui/` — Reusable accessible UI primitives (shadcn/ui architecture).
-- `src/components/dashboard/` — Agent sidebar, topbar, verification badges, empty states, interactive forms.
-- `src/components/concierge/` — Mobile-first renter chat intake, consent gate, match cards, tour request drawer.
-- `src/app/` — App Router pages and `/api/*` validated endpoints.
+See [database ownership](DATABASE_SCHEMA.md), [AI workflows](AI_WORKFLOWS.md), [security](SECURITY.md) and [QA](PILOT_QA.md).

@@ -1,40 +1,29 @@
-# Security Architecture & Tenant Isolation
+# Security boundaries
 
-**Project:** Project Apartment Intelligence
+See the [security review](../REVIEW.md) for findings and [pilot QA](PILOT_QA.md) for scope. The private exercise is a loopback-only production build backed by disposable local PostgreSQL. Use fictional records only.
 
----
+## Authentication and authorization
 
-## 1. PostgreSQL Row Level Security (RLS)
+- Local HS256 sessions require a verified issuer key, typed subject, role, expiry, issued time, random identifier and a matching unexpired row in `private.local_sessions`. The seven-day cookie uses HttpOnly, SameSite=Lax and Secure in production. Logout revokes the row before removing the cookie. Development without a key uses a random process key. Production local sessions reject missing, sample or short keys.
+- Local Edge middleware redirects requests missing a cookie. Node checks every protected page and API. A cookie’s presence alone grants nothing. Supabase mode obtains the authenticated user through its provider. Local tests do not establish hosted session revocation.
+- The practice launcher creates random credentials, binds to loopback and disables new registrations at the application boundary. Provider signup settings and any exposed provider APIs require separate verification before hosting.
+- See [table ownership](DATABASE_SCHEMA.md) for forced RLS and parent checks. Never use a service role for tenant queries. Shared writes require membership in `intake.admins`. One locator cannot read or update another’s rates, rules, notes or ledger.
 
-Every agent-owned table has `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY` enabled in `supabase/migrations/0002_rls_policies.sql`.
+## Renter boundary
 
-### Tenant Identity Function
-Policies resolve the authenticated agent's `profile_id` via `public.current_agent_profile_id()`, which maps `auth.uid()` (from Supabase JWT `sub` claim / `request.jwt.claim.sub`) to `profiles.id`.
+- Public chat and guided search return projected choices. The submission service rechecks those choices. The API and SQL procedure require explicit consent with the exact copy in `src/lib/consent.ts`, including the extra chat clause if applicable. The checkbox starts unchecked. Manual contact creation never supplies an opt-in. Receipt text records the submission, without verifying control of an email address.
+- A share URL is a bearer capability. New comparisons use 24 random bytes. New database-generated passport tokens use two random UUIDs. Links can be forwarded. Store no private details in report titles, introductions, renter-visible property notes or passport directions. Withdrawing inventory suppresses the entire affected report and feedback. Passports accept post-visit feedback only. Private commission, registration and confirmation fields stay outside the public projections.
+- Public mutations use bounded JSON, Zod and rate limits. Local requests share an in-process budget by route. On Vercel the limiter recognizes only a valid platform-provided address. The store is capped at 5,000 keys per module instance. Multiple instances, restarts and direct database RPCs are outside that guarantee.
 
-### Policy Matrix
-| Table | Authenticated Agent Access | Public (`anon`) Access |
-|---|---|---|
-| `profiles` | Read/Update own row (`auth_user_id = auth.uid()`) | Public Concierge reads only intentionally public branding columns via controlled server query by `agent_slug` |
-| `clients` | Full CRUD where `agent_id = current_agent_profile_id()` | None (inserts via validated public lead-capture endpoint with explicit consent) |
-| `renter_preferences` | Full CRUD where `agent_id = current_agent_profile_id()` | None |
-| `searches` | Full CRUD where `agent_id = current_agent_profile_id()` | None |
-| `matches` | Full CRUD where parent `searches.agent_id = current_agent_profile_id()` | None |
-| `comparisons` | Full CRUD where `agent_id = current_agent_profile_id()` | Read-only lookup by unguessable 256-bit `share_token` when `status = 'SHARED'` |
-| `comparison_properties` | Full CRUD via parent `comparisons.agent_id` | Read-only via shared comparison token |
-| `interactions` | Full CRUD where `agent_id = current_agent_profile_id()` | None |
-| `tasks` | Full CRUD where `agent_id = current_agent_profile_id()` | None |
-| `tours` | Full CRUD where `agent_id = current_agent_profile_id()` | None |
-| `leads` | Full CRUD where `agent_id = current_agent_profile_id()` | None |
-| `properties`, `floor_plans`, `property_sources`, `property_pricing` | Shared read & authenticated write/verify | Public read of active properties on concierge & shared reports |
+| Operation | Requests per minute per key |
+| --- | ---: |
+| Chat, including guided search | 25 |
+| Submit inquiry | 10 |
+| Comparison feedback or passport feedback | 30 each |
+| Login / signup / reset / logout | 15 / 10 / 8 / 60 |
 
-## 2. Secret & Key Protection
+## Operational limits
 
-- **Zero Service-Role Keys in Client Bundles:** `SUPABASE_SERVICE_ROLE_KEY`, `OPENAI_API_KEY`, and `LOCAL_AUTH_JWT_SECRET` are strictly non-`NEXT_PUBLIC_` variables accessed exclusively in Node.js server modules (`import "server-only"` semantics / Next.js server boundaries).
-- **Session Cookies:** Stored as `HttpOnly`, `SameSite=Lax`, `Secure` (in production) signed JWT cookies (`pai_session`) or Supabase SSR cookies.
+Never put service-role, signing, provider or email secrets into client variables, logs or source control. Keep local environment files and `.data` private. Browser tests use fictional accounts and block off-origin browser requests. Do not publish logs containing a practice password or bearer URL.
 
-## 3. Public Endpoint Controls & Rate Limiting
-
-- **Input Validation:** Every `POST`/`PATCH`/`DELETE` endpoint parses inputs through strict Zod schemas (`src/lib/validations/*`), rejecting malformed UUIDs, oversized payloads, or unexpected enum values with `400 Bad Request`.
-- **Rate Limiting:** Public endpoints (`/api/concierge/*`, `/api/auth/*`) enforce sliding-window IP rate limits (`src/lib/security/rate-limit.ts`) returning `429 Too Many Requests` when exceeded.
-- **Unguessable Comparison Links:** Generated with Node.js `crypto.randomBytes(24).toString("base64url")` (192+ bits of cryptographic entropy).
-- **Explicit Renter Consent:** Personal contact information submitted on `/search/[agentSlug]` requires an explicit boolean `consentGranted: true` checkbox acknowledging AI assistance and locator contact permission; timestamp and consent copy are persisted on the `leads` table.
+Review `next.config.mjs` for origin, frame, referrer, cache and indexing headers. Content security policy limits embedding, object loads, base URIs and form submission. It does not specify a script allowlist. Protect hosted public RPC traffic independently of the Next.js limiter. Review consent retention, token rotation, disclosure values and hosted permissions before admitting real renters.

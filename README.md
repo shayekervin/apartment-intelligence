@@ -1,62 +1,39 @@
-# Project Apartment Intelligence
+# Apartment Intelligence
 
-**AI-Powered Operating System for Independent Apartment Locators & Conversational Renter Concierge**
-*Initial Market: Dallas–Fort Worth (DFW), Texas*
+Independent Dallas–Fort Worth locators use the private workspace to review inquiries, match checked floor plans, share comparisons, record tours and track commissions. Renters can search and respond through their locator’s public pages without creating an account.
 
----
+## Run the fictional pilot
 
-## Overview
+The [20-minute locator exercise](docs/PILOT_WALKTHROUGH.md) uses two fictional renters and three test communities. It runs on one computer. It requires no hosted database, paid services or external communication.
 
-Project Apartment Intelligence connects two experiences on one grounded PostgreSQL + AI property intelligence backend:
+Use an isolated checkout without any service credentials, database overrides or local environment files. Node 24 and pnpm 11 were used for verification. From the project root run
 
-1. **Agent Workspace (`/dashboard/*`):** Private multi-tenant SaaS operating system for independent apartment locators — managing leads, client CRM profiles, conversational preference extraction, shared DFW property intelligence with strict verification tracking (`VERIFIED`, `NEEDS CONFIRMATION`, `OUTDATED`), Fair-Housing-compliant apartment matching, tours, follow-up tasks, and shareable comparison reports.
-2. **Renter Concierge (`/search/[agentSlug]`):** Free, mobile-first, agent-branded AI apartment search where renters describe their housing needs conversationally without creating an account upfront, inspect transparent property verification badges, and opt in with explicit consent to connect with their locator or request tours.
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+pnpm pilot
+```
 
----
+In an already prepared checkout use just `pnpm pilot`. Keep the terminal open. It prints a one-run password for `alex@example.invalid`, the [locator sign-in](http://localhost:3100/login) and [renter search](http://localhost:3100/search/alex). Use Chrome on the same machine. Follow the walkthrough in two separate windows. Never enter real renter information or send anything from this exercise.
 
-## Technology Stack
+Each start binds the production build to loopback, generates a new signing key and seeds a new embedded PostgreSQL database in an ignored `.data/pilot-<uuid>/pg` directory. Public signup is closed. Ctrl+C stops that server. Prior runs stay on disk and are never selected by the next launch. A new run starts empty of leads. Set `PILOT_PORT` if port 3100 is occupied.
 
-- **Framework:** Next.js 15 (App Router, Node.js runtime) + TypeScript
-- **Styling & UI:** Tailwind CSS + shadcn/ui component primitives + Lucide icons
-- **Database & RLS:** PostgreSQL (`supabase/migrations/*.sql`)
-  - **Cloud Mode:** Supabase PostgreSQL + Supabase Auth (`@supabase/ssr`) when `NEXT_PUBLIC_SUPABASE_URL` & `NEXT_PUBLIC_SUPABASE_ANON_KEY` are configured.
-  - **Local Zero-Docker Mode:** Persistent embedded PostgreSQL (`@electric-sql/pglite` stored in `./.data/pglite`) executing the exact Supabase SQL migrations and enforcing PostgreSQL Row Level Security (`SET LOCAL ROLE authenticated` + `auth.uid()`).
-- **AI Engine:** OpenAI API Structured JSON Outputs (`openai` + `zod`), with clearly labeled Deterministic Fallback Mode when `OPENAI_API_KEY` is unconfigured.
-- **Testing:** Vitest integration suite covering persistence, multi-agent RLS isolation, AI schema validation, outdated pricing alerts, and end-to-end acceptance workflows.
+## Verify or develop
 
----
+```sh
+pnpm lint && pnpm test && pnpm build
+pnpm pilot:browser
+```
 
-## Getting Started
+Lint runs the TypeScript compiler. Tests include Vitest, PostgreSQL integration tests and the Node enrichment suite. The browser command runs Playwright against its own isolated production server. Supply `CHROMIUM_PATH` if Chromium is outside `/usr/bin/chromium` and no compatible Playwright browser is installed. Results default to `.data/evidence`. Set `PILOT_EVIDENCE` for a separate directory.
 
-1. **Install dependencies:**
-   ```bash
-   pnpm install
-   ```
-2. **Configure environment (optional for local run, required for cloud services):**
-   ```bash
-   cp .env.example .env.local
-   ```
-   - Leave `NEXT_PUBLIC_SUPABASE_URL` blank to use the built-in persistent local PostgreSQL engine (`./.data/pglite`), or populate your Supabase project URL & anon key.
-   - Add `OPENAI_API_KEY` to enable live OpenAI LLM extraction/explanations (otherwise runs in labeled Deterministic Fallback Mode).
-   - Add `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` to enable embedded interactive Google Maps embeds.
-3. **Start the development server:**
-   ```bash
-   pnpm dev
-   ```
-   Open `http://localhost:3000`. The database migrations and clearly labeled `[DEMO SEED]` Dallas–Fort Worth apartment records initialize automatically on first boot.
-4. **Run automated integration & security tests:**
-   ```bash
-   pnpm test
-   ```
+`pnpm dev` runs the ordinary app. Without hosted credentials it defaults to `.data/pglite`. Demo seed records are excluded from real matching. A production local server outside the practice runner needs a private `LOCAL_AUTH_JWT_SECRET` of at least 32 bytes. Review the [architecture](docs/ARCHITECTURE.md) before configuring any external provider.
 
----
+## Evidence and reference
 
-## Project Documentation
+- [Pilot QA and release decision](docs/PILOT_QA.md) and [security review](REVIEW.md)
+- [Product requirements](docs/PRODUCT_REQUIREMENTS.md), [official design standard](docs/UI_UX_DESIGN_STANDARD.md) and [implementation status](docs/DEVELOPMENT_ROADMAP.md)
+- [Database and ownership](docs/DATABASE_SCHEMA.md), [security](docs/SECURITY.md) and [matching](docs/AI_WORKFLOWS.md)
+- [Changelog](docs/CHANGELOG.md), [directory policy](docs/independent-directory-policy.md) and [historical provider handoff](docs/PROVIDER_HANDOFF.md)
 
-- [`/docs/PRODUCT_REQUIREMENTS.md`](docs/PRODUCT_REQUIREMENTS.md)
-- [`/docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
-- [`/docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md)
-- [`/docs/AI_WORKFLOWS.md`](docs/AI_WORKFLOWS.md)
-- [`/docs/SECURITY.md`](docs/SECURITY.md)
-- [`/docs/DEVELOPMENT_ROADMAP.md`](docs/DEVELOPMENT_ROADMAP.md)
-- [`/docs/CHANGELOG.md`](docs/CHANGELOG.md)
+The pilot branch contains a forward migration. A Git merge or web build cannot establish the migration state of a hosted database. No hosted changes are part of the local exercise.

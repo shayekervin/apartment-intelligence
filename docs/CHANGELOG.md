@@ -1,8 +1,14 @@
 # Development Changelog
 
-All notable architectural and feature milestones for **Project Apartment Intelligence** are recorded here.
+## 2026-12-27 · Local private pilot
 
----
+- Verified the merged PR #4 security work against the local schema. Added administrator-only catalog writes, private property notes, explicit consent receipts, local session revocation and reduced renter projections.
+- Preserved existing intake and match workflows. Added same-plan filtering, current comparison checks, booking evidence, canceled-tour history, lease attribution and a print-only invoice.
+- Added `pnpm pilot`, `pnpm pilot:browser`, [practice instructions](PILOT_WALKTHROUGH.md) and [verification evidence](PILOT_QA.md). No merge, deployment or hosted migration took place in this pass.
+
+## Historical entries
+
+These describe previous milestones. In particular, the early hosted migration count, shared locator notes and renter guest-card controls have been superseded as descriptions of the current checkout. See [security](SECURITY.md) and [schema](DATABASE_SCHEMA.md) for present behavior.
 
 ## [2.0.0-locator-advantage] — 2026-12-10
 ### Added & Verified

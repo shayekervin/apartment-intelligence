@@ -1,32 +1,21 @@
-# AI Workflows & Grounding Architecture
+# Search and matching
 
-**Module:** `src/lib/services/ai-locator.ts` & `src/lib/services/matching.ts`
+## From conversation to criteria
 
----
+The concierge supports guided input and chat. `extractRenterPreferences` uses structured extraction or the deterministic parser in `src/lib/services/ai-locator.ts`. `generateFollowUpQuestions` identifies missing details. `generateConciergeReply` receives the conversation, criteria and current choices. The practice server clears the OpenAI key. Chat displays rule-based fallback and the response identifies `deterministic-fallback`.
 
-## 1. Core Principles
+The fallback handles common DFW cities and neighborhoods, separate commute destinations, rent ranges, beds, baths, dates, amenities, parking and pets. It cannot reliably interpret every phrase. Review extracted values before acting. In the pilot script a renter reduces a $1,700 maximum to $1,500 and raises it again, retaining the other preferences. A date must never become a budget.
 
-1. **Database Grounding Only:** The LLM never generates apartment names, addresses, prices, specials, fees, or unit availability from parametric memory. It receives only structured JSON representations of actual PostgreSQL property records.
-2. **Deterministic First, AI Second:** Property filtering, hard-requirement checks, and heuristic fit scoring are computed deterministically in `matching.ts`. AI is used to parse natural-language renter transcripts into Zod-validated schemas and to synthesize clear, human-friendly explanations of why a property fits or misses specific criteria.
-3. **Strict Schema Validation:** Every AI function validates outputs against a Zod schema before returning data to the application.
-4. **Honest Fallback Mode:** When `OPENAI_API_KEY` is not set in `.env.local`, the service never fakes a remote LLM response. It runs a deterministic NLP extraction & template explanation engine and tags metadata with `provider: "deterministic-fallback"` so agents and developers always know whether live OpenAI inference is active.
-5. **Fair Housing Guardrails:** Neither prompts nor deterministic rules accept, extract, score, or rank based on protected classes (race, color, religion, national origin, sex, familial status, disability, or proxies such as "safe/good demographics").
+## Eligible inventory
 
-## 2. The Eight Required Server-Side AI Functions
+1. `searchProperties` starts with `matchable_plans()`. The current check must cover that plan, an authorized site, an unchanged snapshot, available inventory and a positive price checked in the last seven days. An active directory entry or a green property badge alone is insufficient.
+2. Apply city and layout constraints. Rent, bedroom count and minimum bathrooms must be compatible on the same eligible plan. Suppress unrelated specials, pricing snapshots and unchecked fees. Demo records are excluded from the pilot. A legacy in-memory test path still supports the original demo fixtures.
+3. `evaluateDeterministicMatches` in `matching.ts` scores housing criteria and records trade-offs. The renter path requires a hard pass and matching plans. It returns up to five candidates. `renterChoice` projects renter fields and the renter can select up to three homes. The submission service rechecks the choices before storing the inquiry.
+4. Locator search supports explanation and review. `explainPropertyMatch` must distinguish recorded facts from estimates. Do not infer unit availability on a particular move-in day from a base rent or treat commute estimates as live traffic. Unknown fees and availability require confirmation.
+5. `generateComparisonReport` prepares the introduction and details. At public read time, current checks govern access. Cost and plan descriptions are regenerated deterministically. Renter-facing introductions and per-property notes remain authored content. Never include private terms there.
 
-1. **`extractRenterPreferences(conversationText)`**
-   - Parses conversational renter text into validated `ExtractedPreferences` (cities, DFW neighborhoods, commute destination, max commute minutes, min/max budget, bedrooms, bathrooms, amenities, parking, pets, move-in date, lifestyle notes).
-2. **`generateFollowUpQuestions(preferences, conversationHistory)`**
-   - Identifies at most 2-3 high-impact missing fields (e.g., max budget, bedroom count, move-in timeframe, pet details) so the renter is never overwhelmed by a long questionnaire.
-3. **`searchProperties(criteria, dbContext)`**
-   - Queries active shared PostgreSQL `properties` + `floor_plans` + `property_pricing` + `property_sources`, computing live verification status (`VERIFIED`, `NEEDS_CONFIRMATION`, `OUTDATED`).
-4. **`matchApartments(criteria, candidateProperties)`**
-   - Evaluates deterministic fit across 8 dimensions: Budget fit, Geographic/commute fit, Bedroom requirements, Bathroom requirements, Amenity fit, Parking fit, Pet requirements, and Move-in/availability compatibility. Flags any hard-requirement violation explicitly in `mismatch_reasons` so AI can never silently override a hard constraint.
-5. **`explainPropertyMatch(criteria, scoredMatch)`**
-   - Produces grounded natural-language trade-off explanations referencing only the property's verified database fields and explicitly calling out any `mismatch_reasons` or `NEEDS_CONFIRMATION` / `OUTDATED` pricing caveats.
-6. **`generateComparisonReport(clientCriteria, propertiesWithMatches)`**
-   - Synthesizes concise property-by-property pros, cons, and verification reminders for an agent's shareable comparison report without inventing fees.
-7. **`summarizeClientConversation(transcriptOrInteractions)`**
-   - Condenses multi-turn renter concierge messages or CRM interaction logs into an actionable locator brief.
-8. **`draftClientFollowUp(clientProfile, topMatches, channel)`**
-   - Drafts an authentic SMS or email follow-up referencing selected properties and asking to confirm tour times, clearly disclosing pricing verification status.
+## Privacy and review
+
+Matching uses housing needs. Keep protected characteristics and demographic steering out of the criteria and score. Retain the TREC, Equal Housing Opportunity and non-guaranteed pricing disclosures. Free text may contain sensitive information. Ask renters to omit it, and review summaries and any outgoing copy.
+
+`summarizeClientConversation` prepares a private brief. `draftClientFollowUp` produces a draft for review. Neither schedules a visit. Optional remote inference and confirmation email were disabled throughout local QA. Live model output, message delivery and regulatory compliance have not been certified.

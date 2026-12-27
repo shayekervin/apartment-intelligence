@@ -9,7 +9,7 @@
 
 ## 1. Executive Summary
 
-Independent apartment locators spend disproportionate time manually interviewing leads, cross-referencing fragmented property websites, verifying rapidly changing pricing/concessions, and formatting client shortlists. **Project Apartment Intelligence** provides an AI-powered operating system that gives a solo locator the operational throughput of an entire brokerage while keeping human judgment, property verification, and client relationships at the center.
+An independent DFW locator must be able to review an inquiry, verify fit, share a shortlist, track office-approved appointments and follow a signed lease through payout. The [20-minute exercise](PILOT_WALKTHROUGH.md) uses fictional records in a disposable local workspace. See [pilot QA](PILOT_QA.md) for the distinction between tested behavior and deployment.
 
 ## 2. Target Personas
 
@@ -23,7 +23,7 @@ Independent apartment locators spend disproportionate time manually interviewing
 ## 3. Core Functional Experiences
 
 ### A. Agent Workspace (`/dashboard/*`)
-- **Authentication & Onboarding:** Email/password signup, automatic agent slug generation (e.g., `/search/alex-rivera`), business branding settings, protected session middleware.
+- **Authentication & Onboarding:** The ordinary app supports registration and branding. The private exercise uses issued accounts, a closed signup route and server-side session checks.
 - **Dashboard Overview (`/dashboard`):** Live PostgreSQL counts and actionable queues for active leads, active clients, searches in progress, follow-ups due, upcoming tours, and recent activity. Zero fabricated metrics; helpful onboarding empty states for new accounts.
 - **Lead & Client CRM (`/dashboard/leads`, `/dashboard/clients`, `/dashboard/clients/[id]`):**
   - Pipeline statuses: `New Lead`, `Contacted`, `Searching`, `Shortlist Sent`, `Tour Scheduled`, `Applied`, `Leased`, `Lost`, `Inactive`.
@@ -33,25 +33,28 @@ Independent apartment locators spend disproportionate time manually interviewing
   - Conversational or paste-in renter intake transcript analysis.
   - Structured preference extraction, missing-criteria follow-up prompts, editable criteria form, deterministic + AI-explained apartment matching against shared property records.
 - **Property Intelligence Engine (`/dashboard/properties`, `/dashboard/properties/[id]`):**
-  - Shared market catalog (initially DFW submarkets: Uptown, Deep Ellum, Victory Park, Las Colinas, Frisco, Fort Worth, Bishop Arts, Knox-Henderson, Addison).
+  - Shared market records are writable only by intake administrators. Locators manage their own private property notes. A matching plan requires a separate current seven-day inventory check.
   - Floor plans, pricing snapshots, move-in specials, source attribution (`property_sources`), and explicit verification states:
     - `VERIFIED` (confirmed within 14 days by an authorized source)
     - `NEEDS CONFIRMATION` (unconfirmed or between 14 and 30 days)
     - `OUTDATED` (past 30-day verification window)
 - **Apartment Comparison Reports (`/dashboard/comparisons`, `/comparisons/[shareToken]`):**
-  - Curated property shortlist with ordered cards, agent personal notes, floor plan ranges, amenities, pet/parking policies, verification badges, source links, and unguessable public share URLs.
+  - Curated property shortlist with ordered cards, explicitly renter-visible notes, floor plan ranges, amenities, pet/parking policies, verification badges, source links, and unguessable public share URLs.
 - **Tours & Tasks (`/dashboard/tours`, `/dashboard/tasks`):**
-  - Schedule, update, and complete property tours and client follow-up tasks.
+  - Record a preferred date, get property confirmation, keep evidence private and return rescheduled visits to pending. Preserve canceled visits on Leads. The passport accepts feedback after completion.
+  - Use phone and guest-card evidence for send referrals or record an escorted visit. Unknown and no-referral visits earn no linked commission.
+- **Lease and commissions** (`/dashboard/commissions`)
+  - Link at most one eligible deal to a completed tour. Save lease dates, calculate gross and agent share, create a printable draft and track invoicing, due dates, disputes and payment manually. External deals have no linked client, property or tour.
 
 ### B. Renter Concierge (`/search/[agentSlug]`)
 - Mobile-first agent-branded conversational search experience.
 - Explicit AI assistant disclosure badge.
 - Conversational preference extraction + concise follow-up questions (no overwhelming multi-page form).
-- Grounded DFW property recommendations with transparent verification status badges (`VERIFIED`, `NEEDS CONFIRMATION`, `OUTDATED`) and non-guaranteed pricing disclaimers.
+- Show currently checked DFW plans, or explain that no verified matches are available. Retain pricing, Equal Housing Opportunity and TREC disclosures.
 - Explicit consent checkbox before capturing renter contact info, saving a Lead + Client + Preferences into the locator's private CRM, or requesting tours.
 
 ## 4. Non-Functional & Compliance Requirements
 
-- **Zero Hallucination Guarantee:** AI never invents apartment communities, pricing, fees, or unit availability. Every match and report cites underlying PostgreSQL records and verification dates.
+- **Grounding requirement** — Return only eligible records and reviewed costs. Explain uncertainty, require human review of generated text and never guarantee availability.
 - **Fair Housing Compliance:** Deterministic matching and AI explanations strictly evaluate housing criteria (budget, geography/commute, beds/baths, amenities, parking, pets, move-in timing) and never use protected characteristics.
 - **Strict Multi-Tenant Isolation:** Every agent-owned table enforces ownership (`agent_id`) via PostgreSQL Row Level Security (`auth.uid()`) and server-side validation.
