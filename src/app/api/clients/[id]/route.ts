@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { NextResponse } from "next/server";
 import { getCurrentAgentSession } from "@/lib/auth/service";
 import {
@@ -17,6 +18,9 @@ export async function GET(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await context.params;
+  if (!z.string().uuid().safeParse(id).success) {
+    return NextResponse.json({ error: "Invalid identifier." }, { status: 400 });
+  }
   const bundle = await getClientProfileBundle(session.authUserId, id);
   if (!bundle) {
     return NextResponse.json({ error: "Client not found." }, { status: 404 });
@@ -33,6 +37,9 @@ export async function PATCH(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await context.params;
+  if (!z.string().uuid().safeParse(id).success) {
+    return NextResponse.json({ error: "Invalid identifier." }, { status: 400 });
+  }
 
   try {
     const body = await request.json();
@@ -52,10 +59,8 @@ export async function PATCH(
       return NextResponse.json({ error: "Client not found." }, { status: 404 });
     }
     return NextResponse.json({ client: updated });
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to update client.";
-    return NextResponse.json({ error: message }, { status: 400 });
+  } catch {
+    return NextResponse.json({ error: "Failed to update client." }, { status: 400 });
   }
 }
 
@@ -68,12 +73,22 @@ export async function DELETE(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await context.params;
-  const result = await deleteClientSafely(session.authUserId, id);
-  if (!result.deleted) {
-    return NextResponse.json(
-      { error: result.reason || "Unable to delete client." },
-      { status: 400 }
-    );
+  if (!z.string().uuid().safeParse(id).success) {
+    return NextResponse.json({ error: "Invalid identifier." }, { status: 400 });
   }
-  return NextResponse.json({ deleted: true });
+  try {
+    const result = await deleteClientSafely(session.authUserId, id);
+    if (!result.deleted) {
+      if (result.reason === "Client not found.") {
+        return NextResponse.json({ error: result.reason }, { status: 404 });
+      }
+      return NextResponse.json(
+        { error: result.reason?.startsWith("Archive the client") ? result.reason : "Unable to delete client." },
+        { status: 400 }
+      );
+    }
+    return NextResponse.json({ deleted: true });
+  } catch {
+    return NextResponse.json({ error: "Unable to delete client." }, { status: 400 });
+  }
 }

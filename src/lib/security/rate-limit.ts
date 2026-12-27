@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+
 /**
  * Sliding-window in-memory rate limiter for public and auth endpoints.
  */
@@ -72,30 +74,50 @@ export function checkRateLimit(
   };
 }
 
-function sanitizeIpCandidate(value: string | null): string | null {
-  if (!value) return null;
-  const first = value.split(",")[0]?.trim() ?? "";
-  if (!first || first.length > MAX_IP_LENGTH) return null;
-  // Accept only IPv4, IPv6 and IPv4-mapped forms.
-  if (!/^[0-9a-fA-F:.]+$/.test(first)) return null;
-  return first.toLowerCase();
-}
-
 /**
- * Resolves the client IP for rate limiting.
- *
- * Prefers `x-vercel-forwarded-for`, which Vercel sets itself, then `x-real-ip`,
- * then the first `x-forwarded-for` entry. Each candidate is length capped and
- * must look like an IP address, so oversized or junk header values cannot be
- * used to create unbounded distinct rate limit keys.
+ * Only trust the platform-provided header behind the managed proxy. On a
+ * standalone server, request headers cannot identify the remote socket.
+ * Local pilot users therefore share a bucket per route.
  */
 export function getClientIp(request: Request): string {
-  return (
-    sanitizeIpCandidate(request.headers.get("x-vercel-forwarded-for")) ??
-    sanitizeIpCandidate(request.headers.get("x-real-ip")) ??
-    sanitizeIpCandidate(request.headers.get("x-forwarded-for")) ??
-    "unknown"
-  );
+  if (process.env.VERCEL !== "1") return "unknown";
+  const ip = request.headers.get("x-vercel-forwarded-for")?.trim();
+  if (!ip || ip.length > MAX_IP_LENGTH || ip.includes("%") || !isIP(ip)) return "unknown";
+  return ip.toLowerCase();
+}
+
+/** Enforce the actual byte limit even for a request without Content-Length. */
+export async function readBoundedJson(
+  request: Request,
+  maxBytes = 128 * 1024
+): Promise<unknown> {
+  if (
+    !request.body ||
+    request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json" ||
+    Number(request.headers.get("content-length")) > maxBytes
+  ) return undefined;
+
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let size = 0;
+  let json = "";
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel();
+        return undefined;
+      }
+      json += decoder.decode(value, { stream: true });
+    }
+    return JSON.parse(json + decoder.decode());
+  } catch {
+    return undefined;
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 /** Test helper: number of keys currently tracked by the in-memory limiter. */

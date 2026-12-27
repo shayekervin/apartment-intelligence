@@ -37,8 +37,7 @@ interface ChatMessage {
   content: string;
 }
 
-const DEFAULT_CONSENT_COPY =
-  "I understand I am interacting with an AI apartment assistant and consent to sharing my search preferences and contact details with this licensed apartment locator so they may contact me regarding apartment matches and tours.";
+import { renterConsent } from "@/lib/consent";
 
 const emptyCriteria: ExtractedSearchCriteria = {
   preferred_cities: [],
@@ -305,9 +304,10 @@ function Compare({ picks }: { picks: RenterChoice[] }) {
 export function RenterConciergeExperience({
   agent,
 }: {
-  agent: PublicAgentProfile;
+  agent: Omit<PublicAgentProfile, "id">;
 }) {
   const [step, setStep] = useState(0);
+  const [fallback, setFallback] = useState(false);
   const [chat, setChat] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [message, setMessage] = useState("");
@@ -325,11 +325,7 @@ export function RenterConciergeExperience({
   const [error, setError] = useState("");
   const [emailSent, setEmailSent] = useState(false);
   const main = useRef<HTMLElement>(null);
-  const consentText =
-    DEFAULT_CONSENT_COPY +
-    (messages.length
-      ? " I also agree to share this chat with my locator."
-      : "");
+  const consentText = renterConsent(messages.length > 0);
   const first = agent.full_name.split(" ")[0];
   const picks = selected.flatMap((id) => matches.filter((p) => p.id === id));
   const requested = matches.find((p) => p.id === tour);
@@ -399,6 +395,7 @@ export function RenterConciergeExperience({
         ]);
         setMessage("");
       }
+      setFallback(data.provider === "deterministic-fallback");
       setCriteria(data.criteria);
       setMatches(data.matches);
       const ids = data.matches.map((p: RenterChoice) => p.id);
@@ -588,6 +585,11 @@ export function RenterConciergeExperience({
                   </button>
                   {chat && messages.length > 0 && (
                     <div className="rounded-xl bg-blue-50 p-4">
+                      {fallback && (
+                        <p className="mb-2 text-sm font-semibold">
+                          Rule-based search (fallback mode) · Check your preferences
+                        </p>
+                      )}
                       <p className="whitespace-pre-wrap break-words">
                         {messages.at(-1)?.content}
                       </p>

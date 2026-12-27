@@ -136,6 +136,20 @@ export function ClientDetailView({
   const [taskTitle, setTaskTitle] = useState("");
   const [taskDue, setTaskDue] = useState("");
 
+  // Carry the renter's picks to the builder and recheck availability there.
+  const latest = bundle.searches[0];
+  const picks = latest?.search_criteria && "shortlist_ids" in latest.search_criteria
+    ? latest.search_criteria.shortlist_ids : [];
+  const requestedIds = Array.isArray(picks)
+    ? picks.filter((id): id is string =>
+        typeof id === "string" && latest.matches.some((match) => match.property_id === id)
+      )
+    : [];
+  const shortlistIds = requestedIds.length
+    ? requestedIds
+    : latest?.matches.slice(0, 3).map((match) => match.property_id) ?? [];
+  const comparisonHref = `/dashboard/comparisons?clientId=${client.id}&propertyIds=${shortlistIds.join(",")}`;
+
   // Layer 3 Contextual AI Guidance (derived strictly from live client state)
   const contextualGuidance = useMemo(() => {
     const missingFields: string[] = [];
@@ -145,7 +159,7 @@ export function ClientDetailView({
     if (!moveIn) missingFields.push("move-in date");
     if (!pets) missingFields.push("pet policy");
 
-    if (bundle.searches.length === 0) {
+    if (!latest?.matches.length) {
       return {
         headline: "Ready for grounded property matching",
         detail:
@@ -161,11 +175,13 @@ export function ClientDetailView({
 
     if (bundle.comparisons.length === 0) {
       return {
-        headline: `${bundle.searches[0].matches.length} matched properties available for shortlist`,
+        headline: `${latest.matches.length} saved matches to review`,
         detail:
-          "Package the verified top matches into an interactive Comparison Report so the client can react with Love / Like / Pass.",
+          requestedIds.length
+            ? "Review the renter’s picks and current floor plans before sharing."
+            : "Review the latest matches and current floor plans before sharing.",
         ctaLabel: "Build Comparison Report",
-        ctaHref: `/dashboard/comparisons?clientId=${client.id}`,
+        ctaHref: comparisonHref,
       };
     }
 
@@ -187,7 +203,9 @@ export function ClientDetailView({
     neighborhoods,
     moveIn,
     pets,
-    bundle.searches,
+    latest,
+    comparisonHref,
+    requestedIds.length,
     bundle.comparisons.length,
     client.full_name,
     client.id,
@@ -456,7 +474,7 @@ export function ClientDetailView({
             </Link>
 
             <Link
-              href={`/dashboard/comparisons?clientId=${client.id}`}
+              href={comparisonHref}
               className={buttonVariants({ variant: "outline" })}
             >
               <FileSpreadsheet className="h-4 w-4 text-brand-blue" />
@@ -693,7 +711,7 @@ export function ClientDetailView({
               <div>
                 <CardTitle>Apartment Searches &amp; Matches</CardTitle>
                 <CardDescription>
-                  Grounded property matches linked to this client
+                  Saved search snapshots. Check current rates and availability before sharing.
                 </CardDescription>
               </div>
               <Link
@@ -793,11 +811,11 @@ export function ClientDetailView({
               <div>
                 <CardTitle>Shared Comparison Reports</CardTitle>
                 <CardDescription>
-                  Curated apartment reports sent to {client.full_name}
+                  Apartment reports prepared for {client.full_name}
                 </CardDescription>
               </div>
               <Link
-                href={`/dashboard/comparisons?clientId=${client.id}`}
+                href={comparisonHref}
                 className="text-xs font-semibold text-brand-blue-hover hover:underline shrink-0"
               >
                 + Create Report
@@ -823,14 +841,14 @@ export function ClientDetailView({
                           Created {formatDateShort(comp.created_at)}
                         </p>
                       </div>
-                      <Link
+                      {comp.status === "SHARED" ? <Link
                         href={`/comparisons/${comp.share_token}`}
                         target="_blank"
                         className="inline-flex items-center gap-1 text-xs font-semibold text-brand-blue-hover hover:underline shrink-0"
                       >
                         Open Report
                         <ExternalLink className="h-3.5 w-3.5" />
-                      </Link>
+                      </Link> : <Badge variant="slate">{comp.status}</Badge>}
                     </li>
                   ))}
                 </ul>

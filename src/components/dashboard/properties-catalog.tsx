@@ -29,10 +29,11 @@ import { formatCurrency, safeExternalUrl } from "@/lib/utils";
 import type { PropertyWithIntelligence } from "@/types/domain";
 
 export function PropertiesCatalog({
-  initialProperties, startAdding=false,
+  initialProperties, startAdding=false, canEdit=false,
 }: {
   initialProperties: PropertyWithIntelligence[];
   startAdding?: boolean;
+  canEdit?: boolean;
 }) {
   const router = useRouter();
   const [properties, setProperties] = useState(initialProperties);
@@ -40,7 +41,7 @@ export function PropertiesCatalog({
   const [cityFilter, setCityFilter] = useState("ALL");
   const [verFilter, setVerFilter] = useState("ALL");
   const [screeningFilter, setScreeningFilter] = useState("ALL");
-  const [showAdd, setShowAdd] = useState(startAdding);
+  const [showAdd, setShowAdd] = useState(canEdit && startAdding);
 
   // Add property state
   const [name, setName] = useState("");
@@ -165,8 +166,8 @@ export function PropertiesCatalog({
     <div className="space-y-6">
       <PageHeader
         title="DFW Property Intelligence Catalog"
-        description="Shared market database with floor plans, source attribution, private locator payout rules, and strict verification window tracking."
-        actions={
+        description="Shared property facts are maintained by inventory administrators. Open a community to save your private locator notes."
+        actions={canEdit &&
           <Button onClick={() => setShowAdd((v) => !v)}>
             <Plus className="h-4 w-4" />
             {showAdd ? "Close Form" : "Add Community"}

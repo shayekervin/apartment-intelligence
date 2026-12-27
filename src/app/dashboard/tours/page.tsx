@@ -19,6 +19,8 @@ export default async function ToursPage() {
       id: p.id,
       property_name: p.property_name,
       city: p.city,
+      phone: p.phone,
+      referral_policy: p.referral_policy ?? "UNKNOWN",
     }));
 
   return (

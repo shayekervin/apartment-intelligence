@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { NextResponse } from "next/server";
 import { getCurrentAgentSession } from "@/lib/auth/service";
 import {
@@ -15,6 +16,9 @@ export async function PUT(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await context.params;
+  if (!z.string().uuid().safeParse(id).success) {
+    return NextResponse.json({ error: "Invalid identifier." }, { status: 400 });
+  }
 
   try {
     const body = await request.json();
@@ -33,11 +37,7 @@ export async function PUT(
     await upsertPropertyLocatorNotes(session.authUserId, id, parsed.data);
     const property = await getPropertyByIdForAgent(session.authUserId, id);
     return NextResponse.json({ property });
-  } catch (err) {
-    const message =
-      err instanceof Error
-        ? err.message
-        : "Failed to update locator commission notes.";
-    return NextResponse.json({ error: message }, { status: 400 });
+  } catch {
+    return NextResponse.json({ error: "Failed to update locator commission notes." }, { status: 400 });
   }
 }

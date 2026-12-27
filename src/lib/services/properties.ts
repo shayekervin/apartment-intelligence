@@ -15,6 +15,8 @@ import type {
   VerificationStatus,
 } from "@/types/domain";
 
+const publicSourceColumns: string = "id,property_id,source_name,source_url,source_type,last_checked_at,verification_status";
+
 interface RawPropertyRow {
   id: string;
   property_name: string;
@@ -235,7 +237,7 @@ export async function hydratePropertiesFromSupabase(
     const related = (table: string) => supabase.from(table).select("*").in("property_id", ids);
     const [plans, sources, pricing, notes] = await Promise.all([
       pages<FloorPlanRecord>((a,b) => related("floor_plans").order("bedrooms").order("pricing_min").order("id").range(a,b)),
-      pages<PropertySourceRecord>((a,b) => related("property_sources").order("last_checked_at", {ascending:false}).order("id").range(a,b)),
+      pages<PropertySourceRecord>((a,b) => supabase.from("property_sources").select(options?.includeLocatorNotes ? "*" : publicSourceColumns).in("property_id", ids).order("last_checked_at", {ascending:false}).order("id").range(a,b).overrideTypes<PropertySourceRecord[], {merge:false}>()),
       pages<PropertyPricingRecord>((a,b) => related("property_pricing").order("created_at", {ascending:false}).order("id").range(a,b)),
       options?.includeLocatorNotes
         ? pages<PropertyLocatorNotesRecord>((a,b) => related("property_locator_notes").order("id").range(a,b))
@@ -295,7 +297,7 @@ export async function hydratePropertiesFromExecutor(
       [ids]
     ),
     tx.query<PropertySourceRecord>(
-      `SELECT * FROM public.property_sources WHERE property_id = ANY($1::uuid[]) ORDER BY last_checked_at DESC`,
+      `SELECT ${options?.includeLocatorNotes ? "*" : publicSourceColumns} FROM public.property_sources WHERE property_id = ANY($1::uuid[]) ORDER BY last_checked_at DESC`,
       [ids]
     ),
     tx.query<PropertyPricingRecord>(
@@ -342,7 +344,20 @@ export async function listSharedPropertiesForAgent(
     );
   }
 
+  type Rules = Record<string, PropertyWithIntelligence["referral_policy"]>;
+  let rules: Rules = {};
+  if (isSupabaseServerConfigured()) {
+    const client = await createSupabaseServerClient();
+    const result = await client?.rpc("pilot_referral_rules");
+    if (result?.error) throw new Error("Referral information unavailable.");
+    rules = result?.data ?? {};
+  } else {
+    rules = await withTenantDb(authUserId, async tx =>
+      (await tx.query<{rules: Rules}>("select public.pilot_referral_rules() rules")).rows[0].rules);
+  }
+  for (const p of all) p.referral_policy = rules[p.id] ?? "UNKNOWN";
   return all.filter((p) => {
+    if (process.env.PAI_PRIVATE_PILOT === "1" && p.is_demo_seed) return false;
     if (
       filters?.verificationStatus &&
       filters.verificationStatus !== "ALL" &&
@@ -445,7 +460,7 @@ export async function upsertPropertyLocatorNotes(
           accepts_co_signers: input.accepts_co_signers ?? true,
           restricted_dog_breeds: input.restricted_dog_breeds?.trim() || null,
         },
-        { onConflict: "property_id" }
+        { onConflict: "agent_id,property_id" }
       )
       .select("*")
       .single();
@@ -464,7 +479,7 @@ export async function upsertPropertyLocatorNotes(
          accepts_evictions, eviction_conditions, accepts_criminal_background, background_conditions,
          accepts_co_signers, restricted_dog_breeds
        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
-       ON CONFLICT (property_id) DO UPDATE SET
+       ON CONFLICT (agent_id,property_id) DO UPDATE SET
          management_company = EXCLUDED.management_company,
          send_commission_pct = EXCLUDED.send_commission_pct,
          escort_commission_pct = EXCLUDED.escort_commission_pct,

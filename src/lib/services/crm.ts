@@ -166,7 +166,7 @@ export async function createClientRecord(
       client_id: client.id,
       source: "MANUAL",
       status: "NEW",
-      consent_status: "GRANTED",
+      consent_status: "PENDING",
       consent_text: "Agent direct CRM entry",
       intake_transcript: input.notes?.trim() || "Manual CRM client entry",
     });
@@ -230,7 +230,7 @@ export async function createClientRecord(
     await tx.query(
       `INSERT INTO public.leads (
          agent_id, client_id, source, status, consent_status, consent_text, intake_transcript
-       ) VALUES ($1, $2, 'MANUAL', 'NEW', 'GRANTED', 'Agent direct CRM entry', $3)`,
+       ) VALUES ($1, $2, 'MANUAL', 'NEW', 'PENDING', 'Agent direct CRM entry', $3)`,
       [agentId, client.id, input.notes?.trim() || "Manual CRM client entry"]
     );
 
@@ -784,6 +784,7 @@ export async function upsertRenterPreferences(
   clientId: string,
   criteria: ExtractedSearchCriteria
 ): Promise<RenterPreferencesRecord> {
+  await assertClientOwnedByAgent(authUserId, clientId);
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (!supabase) throw new Error("Supabase client unavailable.");
@@ -1004,8 +1005,11 @@ function mapLeadListRow(row: Pick<LeadRecord, "id"|"agent_id"|"client_id"|"sourc
   prefs: Parameters<typeof summarizeLeadIntake>[1];
   tours: { status: string; created_at?: string; properties?: { property_name?: string | null } | null }[];
 }): LeadListItem {
-  const tour = row.tours.filter(t => t.status === "REQUESTED" || t.status === "CONFIRMED")
-    .sort((a,b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""))[0];
+  const tours = row.tours
+    .filter((t): t is typeof t & {status: TourStatus} => ["REQUESTED","CONFIRMED","COMPLETED","CANCELLED"].includes(t.status))
+    .sort((a,b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""))
+    .map(t => ({ status:t.status, propertyName:t.properties?.property_name ?? null }));
+  const tour = tours.find(t => t.status === "REQUESTED") ?? tours.find(t => t.status === "CONFIRMED") ?? tours[0];
   return {
     id: row.id, agent_id: row.agent_id, client_id: row.client_id, source: row.source,
     status: row.status, consent_status: row.consent_status, created_at: row.created_at,
@@ -1015,8 +1019,9 @@ function mapLeadListRow(row: Pick<LeadRecord, "id"|"agent_id"|"client_id"|"sourc
       ...summarizeLeadIntake(row.client ?? {}, row.prefs),
       ...(row.shortlist_names?.length ? [{label: "Renter picks", value: row.shortlist_names.join(" · ")}] : []),
     ],
-    tourStatus: tour?.status === "REQUESTED" || tour?.status === "CONFIRMED" ? tour.status : null,
-    tourPropertyName: tour?.properties?.property_name ?? null,
+    tours,
+    tourStatus: tour?.status ?? null,
+    tourPropertyName: tour?.propertyName ?? null,
   };
 }
 type LeadListRow = Parameters<typeof mapLeadListRow>[0];
@@ -1045,7 +1050,7 @@ export async function listLeads(authUserId: string): Promise<LeadListItem[]> {
         (SELECT to_jsonb(x) FROM (SELECT ${leadPreferenceColumns} FROM public.renter_preferences WHERE client_id=c.id AND agent_id=l.agent_id) x) AS prefs,
         COALESCE((SELECT jsonb_agg(jsonb_build_object('status',t.status,'created_at',t.created_at,'properties',jsonb_build_object('property_name',p.property_name)))
           FROM public.tours t LEFT JOIN public.properties p ON p.id=t.property_id
-          WHERE t.client_id=c.id AND t.agent_id=l.agent_id AND t.status IN ('REQUESTED','CONFIRMED')), '[]'::jsonb) AS tours
+          WHERE t.client_id=c.id AND t.agent_id=l.agent_id), '[]'::jsonb) AS tours
        FROM public.leads l JOIN public.clients c ON c.id=l.client_id AND c.agent_id=l.agent_id ORDER BY l.created_at DESC`
     );
     return result.rows.map(r => mapLeadListRow({ ...r, prefs: r.prefs ?? undefined }));
@@ -1269,8 +1274,8 @@ export async function createTourRecord(
   }
 ): Promise<TourRecord> {
   const scheduledIso = new Date(input.scheduled_at).toISOString();
-  const eventText = "Tour " + (input.status || "CONFIRMED").toLowerCase() + " · " +
-    tourLabel({status: input.status || "CONFIRMED",scheduled_at:scheduledIso});
+  const eventText = "Tour " + (input.status || "REQUESTED").toLowerCase() + " · " +
+    tourLabel({status: input.status || "REQUESTED",scheduled_at:scheduledIso});
   const passportToken = crypto.randomBytes(24).toString("base64url");
 
   await assertClientOwnedByAgent(authUserId, input.client_id);
@@ -1285,7 +1290,7 @@ export async function createTourRecord(
         client_id: input.client_id,
         property_id: input.property_id,
         scheduled_at: scheduledIso,
-        status: input.status || "CONFIRMED",
+        status: input.status || "REQUESTED",
         notes: input.notes?.trim() || null,
         passport_token: passportToken,
         guest_card_registered: Boolean(input.guest_card_registered),
@@ -1324,7 +1329,7 @@ export async function createTourRecord(
         input.client_id,
         input.property_id,
         scheduledIso,
-        input.status || "CONFIRMED",
+        input.status || "REQUESTED",
         input.notes?.trim() || null,
         passportToken,
         Boolean(input.guest_card_registered),
@@ -1353,6 +1358,8 @@ export async function updateTourRecord(
   tourId: string,
   updates: Partial<{
     status: TourStatus;
+    confirmation_note: string | null;
+    referral_method: "SEND" | "ESCORT" | null;
     scheduled_at: string;
     guest_card_registered: boolean;
     guest_card_confirmation_note: string | null;
@@ -1362,11 +1369,14 @@ export async function updateTourRecord(
   }>
 ): Promise<TourRecord | null> {
   if (updates.status==="CONFIRMED" && !updates.scheduled_at) throw Error("Choose a time to confirm this tour.");
-  if (updates.scheduled_at && updates.status!=="CONFIRMED") throw Error("Confirm the new appointment time.");
+  if (updates.status==="CONFIRMED" && !updates.confirmation_note?.trim()) throw Error("Record the property confirmation.");
+  if (updates.scheduled_at && !["CONFIRMED","REQUESTED"].includes(updates.status ?? "")) throw Error("Select a new request or a confirmed appointment.");
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (!supabase) return null;
     const patch: Record<string, unknown> = {};
+    if (updates.confirmation_note !== undefined) patch.confirmation_note = updates.confirmation_note?.trim() || null;
+    if (updates.referral_method !== undefined) patch.referral_method = updates.referral_method;
     if (updates.scheduled_at) patch.scheduled_at = new Date(updates.scheduled_at).toISOString();
     if (updates.status !== undefined) patch.status = updates.status;
     if (updates.guest_card_registered !== undefined)
@@ -1405,7 +1415,7 @@ export async function updateTourRecord(
            guest_card_confirmation_note = $3,
            leasing_contact_name = $4,
            leasing_contact_phone = $5,
-           notes = $6, scheduled_at = $8
+           notes = $6, scheduled_at = $8, confirmation_note = $9, referral_method = $10
        WHERE id = $7
        RETURNING *`,
       [
@@ -1424,6 +1434,8 @@ export async function updateTourRecord(
           : cur.leasing_contact_phone ?? null,
         updates.notes !== undefined ? updates.notes?.trim() || null : cur.notes,
         tourId, updates.scheduled_at ?? cur.scheduled_at,
+        updates.confirmation_note === undefined ? cur.confirmation_note : updates.confirmation_note?.trim() || null,
+        updates.referral_method === undefined ? cur.referral_method : updates.referral_method,
       ]
     );
     return res.rows[0] ?? null;
@@ -1468,7 +1480,6 @@ export async function getPublicTourPassportByToken(
 export async function submitPublicTourPassportUpdate(
   passportToken: string,
   input: {
-    guest_card_confirmed?: boolean;
     post_tour_rating?: number | null;
     post_tour_feedback?: string | null;
   }
@@ -1484,7 +1495,7 @@ export async function submitPublicTourPassportUpdate(
       "submit_public_tour_passport_update",
       {
         p_passport_token: passportToken,
-        p_guest_card_confirmed: input.guest_card_confirmed ?? null,
+        p_guest_card_confirmed: null,
         p_rating: input.post_tour_rating ?? null,
         p_feedback: input.post_tour_feedback?.trim() || null,
       }
@@ -1500,7 +1511,7 @@ export async function submitPublicTourPassportUpdate(
       `SELECT public.submit_public_tour_passport_update($1, $2, $3, $4) AS payload`,
       [
         passportToken,
-        input.guest_card_confirmed ?? null,
+        null,
         input.post_tour_rating ?? null,
         input.post_tour_feedback?.trim() || null,
       ]

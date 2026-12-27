@@ -1,3 +1,4 @@
+import { canManage } from "@/lib/intake/server";
 import React from "react";
 import { requireAgentSession } from "@/lib/auth/service";
 import { listSharedPropertiesForAgent } from "@/lib/services/properties";
@@ -13,6 +14,7 @@ export default async function PropertiesPage({
   return (
     <PropertiesCatalog
       startAdding={(await searchParams).add === "1"}
+      canEdit={await canManage(authUserId)}
       initialProperties={properties}
     />
   );

@@ -230,15 +230,15 @@ function LeadCard({
               No search criteria recorded.
             </p>
           )}
-          {lead.tourStatus ? (
-            <p className="mt-2 text-xs font-semibold">
-              {lead.tourStatus === "REQUESTED"
-                ? "Tour requested"
-                : "Tour confirmed"}
-              {lead.tourPropertyName ? ` · ${lead.tourPropertyName}` : ""}
-              {lead.tourStatus === "REQUESTED" ? " · needs confirmation" : ""}
+          {(lead.tours ?? (lead.tourStatus ? [{status:lead.tourStatus,propertyName:lead.tourPropertyName}] : [])).map((tour,index) => (
+            <p className="mt-2 text-xs font-semibold" key={index}>
+              <Link className="underline underline-offset-2" href="/dashboard/tours">
+                {{ REQUESTED: "Tour requested", CONFIRMED: "Tour confirmed", CANCELLED: "Tour canceled", COMPLETED: "Tour completed" }[tour.status]}
+                {tour.propertyName ? " · " + tour.propertyName : ""}
+              </Link>
+              {tour.status === "REQUESTED" ? " · needs confirmation" : ""}
             </p>
-          ) : null}
+          ))}
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Link
@@ -308,6 +308,7 @@ export function LeadsManager({
     Open: open,
     New: (l) => l.status === "NEW",
     "Tour requests": (l) => open(l) && l.tourStatus === "REQUESTED",
+    "Canceled tours": (l) => l.tourStatus === "CANCELLED" || !!l.tours?.some(t => t.status === "CANCELLED"),
     Contacted: (l) => l.status === "CONTACTED",
     Qualified: (l) => l.status === "QUALIFIED",
     Converted: (l) => l.status === "CONVERTED",
@@ -323,6 +324,7 @@ export function LeadsManager({
           l.client_phone,
           l.client_email,
           l.tourPropertyName,
+          ...l.tours?.map(t=>t.propertyName) ?? [],
           ...l.summary.map((s) => s.value),
         ]
           .join(" ")

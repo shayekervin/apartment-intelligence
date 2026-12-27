@@ -106,9 +106,10 @@ it("converges on one community, unit and layout, keeps history and quarantines i
         h.field === "unit_rent" && h.old_val === 1510 && h.new_val === 1550,
     ),
   ).toBe(true);
+  await expect(withAnonDb(t => t.query("select verification_notes from property_sources"))).rejects.toThrow(/permission denied/i);
   const anon = await withAnonDb((t) =>
     t.query(
-      "select * from properties join property_sources on property_id=properties.id where properties.id=$1",
+      "select properties.*, source_name, source_type, last_checked_at, verification_status from properties join property_sources on property_id=properties.id where properties.id=$1",
       [id],
     ),
   );

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { authenticateAgent } from "@/lib/auth/service";
-import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import { checkRateLimit, getClientIp, readBoundedJson } from "@/lib/security/rate-limit";
 import { loginSchema } from "@/lib/validations/schemas";
 
 export async function POST(request: Request) {
@@ -9,12 +9,12 @@ export async function POST(request: Request) {
   if (!limit.allowed) {
     return NextResponse.json(
       { error: "Too many sign-in attempts. Please wait a minute and try again." },
-      { status: 429 }
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } }
     );
   }
 
   try {
-    const body = await request.json();
+    const body = await readBoundedJson(request, 4096);
     const parsed = loginSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -28,9 +28,7 @@ export async function POST(request: Request) {
       parsed.data.password
     );
     return NextResponse.json({ profile });
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Invalid email or password.";
-    return NextResponse.json({ error: message }, { status: 401 });
+  } catch {
+    return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
   }
 }

@@ -15,5 +15,6 @@ export default async function PublicAgentConciergePage({
   if (!agent) {
     notFound();
   }
-  return <RenterConciergeExperience agent={agent} />;
+  const { id: _id, ...branding } = agent;
+  return <RenterConciergeExperience agent={branding} />;
 }

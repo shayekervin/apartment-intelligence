@@ -62,16 +62,16 @@ const requestSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("report"),
     group: z.enum(["city", "zip", "neighborhood"]),
-    area: z.string(),
-    issue: z.string(),
-    provider: z.string(),
-    offset: z.number().int().nonnegative(),
+    area: z.string().max(200),
+    issue: z.string().max(200),
+    provider: z.string().max(100),
+    offset: z.number().int().nonnegative().max(1_000_000),
     search: z.string().max(100),
   }),
 ]);
 export async function POST(request: Request) {
   const origin = request.headers.get("origin");
-  if (!origin || new URL(origin).host !== request.headers.get("host"))
+  if (!origin || !URL.canParse(origin) || new URL(origin).host !== request.headers.get("host"))
     return denied();
   const user = (await getCurrentAgentSession())?.authUserId;
   if (!user || !(await canManage(user))) return denied();
@@ -82,7 +82,7 @@ export async function POST(request: Request) {
       request.headers.get("content-type")?.startsWith("multipart/form-data")
     ) {
       const form = await request.formData();
-      const provider = String(form.get("provider"));
+      const provider = z.string().trim().min(1).max(100).parse(form.get("provider"));
       const file = form.get("file");
       if (
         !(file instanceof File) ||

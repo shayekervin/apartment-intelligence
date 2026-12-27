@@ -18,6 +18,7 @@ import type {
   SearchRecord,
 } from "@/types/domain";
 import { evaluateDeterministicMatches } from "./matching";
+import { assertClientOwnedByAgent } from "./crm";
 import {
   hydratePropertiesFromExecutor,
   hydratePropertiesFromSupabase,
@@ -36,17 +37,15 @@ function logOpenAiFallback(context: string, err: unknown): void {
       status?: unknown;
       code?: unknown;
       type?: unknown;
-      message?: unknown;
     };
     console.error(`[AI Locator][${context}] OpenAI fallback:`, {
       status: e.status ?? null,
       code: e.code ?? null,
       type: e.type ?? null,
-      message: typeof e.message === "string" ? e.message : String(err),
     });
     return;
   }
-  console.error(`[AI Locator][${context}] OpenAI fallback:`, String(err));
+  console.error(`[AI Locator][${context}] OpenAI fallback`);
 }
 
 function parseNullableInt(val: unknown): number | null {
@@ -225,7 +224,7 @@ function detectTopicsAskedInHistory(history?: ChatHistoryItem[]): Set<string> {
 
 function getOpenAiClient(): OpenAI | null {
   const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey) return null;
+  if (!apiKey || process.env.PAI_PRIVATE_PILOT === "1") return null;
   return new OpenAI({ apiKey });
 }
 
@@ -268,11 +267,16 @@ function deterministicExtractPreferences(
   existing?: Partial<ExtractedSearchCriteria>,
   history?: ChatHistoryItem[]
 ): ExtractedSearchCriteria {
-  const lower = text.toLowerCase();
+  // The destination of a commute is not a requested home city.
+  const commuteMatch = text.match(
+    /\b(?:work|working|commute|commuting|office|job)\s+(?:is\s+)?(?:in|near|at|to)?\s*(downtown(?:\s+dallas|\s+fort\s+worth)?|las\s+colinas|uptown|legacy\s+west|dfw\s+airport|medical\s+district|plano|frisco|irving|addison|dallas|fort worth)\b/i
+  );
+  const locationText = commuteMatch ? text.replace(commuteMatch[0], "") : text;
+  const lower = locationText.toLowerCase();
 
   const cities = new Set<string>(existing?.preferred_cities ?? []);
   for (const city of DFW_CITIES) {
-    if (new RegExp(`\\b${city.toLowerCase()}\\b`, "i").test(text)) {
+    if (new RegExp(`\\b${city.toLowerCase()}\\b`, "i").test(locationText)) {
       cities.add(city);
     }
   }
@@ -289,7 +293,7 @@ function deterministicExtractPreferences(
   let budgetMax = existing?.budget_max ?? null;
 
   const rangeMatch = text.match(
-    /(?:between|from)\s*\$?\s*(\d{1,2},?\d{3}|\d{3,5})\s*(?:and|to|-)\s*\$?\s*(\d{1,2},?\d{3}|\d{3,5})/i
+    /(?:\b(?:between|from)\s*\$?|\$|\b(?=\d{3,5}\s*[-–]))\s*(\d{1,2},?\d{3}|\d{3,5})\s*(?:and|to|[-–])\s*\$?\s*(\d{1,2},?\d{3}|\d{3,5})\b/i
   );
   if (rangeMatch) {
     budgetMin = Number(rangeMatch[1].replace(/,/g, ""));
@@ -336,7 +340,12 @@ function deterministicExtractPreferences(
   if (isoMatch) {
     moveInDate = isoMatch[1];
   } else if (monthMatch) {
-    moveInDate = monthMatch[0].trim();
+    // Keep partial dates as given instead of guessing a year.
+    const full = monthMatch[0].match(/^([a-z]+) +(\d{1,2}),? +(20\d{2})$/i);
+    const month = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ").indexOf(monthMatch[2].slice(0,3).toLowerCase()) + 1;
+    moveInDate = full
+      ? [full[3], String(month).padStart(2, "0"), full[2].padStart(2, "0")].join("-")
+      : monthMatch[0].trim();
   } else if (/\b(?:asap|immediately|right away)\b/i.test(text)) {
     moveInDate = "Immediate / ASAP";
   }
@@ -371,9 +380,6 @@ function deterministicExtractPreferences(
 
   // Commute destination & max minutes
   let commuteDestination = existing?.commute_destination ?? null;
-  const commuteMatch = text.match(
-    /\b(?:work|working|commute|commuting|office|job)\s+(?:is\s+)?(?:in|near|at|to)?\s*(downtown(?:\s+dallas|\s+fort\s+worth)?|las\s+colinas|uptown|legacy\s+west|dfw\s+airport|medical\s+district|plano|frisco|irving|addison)\b/i
-  );
   if (commuteMatch) {
     const rawDest = commuteMatch[1].trim();
     if (/^downtown$/i.test(rawDest)) {
@@ -398,7 +404,7 @@ function deterministicExtractPreferences(
     petRequirements = "No pets";
   } else {
     const petMatch = text.match(
-      /\b(?:\d+\s+)?(?:dogs?|cats?|pupp(?:y|ies)|golden retrievers?|labradors?|pets?)\b(?:\s*\([^)]+\)|\s+\d+\s*(?:lbs?|pounds?))?/i
+      /\b(?:\d+\s+)?(?:\d{1,3}[-\s]*(?:lbs?|pounds?)\s+)?(?:dogs?|cats?|pupp(?:y|ies)|golden retrievers?|labradors?|pets?)\b(?!\s+(?:park|run|wash)\b)(?:\s*\([^)]+\)|\s+\d+\s*(?:lbs?|pounds?))?/i
     );
     if (petMatch) {
       petRequirements = petMatch[0].trim();
@@ -427,12 +433,13 @@ function deterministicExtractPreferences(
     ) {
       moveInDate = "Flexible";
     }
-    if (/\b(?:studio|bedroom|layout)\b/i.test(lastAssistantMsg) && bedroomCount === null) {
-      const trimmed = text.trim().toLowerCase();
-      if (trimmed === "1" || /\b1\b/.test(trimmed)) bedroomCount = 1;
-      else if (trimmed === "2" || /\b2\b/.test(trimmed)) bedroomCount = 2;
-      else if (trimmed === "3" || /\b3\b/.test(trimmed)) bedroomCount = 3;
-      else if (trimmed === "0" || trimmed === "studio") bedroomCount = 0;
+    // A date, a pet count or a dollar amount may contain a standalone 1 or 2.
+    const answer = text.trim();
+    if (/\b(?:studio|bedrooms?|layout)\b/i.test(lastAssistantMsg) && /^[0-9]$/.test(answer)) {
+      bedroomCount = Number(answer);
+    }
+    if (/\b(?:budget|rent ceiling|price range)\b/i.test(lastAssistantMsg) && /^\d{1,2},?\d{3}$|^\d{3}$/.test(answer)) {
+      budgetMax = Number(answer.replace(",", ""));
     }
   }
 
@@ -640,9 +647,11 @@ export async function generateFollowUpQuestions(
  * Retrieves real shared PostgreSQL property intelligence records (never fabricated).
  */
 export async function searchProperties(
-  criteria: ExtractedSearchCriteria,
-  options?: { authUserId?: string }
+  criteria: Partial<ExtractedSearchCriteria>,
+  options?: { authUserId?: string; propertyIds?: string[] }
 ): Promise<PropertyWithIntelligence[]> {
+  if (options?.propertyIds?.length === 0) return [];
+  const cities = criteria.preferred_cities?.map((city) => city.trim().toLowerCase()).filter(Boolean);
   let properties: PropertyWithIntelligence[];
   let allowed: Record<string,string>;
   if (isSupabaseServerConfigured()) {
@@ -651,18 +660,22 @@ export async function searchProperties(
     const {data,error}=await client.rpc("matchable_plans");
     if(error || !data) throw Error("Could not verify inventory");
     allowed=data;
-    const propertyIds=[...new Set(Object.values(allowed))];
+    const propertyIds=options?.propertyIds ?? [...new Set(Object.values(allowed))];
     if(!propertyIds.length) return [];
     properties=await hydratePropertiesFromSupabase(client,{propertyIds,onlyActive:true,includeLocatorNotes:Boolean(options?.authUserId)});
   } else {
     const load = async (tx: import("@/lib/db").SqlExecutor) => ({
       allowed:(await tx.query<{ids:Record<string,string>}>("select public.matchable_plans() ids")).rows[0].ids,
-      properties:await hydratePropertiesFromExecutor(tx,{onlyActive:true,includeLocatorNotes:Boolean(options?.authUserId)}),
+      properties:await hydratePropertiesFromExecutor(tx,{propertyIds:options?.propertyIds,onlyActive:true,includeLocatorNotes:Boolean(options?.authUserId)}),
     });
     ({properties,allowed}=options?.authUserId ? await withTenantDb(options.authUserId,load) : await withAnonDb(load));
   }
   return properties.flatMap(p=>{
-    if(p.is_demo_seed) return process.env.PAI_TEST_DB_URI ? [p] : [];
+    if (cities?.length && !cities.includes(p.city.toLowerCase())) return [];
+    if (p.is_demo_seed) {
+      // Only the original in-memory Vitest fixtures rely on legacy demo records.
+      return process.env.NODE_ENV === "test" && process.env.PAI_TEST_DB_URI === "memory://" && process.env.PAI_PRIVATE_PILOT !== "1" ? [p] : [];
+    }
     // Keep cost, layout and availability on the same checked floor plan.
     const plans=p.floor_plans.filter(f=>allowed[f.id]===p.id &&
       f.availability_status==="AVAILABLE" && f.pricing_min!=null &&
@@ -783,7 +796,7 @@ export async function matchApartments(
 
   const enriched = await Promise.all(
     top.map(async (m, idx) => {
-      if (idx > 3) return m;
+      if (idx > 3 || !m.hard_requirement_passed) return m;
       const explained = await explainPropertyMatch(criteria, m);
       return {
         ...m,
@@ -808,7 +821,8 @@ export async function matchApartments(
  */
 export async function generateComparisonReport(
   criteria: Partial<ExtractedSearchCriteria> | null,
-  properties: PropertyWithIntelligence[]
+  properties: PropertyWithIntelligence[],
+  options?: { deterministicOnly?: boolean }
 ): Promise<{
   summary_note: string;
   items: Array<{
@@ -830,6 +844,7 @@ export async function generateComparisonReport(
     if (p.amenities.length > 0) {
       pros.push(`Highlights: ${p.amenities.slice(0, 4).join(", ")}`);
     }
+    if (!pros.length) pros.push(`Located in ${p.city}, ${p.state}`);
     if (p.active_special) {
       pros.push(`Recorded special: ${p.active_special}`);
     }
@@ -853,18 +868,18 @@ export async function generateComparisonReport(
     }
 
     if (cons.length === 0) {
-      cons.push("Standard subject-to-change daily pricing; lock rate upon application");
+      cons.push("Ask the leasing office about fees, current availability and the exact move-in date.");
     }
 
     const monthlyNote =
       p.min_rent !== null
-        ? `Estimated base rent range: $${p.min_rent.toLocaleString()}–$${(p.max_rent ?? p.min_rent).toLocaleString()}/mo (non-guaranteed; excludes utilities unless verified).`
+        ? `Estimated base rent from $${p.min_rent.toLocaleString()}/mo. Fees and utilities are extra unless confirmed included.`
         : "Base rent not currently on file — request live quote from leasing office.";
 
     const moveInNote =
       p.effective_verification_status === "VERIFIED" && p.verified_fee_notes
         ? p.verified_fee_notes
-        : "Verified fee schedule not confirmed for current window — do not treat estimates as confirmed move-in totals.";
+        : "Ask the leasing office for a full move-in cost breakdown.";
 
     return {
       property_id: p.id,
@@ -880,7 +895,7 @@ export async function generateComparisonReport(
     items: deterministicItems,
   });
 
-  const client = getOpenAiClient();
+  const client = options?.deterministicOnly ? null : getOpenAiClient();
   if (!client) {
     return { ...fallback, provider: "deterministic-fallback" };
   }
@@ -1001,7 +1016,13 @@ export async function draftClientFollowUp(
               `${m.property_name} (${m.city} — ${m.verification_status.replace("_", " ")})`
           )
           .join(", ")
-      : "several Dallas–Fort Worth options matching your criteria";
+      : "";
+  if (!topMatches.length) {
+    return {
+      draft: `Hi ${firstName}, I’m still checking availability. Has anything changed about your budget, preferred area or move-in date?`,
+      provider: "deterministic-fallback",
+    };
+  }
 
   const deterministicDraft =
     channel === "email"
@@ -1027,7 +1048,7 @@ export async function draftClientFollowUp(
           role: "user",
           content: JSON.stringify({
             channel,
-            client: clientRecord,
+            client: { first_name: firstName, move_in_date: clientRecord.move_in_date, budget_max: clientRecord.budget_max },
             matched_properties: topMatches,
           }),
         },
@@ -1130,10 +1151,12 @@ function buildDeterministicConciergeReply(input: {
 
   const paragraphs: string[] = [];
 
-  if (mentionedMatch && (asksSpecials || asksParking || asksPets || /\?/.test(input.message))) {
+  if (!topMatches.length) {
+    paragraphs.push("I couldn’t find a currently verified floor plan that fits this search. Try adjusting your budget, area or layout, or ask your locator to check availability.");
+  } else if (mentionedMatch && (asksSpecials || asksParking || asksPets || /\?/.test(input.message))) {
     const p = mentionedMatch.property;
     const minRent =
-      mentionedMatch.matching_floor_plans[0]?.pricing_min ?? p.min_rent;
+      mentionedMatch.matching_floor_plans[0]?.pricing_min ?? null;
     const rentPart = minRent ? `starting around $${minRent.toLocaleString()}/mo` : "pricing on request";
     const details: string[] = [];
     if (p.parking_information) details.push(`Parking: ${p.parking_information}`);
@@ -1167,7 +1190,7 @@ function buildDeterministicConciergeReply(input: {
     const highlights = topMatches
       .map((m) => {
         const rent =
-          m.matching_floor_plans[0]?.pricing_min ?? m.property.min_rent;
+          m.matching_floor_plans[0]?.pricing_min ?? null;
         const rentStr = rent ? `est. from $${rent.toLocaleString()}/mo` : "pricing on request";
         return `${m.property.property_name} (${m.property.neighborhood || m.property.city}, ${rentStr})`;
       })
@@ -1178,12 +1201,12 @@ function buildDeterministicConciergeReply(input: {
         : `Here are ${topMatches.length} closest DFW options to compare based on what you shared: ${highlights}.`;
     paragraphs.push(leadLine);
     paragraphs.push(
-      "Note: listed rents reflect recorded snapshots (marked VERIFIED, NEEDS CONFIRMATION, or OUTDATED below) and are confirmed live with each leasing desk before you apply."
+      "Listed base rents exclude fees. Check the exact unit, dates and rate with the leasing office before you apply."
     );
   } else if (newlyCaptured.length > 0) {
     const topPick = topMatches[0];
     const topStr = topPick
-      ? ` ${strongMatches.length} ${strongMatches.length === 1 ? "community" : "communities"} fit best right now, led by ${topPick.property.property_name} (${topPick.property.neighborhood || topPick.property.city}${(topPick.matching_floor_plans[0]?.pricing_min ?? topPick.property.min_rent) ? `, est. from $${(topPick.matching_floor_plans[0]?.pricing_min ?? topPick.property.min_rent)!.toLocaleString()}/mo` : ""}).`
+      ? ` ${strongMatches.length} ${strongMatches.length === 1 ? "community" : "communities"} fit best right now, led by ${topPick.property.property_name} (${topPick.property.neighborhood || topPick.property.city}${(topPick.matching_floor_plans[0]?.pricing_min ?? null) ? `, est. from $${(topPick.matching_floor_plans[0]?.pricing_min ?? null)!.toLocaleString()}/mo` : ""}).`
       : "";
     paragraphs.push(`Got it — updated your search with ${newlyCaptured.join(", ")}.${topStr}`);
   } else {
@@ -1197,9 +1220,9 @@ function buildDeterministicConciergeReply(input: {
 
   if (input.followUpQuestions.length > 0) {
     paragraphs.push(`One quick question: ${input.followUpQuestions[0]}`);
-  } else {
+  } else if (topMatches.length) {
     paragraphs.push(
-      `Check "Compare" on any favorites below or share your info on the right so ${input.agent.full_name} can verify today's specials and set up tours.`
+      `Choose your favorites below. ${input.agent.full_name} can check rates and request tour times for you.`
     );
   }
 
@@ -1240,9 +1263,9 @@ export async function generateConciergeReply(input: {
     neighborhood: m.property.neighborhood,
     city: m.property.city,
     starting_rent:
-      m.matching_floor_plans[0]?.pricing_min ?? m.property.min_rent,
+      m.matching_floor_plans[0]?.pricing_min ?? null,
     max_rent:
-      m.matching_floor_plans[0]?.pricing_max ?? m.property.max_rent,
+      m.matching_floor_plans[0]?.pricing_max ?? null,
     verification_status: m.verification_status,
     active_special: m.property.active_special,
     parking_information: m.property.parking_information,
@@ -1313,6 +1336,7 @@ export async function executeAndPersistAgentSearch(
   matches: ApartmentMatchResult[];
   provider: AiProviderMode;
 }> {
+  if (input.clientId) await assertClientOwnedByAgent(authUserId, input.clientId);
   const extracted = input.rawConversation
     ? await extractRenterPreferences(
         input.rawConversation,
@@ -1396,7 +1420,7 @@ export async function executeAndPersistAgentSearch(
     }
 
     if (matched.matches.length > 0) {
-      await supabase.from("matches").insert(
+      const { error: matchError } = await supabase.from("matches").insert(
         matched.matches.map((m) => ({
           search_id: savedSearch.id,
           property_id: m.property_id,
@@ -1407,6 +1431,7 @@ export async function executeAndPersistAgentSearch(
           verification_status: m.verification_status,
         }))
       );
+      if (matchError) throw Error("Could not save the matching communities.");
     }
 
     if (input.clientId) {

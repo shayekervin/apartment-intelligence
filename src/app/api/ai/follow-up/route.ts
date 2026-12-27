@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
+import { readBoundedJson } from "@/lib/security/rate-limit";
 import { z } from "zod";
 import { getCurrentAgentSession } from "@/lib/auth/service";
-import { draftClientFollowUp } from "@/lib/services/ai-locator";
+import { draftClientFollowUp, searchProperties } from "@/lib/services/ai-locator";
 import { getClientProfileBundle } from "@/lib/services/crm";
 
 const followUpSchema = z.object({
@@ -16,7 +17,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const body = await request.json();
+    const body = await readBoundedJson(request);
     const parsed = followUpSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -33,12 +34,18 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Client not found." }, { status: 404 });
     }
 
-    const latestMatches =
-      bundle.searches[0]?.matches.map((m) => ({
-        property_name: m.property_name,
-        city: m.city,
-        verification_status: m.verification_status,
-      })) ?? [];
+    const saved = bundle.searches[0];
+    const current = saved ? await searchProperties(saved.search_criteria, {
+      propertyIds: saved.matches.map((m) => m.property_id),
+    }) : [];
+    const latestMatches = saved?.matches.flatMap((m) => {
+      const property = current.find((p) => p.id === m.property_id);
+      return property ? [{
+        property_name: property.property_name,
+        city: property.city,
+        verification_status: property.effective_verification_status,
+      }] : [];
+    }) ?? [];
 
     const result = await draftClientFollowUp(
       bundle.client,
@@ -46,9 +53,8 @@ export async function POST(request: Request) {
       parsed.data.channel
     );
     return NextResponse.json(result);
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to draft follow-up.";
+  } catch {
+    const message = "Unable to draft a follow-up. Check the current search and try again.";
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

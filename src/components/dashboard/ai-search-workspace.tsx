@@ -55,7 +55,11 @@ export function AiSearchWorkspace({
   initialCriteria?: Partial<ExtractedSearchCriteria>;
 }) {
   const router = useRouter();
-  const [clientId, setClientId] = useState(initialClientId || "");
+  const clientId = initialClientId || "";
+  const [switchingClient, startSwitch] = React.useTransition();
+  const [lastExtracted, setLastExtracted] = useState("");
+  const [hasSearched, setHasSearched] = useState(false);
+  const [baseCriteria, setBaseCriteria] = useState(initialCriteria);
   const [rawText, setRawText] = useState("");
 
   const [cities, setCities] = useState(
@@ -73,7 +77,7 @@ export function AiSearchWorkspace({
   const [bedrooms, setBedrooms] = useState(
     initialCriteria?.bedroom_count !== null &&
       initialCriteria?.bedroom_count !== undefined
-      ? String(initialCriteria.bedroom_count)
+      ? String(Number(initialCriteria.bedroom_count))
       : ""
   );
   const [bathrooms, setBathrooms] = useState(
@@ -110,6 +114,11 @@ export function AiSearchWorkspace({
 
   function buildCriteriaPayload(): Partial<ExtractedSearchCriteria> {
     return {
+      // Preserve fields that are edited in the full client profile.
+      budget_min: baseCriteria?.budget_min,
+      maximum_commute_minutes: baseCriteria?.maximum_commute_minutes,
+      lifestyle_preferences: baseCriteria?.lifestyle_preferences,
+      additional_requirements: baseCriteria?.additional_requirements,
       preferred_cities: cities
         .split(",")
         .map((s) => s.trim())
@@ -133,6 +142,8 @@ export function AiSearchWorkspace({
   }
 
   function applyExtractedToInputs(c: ExtractedSearchCriteria) {
+    setBaseCriteria(c);
+    setLastExtracted(rawText);
     setCities(c.preferred_cities.join(", "));
     setNeighborhoods(c.preferred_neighborhoods.join(", "));
     setCommuteDest(c.commute_destination || "");
@@ -165,6 +176,7 @@ export function AiSearchWorkspace({
         body: JSON.stringify({
           mode: "extract_only",
           rawConversation: rawText,
+          criteriaOverrides: buildCriteriaPayload(),
         }),
       });
       const data = await res.json();
@@ -175,6 +187,8 @@ export function AiSearchWorkspace({
         setFollowUps(data.followUpQuestions || []);
         setProviderMode(data.provider);
       }
+    } catch {
+      setError("Unable to extract preferences. Check your connection and try again.");
     } finally {
       setExtracting(false);
     }
@@ -184,6 +198,15 @@ export function AiSearchWorkspace({
     e.preventDefault();
     setError(null);
     setSearching(true);
+    setHasSearched(false);
+    setMatches([]);
+    const fields = buildCriteriaPayload();
+    // Empty default inputs must not erase preferences from a pasted message.
+    const criteriaOverrides = rawText.trim() && rawText !== lastExtracted
+      ? Object.fromEntries(Object.entries(fields).filter(([, value]) =>
+          value != null && (!Array.isArray(value) || value.length > 0)
+        ))
+      : fields;
     try {
       const res = await fetch("/api/ai/search", {
         method: "POST",
@@ -192,7 +215,7 @@ export function AiSearchWorkspace({
           mode: "execute_search",
           clientId: clientId || null,
           rawConversation: rawText || null,
-          criteriaOverrides: buildCriteriaPayload(),
+          criteriaOverrides,
           syncClientPreferences: Boolean(clientId),
         }),
       });
@@ -202,6 +225,7 @@ export function AiSearchWorkspace({
       } else {
         applyExtractedToInputs(data.criteria);
         setFollowUps(data.followUpQuestions || []);
+        setHasSearched(true);
         setMatches(data.matches || []);
         setProviderMode(data.provider);
         setSelectedPropertyIds(
@@ -212,6 +236,8 @@ export function AiSearchWorkspace({
         );
         router.refresh();
       }
+    } catch {
+      setError("Unable to search. Check your connection and try again.");
     } finally {
       setSearching(false);
     }
@@ -253,6 +279,11 @@ export function AiSearchWorkspace({
 
       <form
         onSubmit={handleExecuteSearch}
+        onChange={() => {
+          setMatches([]);
+          setSelectedPropertyIds([]);
+          setHasSearched(false);
+        }}
         aria-busy={searching || extracting}
         className="grid grid-cols-1 gap-6 lg:grid-cols-3"
       >
@@ -273,7 +304,14 @@ export function AiSearchWorkspace({
               <Select
                 id="ai_client"
                 value={clientId}
-                onChange={(e) => setClientId(e.target.value)}
+                disabled={switchingClient || searching || extracting}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  startSwitch(() => router.replace(next
+                    ? `/dashboard/search?clientId=${next}`
+                    : "/dashboard/search"
+                  ));
+                }}
               >
                 <option value="">Standalone quick search</option>
                 {clients.map((c) => (
@@ -291,7 +329,11 @@ export function AiSearchWorkspace({
                 </Label>
                 <button
                   type="button"
-                  onClick={() => setRawText(SAMPLE_PROMPT)}
+                  onClick={() => {
+                    setRawText(SAMPLE_PROMPT);
+                    setMatches([]);
+                    setHasSearched(false);
+                  }}
                   className="text-xs font-medium text-brand-blue-hover hover:underline"
                 >
                   Load DFW sample
@@ -299,6 +341,7 @@ export function AiSearchWorkspace({
               </div>
               <Textarea
                 id="ai_raw"
+                maxLength={8000}
                 rows={5}
                 placeholder={SAMPLE_PROMPT}
                 value={rawText}
@@ -311,7 +354,7 @@ export function AiSearchWorkspace({
               variant="secondary"
               className="w-full"
               onClick={handleExtractOnly}
-              disabled={extracting || !rawText.trim()}
+              disabled={switchingClient || searching || extracting || !rawText.trim()}
             >
               <Sparkles className="h-4 w-4 text-brand-blue" />
               {extracting
@@ -340,7 +383,8 @@ export function AiSearchWorkspace({
           <CardHeader>
             <CardTitle>2. Structured Search Criteria</CardTitle>
             <CardDescription>
-              Review or adjust extracted parameters. Hard constraints (max budget, bedrooms, pet policy) are strictly enforced.
+              Review the layout, base rent ceiling and area. Check pet policies and move-in dates with leasing.
+              {clientId && " Running this search updates the linked client’s preferences."}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -389,7 +433,9 @@ export function AiSearchWorkspace({
                   <option value="0">Studio (0 BR)</option>
                   <option value="1">1 Bedroom</option>
                   <option value="2">2 Bedrooms</option>
-                  <option value="3">3+ Bedrooms</option>
+                  {Array.from({length: 8}, (_, i) => (
+                    <option key={i + 3} value={i + 3}>{i + 3} Bedrooms</option>
+                  ))}
                 </Select>
               </div>
               <div>
@@ -488,7 +534,7 @@ export function AiSearchWorkspace({
               <p className="text-xs text-muted-foreground">
                 Fair Housing compliant: evaluates objective property attributes only.
               </p>
-              <Button type="submit" disabled={searching}>
+              <Button type="submit" className="h-auto max-w-full whitespace-normal" disabled={searching || switchingClient || extracting}>
                 <Search className="h-4 w-4" />
                 {searching
                   ? "Matching Grounded Records..."
@@ -499,6 +545,9 @@ export function AiSearchWorkspace({
         </Card>
       </form>
 
+      {hasSearched && !matches.length && (
+        <StatusBanner>No current verified plans meet these criteria. Review the area, layout and budget with the renter.</StatusBanner>
+      )}
       {/* Matched Apartment Results */}
       {matches.length > 0 ? (
         <div className="space-y-4">
@@ -508,7 +557,7 @@ export function AiSearchWorkspace({
                 Grounded Property Matches ({matches.length} evaluated)
               </h2>
               <p className="text-xs text-brand-slate">
-                Fit Index reflects heuristic alignment with stated criteria. Always confirm non-verified rates before quoting.
+                Scores reflect stated preferences. Confirm the exact unit, move-in date and fees with leasing.
               </p>
             </div>
             {selectedPropertyIds.length > 0 ? (
@@ -537,6 +586,7 @@ export function AiSearchWorkspace({
                           <label className="inline-flex items-center gap-2 cursor-pointer">
                             <Checkbox
                               checked={checked}
+                              disabled={!m.hard_requirement_passed}
                               onChange={() => toggleSelection(m.property_id)}
                             />
                             <span className="text-base font-semibold text-brand-charcoal">

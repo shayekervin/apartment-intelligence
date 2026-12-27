@@ -1,3 +1,4 @@
+import { renterConsent } from "@/lib/consent";
 import { it, expect, afterAll } from "vitest";
 import { randomUUID } from "node:crypto";
 import {
@@ -100,11 +101,11 @@ it("admits only authorized, current, same-plan inventory and honors withdrawal",
   const capture = (ids: string[]) =>
     withAnonDb((tx) =>
       tx.query(
-        `select public.capture_public_concierge_lead('demo','Test','test@example.invalid',null,true,'I consent to contact',$1,'summary',null,$2,$3,now()+interval '1 day')`,
+        `select public.capture_public_concierge_lead('demo','Test','test@example.invalid',null,true,$4,$1,'summary',null,$2,$3,now()+interval '1 day')`,
         [
           JSON.stringify({ ...criteria, shortlist_ids: ids }),
           JSON.stringify([{ property_id: choice.id, match_score: 90 }]),
-          choice.id,
+          choice.id,renterConsent(false),
         ],
       ),
     );
@@ -132,7 +133,7 @@ it("admits only authorized, current, same-plan inventory and honors withdrawal",
     fullName: "Test",
     email: "test@example.invalid",
     consentGranted: true as const,
-    consentText: "I consent to contact",
+    consentText: renterConsent(false),
     criteria: { ...criteria, preferred_cities: ["Unlisted City"] },
   };
   for (const preferredTourDate of [undefined, "2020-01-01", "2099-02-30"]) {

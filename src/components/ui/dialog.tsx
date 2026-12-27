@@ -23,6 +23,9 @@ export function Dialog({
 }) {
   const titleId = useId();
   const descId = useId();
+  const root = useRef<HTMLDivElement | null>(null);
+  const dismiss = useRef(onClose);
+  dismiss.current = onClose;
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -36,7 +39,18 @@ export function Dialog({
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
         e.preventDefault();
-        onClose();
+        dismiss.current();
+      } else if (e.key === "Tab") {
+        const controls = Array.from(root.current?.querySelectorAll<HTMLElement>(
+          'button:enabled, a[href], input:enabled, select:enabled, textarea:enabled, [tabindex="0"]'
+        ) ?? []).filter(el => el.getClientRects().length);
+        if (!controls.length) return;
+        const first = controls[0], last = controls[controls.length - 1];
+        if (!root.current?.contains(document.activeElement) ||
+            document.activeElement === (e.shiftKey ? first : last)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        }
       }
     }
 
@@ -46,13 +60,14 @@ export function Dialog({
       document.body.style.overflow = prevOverflow;
       previousFocusRef.current?.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      ref={root}
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}

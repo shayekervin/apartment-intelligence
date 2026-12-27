@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { readBoundedJson } from "@/lib/security/rate-limit";
 import { z } from "zod";
 import { getCurrentAgentSession } from "@/lib/auth/service";
 import { upsertRenterPreferences } from "@/lib/services/crm";
@@ -25,7 +26,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const body = await request.json();
+    const body = await readBoundedJson(request);
     const parsed = searchPostSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -69,8 +70,10 @@ export async function POST(request: Request) {
 
     return NextResponse.json(result);
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to run AI apartment search.";
+    if (err instanceof Error && err.message === "Client not found.") {
+      return NextResponse.json({ error: "Client not found." }, { status: 404 });
+    }
+    const message = "Unable to save this search. Review your criteria and try again.";
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

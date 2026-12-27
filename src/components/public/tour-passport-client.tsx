@@ -5,12 +5,10 @@ import React, { useState } from "react";
 import {
   Building2,
   CalendarClock,
-  CheckCircle2,
   ExternalLink,
   Mail,
   MapPin,
   Phone,
-  ShieldCheck,
   Star,
 } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -37,14 +35,11 @@ export function TourPassportClient({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const locatorEntity =
-    passport.agent.business_name || passport.agent.full_name;
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
     `${passport.property.address}, ${passport.property.city}, ${passport.property.state} ${passport.property.postal_code}`
   )}`;
 
   async function submitUpdate(payload: {
-    guest_card_confirmed?: boolean;
     post_tour_rating?: number | null;
     post_tour_feedback?: string | null;
   }) {
@@ -65,7 +60,7 @@ export function TourPassportClient({
         setError(data.error || "Unable to save tour update.");
       } else if (data.passport) {
         setPassport(data.passport);
-        setStatusMsg("Saved! Your locator has been notified.");
+        setStatusMsg("Feedback saved for your locator.");
         setTimeout(() => setStatusMsg(null), 3000);
       }
     } catch {
@@ -89,8 +84,8 @@ export function TourPassportClient({
               <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-blue-hover">
                 Mobile Tour Passport
               </p>
-              <h1 className="text-base font-semibold text-brand-charcoal truncate">
-                Hi {passport.client_first_name}, here is your tour check-in
+              <h1 className="text-base font-semibold text-brand-charcoal break-words">
+                {passport.client_first_name}’s tour
               </h1>
             </div>
           </div>
@@ -111,61 +106,12 @@ export function TourPassportClient({
           <StatusBanner variant="error">{error}</StatusBanner>
         ) : null}
 
-        {/* Prominent Guest-Card Attribution Safeguard */}
-        <Card className="border-brand-blue-border bg-gradient-to-br from-white to-brand-blue-subtle/65">
-          <CardHeader className="pb-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <CardTitle className="text-base flex items-center gap-2 text-brand-charcoal">
-                <ShieldCheck className="h-5 w-5 text-brand-blue" />
-                Guest-Card &amp; Application Check-In
-              </CardTitle>
-              {passport.guest_card_registered ? (
-                <Badge variant="emerald">Confirmed</Badge>
-              ) : (
-                <Badge variant="amber">Action Needed on Tour</Badge>
-              )}
-            </div>
-            <CardDescription>
-              To keep apartment locating 100% free for you, communities require your locator&apos;s name on your first visit sign-in and lease application:
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="rounded-lg border border-brand-blue-border bg-white p-3.5 text-xs space-y-1">
-              <p className="text-muted-foreground">
-                When signing the guest card or digital application, enter:
-              </p>
-              <p className="text-sm font-semibold text-brand-charcoal">
-                Locator: {passport.agent.full_name}
-                {passport.agent.business_name
-                  ? ` · ${passport.agent.business_name}`
-                  : ""}
-              </p>
-              {passport.agent.sponsoring_broker_name ? (
-                <p className="text-brand-slate">
-                  Brokerage: {passport.agent.sponsoring_broker_name}
-                </p>
-              ) : null}
-            </div>
-
-            {!passport.guest_card_registered ? (
-              <Button
-                type="button"
-                className="w-full"
-                disabled={saving}
-                onClick={() => submitUpdate({ guest_card_confirmed: true })}
-              >
-                <CheckCircle2 className="h-4 w-4" />
-                I Listed {locatorEntity} on My Guest Card
-              </Button>
-            ) : (
-              <p className="text-xs text-emerald-800 font-medium flex items-center gap-1.5">
-                <CheckCircle2 className="h-4 w-4 text-emerald-700" />
-                {passport.guest_card_confirmation_note ||
-                  "Guest-card locator attribution confirmed."}
-              </p>
-            )}
-          </CardContent>
-        </Card>
+        {passport.status === "REQUESTED" && (
+          <StatusBanner variant="info">This is a requested date. Wait for your locator to confirm the appointment before traveling.</StatusBanner>
+        )}
+        {passport.status === "CANCELLED" && (
+          <StatusBanner variant="info">This visit was canceled. Contact your locator for a new date.</StatusBanner>
+        )}
 
         {/* Community & Appointment Details */}
         <Card>
@@ -190,16 +136,7 @@ export function TourPassportClient({
                 ? ` (${passport.property.neighborhood})`
                 : ""}
             </p>
-            {passport.leasing_contact_name || passport.leasing_contact_phone ? (
-              <p>
-                <strong className="text-brand-charcoal">
-                  Leasing Desk Contact:
-                </strong>{" "}
-                {[passport.leasing_contact_name, passport.leasing_contact_phone]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </p>
-            ) : passport.property.phone ? (
+            {passport.property.phone ? (
               <p>
                 <strong className="text-brand-charcoal">Leasing Phone:</strong>{" "}
                 {passport.property.phone}
@@ -269,8 +206,7 @@ export function TourPassportClient({
           </CardContent>
         </Card>
 
-        {/* Post-Tour Rating & Feedback */}
-        <Card>
+        {passport.status === "COMPLETED" && <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-base">
               How Did the Tour Go?
@@ -281,7 +217,7 @@ export function TourPassportClient({
           </CardHeader>
           <CardContent className="space-y-3">
             <div
-              className="flex items-center gap-2"
+              className="flex flex-wrap items-center gap-2"
               role="group"
               aria-label="Tour rating"
             >
@@ -312,6 +248,7 @@ export function TourPassportClient({
               <Label htmlFor="tp_fb">Tour Impressions</Label>
               <Textarea
                 id="tp_fb"
+                maxLength={1000}
                 rows={3}
                 placeholder="Loved the courtyard light and garage access; asking about top-floor availability..."
                 value={feedback}
@@ -332,7 +269,7 @@ export function TourPassportClient({
               {saving ? "Sending..." : "Save Post-Tour Feedback"}
             </Button>
           </CardContent>
-        </Card>
+        </Card>}
       </main>
       <TrecComplianceFooter agent={passport.agent} />
     </div>

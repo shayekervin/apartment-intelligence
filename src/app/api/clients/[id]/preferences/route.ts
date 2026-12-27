@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { NextResponse } from "next/server";
 import { getCurrentAgentSession } from "@/lib/auth/service";
 import { upsertRenterPreferences } from "@/lib/services/crm";
@@ -13,6 +14,9 @@ export async function PUT(
   }
 
   const { id } = await context.params;
+  if (!z.string().uuid().safeParse(id).success) {
+    return NextResponse.json({ error: "Invalid identifier." }, { status: 400 });
+  }
   try {
     const body = await request.json();
     const parsed = extractedPreferencesSchema.safeParse(body);
@@ -33,9 +37,7 @@ export async function PUT(
       parsed.data
     );
     return NextResponse.json({ preferences });
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to save preferences.";
-    return NextResponse.json({ error: message }, { status: 400 });
+  } catch {
+    return NextResponse.json({ error: "Failed to save preferences." }, { status: 400 });
   }
 }

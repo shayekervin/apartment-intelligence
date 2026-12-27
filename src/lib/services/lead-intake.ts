@@ -1,8 +1,9 @@
-import type { LeadRecord } from "@/types/domain";
+import type { LeadRecord, TourStatus } from "@/types/domain";
 
 export type LeadListItem = Omit<LeadRecord, "intake_transcript" | "consent_text"> & {
   summary: { label: string; value: string }[];
-  tourStatus: "REQUESTED" | "CONFIRMED" | null;
+  tourStatus: TourStatus | null;
+  tours?: {status: TourStatus; propertyName: string | null}[];
   tourPropertyName?: string | null;
 };
 

@@ -7,12 +7,7 @@ import { searchProperties } from "./ai-locator";
 
 // Both intake modes and the final consent submission use the same inventory gate.
 export async function renterMatches(criteria: ExtractedSearchCriteria) {
-  const cities = criteria.preferred_cities
-    .map((c) => c.trim().toLowerCase())
-    .filter(Boolean);
-  const candidates = (await searchProperties(criteria)).filter(
-    (p) => !cities.length || cities.includes(p.city.toLowerCase()),
-  );
+  const candidates = await searchProperties(criteria);
   return evaluateDeterministicMatches(criteria, candidates)
     .filter((m) => m.hard_requirement_passed && m.matching_floor_plans.length)
     .slice(0, 5);

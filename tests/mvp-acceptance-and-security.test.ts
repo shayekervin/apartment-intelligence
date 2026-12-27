@@ -1,3 +1,5 @@
+import { renterConsent } from "@/lib/consent";
+import { seedCommunities } from "../scripts/pilot-seed";
 import { evaluateDeterministicMatches } from "@/lib/services/matching";
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import { getPgDatabase, resetPgDatabaseForTests, withAnonDb, withTenantDb } from "@/lib/db";
@@ -140,14 +142,14 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
       phone: "(972) 555-0192",
       consentGranted: true,
       consentText:
-        "I consent to sharing my preferences and contact details with Hannah Brooks.",
+        renterConsent(true),
       criteria: conciergeTurn.criteria,
       transcript: `Renter: ${intakeText}`,
       shortlistIds: [topMatchId],
       requestedTourPropertyId: topMatchId,
       preferredTourDate: "2099-02-05",
     });
-    await fixture.exec("drop view intake.current_checks; alter view intake.real_checks rename to current_checks");
+    await fixture.query("insert into intake.admins values ($1)",[loggedIn.authUserId]);
     expect(captured.clientId).toBeTruthy();
     expect(captured.tourId).toBeTruthy();
 
@@ -168,7 +170,7 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
     expect(leads[0]).not.toHaveProperty("consent_text");
     expect(JSON.stringify(leads)).not.toContain(intakeText);
     expect(await getLeadIntakeDetails(loggedIn.authUserId, loggedIn.profile.id, captured.leadId)).toEqual({
-      transcript: `Renter: ${intakeText}`, consentText: "I consent to sharing my preferences and contact details with Hannah Brooks."
+      transcript: `Renter: ${intakeText}`, consentText: renterConsent(true)
     });
     const outside = await registerAgentAccount({ fullName:"Outside Locator",email:"outside-lead@locators.test",
       password:"StrongPassword123!",agentSlug:"outside-lead" }, { skipCookie:true });
@@ -248,6 +250,7 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
     const publicReport = await getPublicComparisonByShareToken(
       comparison.share_token
     );
+    await fixture.exec("drop view intake.current_checks; alter view intake.real_checks rename to current_checks");
     expect(publicReport).not.toBeNull();
     expect(publicReport?.items.length).toBe(2);
     expect(publicReport?.items[0].agent_notes).toContain("Katy Trail");
@@ -413,6 +416,7 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
     );
 
     // Create a property with NO floor-plan pricing to test missing-data resilience
+    await (await getPgDatabase()).query("insert into intake.admins values ($1)",[agent.authUserId]);
     const unpriced = await createSharedProperty(agent.authUserId, {
       property_name: "Unpriced Oak Lawn Flats",
       address: "4100 Oak Lawn Ave",
@@ -640,10 +644,9 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
     await expect(createCommissionRecord(agentA.authUserId,agentA.profile.id,{
       client_id:client.id,property_id:demo.id,monthly_rent:1000,referral_type:"SEND"
     })).rejects.toThrow(/Demo properties/);
-    const prop = await createSharedProperty(agentA.authUserId,{
-      property_name:"Synthetic Workflow Court",address:"110 Test St",city:"Dallas",postal_code:"75201"
-    });
-
+    await (await getPgDatabase()).query("insert into intake.admins values ($1)",[agentA.authUserId]);
+    const [,escort] = await seedCommunities(agentA.authUserId);
+    const prop = {id:escort};
     // 1. Interactive Comparison Portal (Love / Like / Pass + comment -> CRM interaction)
     const comp = await createComparisonReportRecord(
       agentA.authUserId,
@@ -670,7 +673,7 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
     const tour = await createTourRecord(agentA.authUserId, agentA.profile.id, {
       client_id: client.id,
       property_id: prop.id,
-      scheduled_at: "2027-02-10T14:00:00Z",
+      scheduled_at: new Date(Date.now()+86400000).toISOString(),
       leasing_contact_name: "Sarah Desk",
     });
     expect(tour.passport_token).toBeTruthy();
@@ -679,29 +682,32 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
     );
     expect(passportBefore?.client_first_name).toBe("Maya");
     expect((passportBefore as unknown as Record<string, unknown>)["client_email"]).toBeUndefined();
-    const passportAfter = await submitPublicTourPassportUpdate(
+    await expect(submitPublicTourPassportUpdate(tour.passport_token!,{post_tour_rating:5})).rejects.toThrow();
+    const feedback = () => submitPublicTourPassportUpdate(
       tour.passport_token!,
       {
-        guest_card_confirmed: true,
         post_tour_rating: 5,
         post_tour_feedback: "Loved the courtyard and fitness center.",
       }
     );
-    expect(passportAfter.guest_card_registered).toBe(true);
-    expect(passportAfter.post_tour_rating).toBe(5);
+    expect(passportBefore).not.toHaveProperty("guest_card_registered");
 
     const agent=agentA.authUserId;
+    const slot = new Date().toISOString();
+    const proof = {confirmation_note:"Spoke with leasing", referral_method:"ESCORT" as const};
+    await updateTourRecord(agent,tour.id,{status:"CONFIRMED",scheduled_at:slot,...proof});
     const request=await createTourRecord(agent,agentA.profile.id,{
       client_id:client.id,property_id:prop.id,status:"REQUESTED",scheduled_at:"2099-07-03T18:00:00Z"
     });
     await expect(updateTourRecord(agent,request.id,{status:"CONFIRMED"})).rejects.toThrow(/time/);
-    await expect(updateTourRecord(agent,request.id,{status:"CONFIRMED",scheduled_at:tour.scheduled_at})).rejects.toThrow(/tours_confirmed_slot/);
-    await updateTourRecord(agent,request.id,{status:"CONFIRMED",scheduled_at:"2099-07-03T19:00:00Z"});
+    await expect(updateTourRecord(agent,request.id,{status:"CONFIRMED",scheduled_at:slot,...proof})).rejects.toThrow(/tours_confirmed_slot/);
+    await updateTourRecord(agent,request.id,{status:"CONFIRMED",scheduled_at:"2099-07-03T19:00:00Z",...proof});
     await updateTourRecord(agent,request.id,{status:"CANCELLED"});
     expect((await getClientProfileBundle(agent,client.id))?.client.status).toBe("Tour Scheduled");
     const deal={tour_id:tour.id,client_id:client.id,property_id:prop.id,monthly_rent:1800,referral_type:"ESCORT" as const};
     await expect(createCommissionRecord(agent,agentA.profile.id,deal)).rejects.toThrow(/completed tour/);
     await updateTourRecord(agent,tour.id,{status:"COMPLETED"});
+    expect((await feedback()).post_tour_rating).toBe(5);
     expect((await getClientProfileBundle(agent,client.id))?.client.status).toBe("Searching");
     await expect(createCommissionRecord(agent,agentA.profile.id,{...deal,property_id:crypto.randomUUID()})).rejects.toThrow(/completed tour/);
     await expect(createCommissionRecord(agentB.authUserId,agentB.profile.id,deal)).rejects.toThrow();

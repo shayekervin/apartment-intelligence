@@ -1,3 +1,5 @@
+import { canManage } from "@/lib/intake/server";
+import { z } from "zod";
 import { NextResponse } from "next/server";
 import { getCurrentAgentSession } from "@/lib/auth/service";
 import { recordPropertyVerificationAndPricing } from "@/lib/services/properties";
@@ -12,6 +14,16 @@ export async function POST(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await context.params;
+  if (!z.string().uuid().safeParse(id).success) {
+    return NextResponse.json({ error: "Invalid identifier." }, { status: 400 });
+  }
+
+  if (!(await canManage(session.authUserId))) {
+    return NextResponse.json(
+      { error: "Only inventory administrators can edit shared property data." },
+      { status: 403 }
+    );
+  }
 
   try {
     const body = await request.json();
@@ -39,9 +51,7 @@ export async function POST(
       return NextResponse.json({ error: "Property not found." }, { status: 404 });
     }
     return NextResponse.json({ property }, { status: 201 });
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to record verification.";
-    return NextResponse.json({ error: message }, { status: 400 });
+  } catch {
+    return NextResponse.json({ error: "Failed to record verification." }, { status: 400 });
   }
 }

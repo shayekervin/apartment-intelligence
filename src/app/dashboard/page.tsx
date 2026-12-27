@@ -252,7 +252,7 @@ export default async function DashboardOverviewPage() {
                   t.client_name,
                   dateLabel(t.scheduled_at),
                   !request && time.format(new Date(t.scheduled_at)) + " CT",
-                  !request && !t.guest_card_registered && "Check guest card",
+                  !request && t.referral_method === "SEND" && !t.guest_card_registered && "Check guest card",
                 ]
                   .filter(Boolean)
                   .join(" · "),

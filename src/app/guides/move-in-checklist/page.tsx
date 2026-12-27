@@ -37,7 +37,7 @@ const CHECKLIST_SECTIONS = [
       "Set up renters insurance matching the property's required liability minimum (commonly $100,000) and list the property as an interested party.",
       "Schedule electricity (choose your REP plan early in Texas), water/trash activation if billed separately, and home internet installation.",
       "Complete the Move-In Inventory & Condition Form with dated photos before unpacking furniture so pre-existing wear isn't billed at move-out.",
-      "List your licensed apartment locator on both the initial guest card and online lease application to keep your locating service free.",
+      "Ask your locator and the community which forms you need before you visit or apply.",
     ],
   },
 ];

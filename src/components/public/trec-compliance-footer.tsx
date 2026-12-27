@@ -10,7 +10,7 @@ const DEFAULT_TREC_CONSUMER_PROTECTION_URL =
 export function TrecComplianceFooter({
   agent,
 }: {
-  agent?: PublicAgentProfile | null;
+  agent?: Omit<PublicAgentProfile, "id"> | null;
 }) {
   const consumerNoticeUrl =
     safeExternalUrl(agent?.consumer_protection_url) || DEFAULT_TREC_CONSUMER_PROTECTION_URL;

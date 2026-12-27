@@ -1,3 +1,4 @@
+import { canManage } from "@/lib/intake/server";
 import React from "react";
 import { notFound } from "next/navigation";
 import { requireAgentSession } from "@/lib/auth/service";
@@ -17,6 +18,7 @@ export default async function PropertyDetailPage({
   }
   return (
     <PropertyDetailStudio
+      canEdit={await canManage(authUserId)}
       initialProperty={property}
       googleMapsApiKey={process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY}
     />

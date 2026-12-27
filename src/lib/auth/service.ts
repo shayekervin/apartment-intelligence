@@ -9,6 +9,7 @@ import {
 import { slugify } from "@/lib/utils";
 import type { AgentProfile, PublicAgentProfile } from "@/types/domain";
 import {
+  assertLocalSessionReady,
   clearLocalSessionCookie,
   readLocalSessionClaims,
   setLocalSessionCookie,
@@ -125,6 +126,7 @@ export async function registerAgentAccount(
   }
 
   // Embedded persistent PostgreSQL mode with bcrypt + RLS enforcement
+  if (!options?.skipCookie) assertLocalSessionReady();
   const passwordHash = await bcrypt.hash(input.password, 10);
 
   const authUserId = await withSystemAuthDb(async (tx) => {
@@ -300,27 +302,16 @@ export async function requestPasswordReset(
     return { requested: true, mode: "supabase" };
   }
 
-  const token = crypto.randomBytes(24).toString("hex");
-  await withSystemAuthDb(async (tx) => {
-    await tx.query(
-      `UPDATE auth.users
-       SET reset_token = $1,
-           reset_token_expires_at = NOW() + INTERVAL '1 hour',
-           updated_at = NOW()
-       WHERE email = $2`,
-      [token, normalizedEmail]
-    );
-  });
-
-  return { requested: true, mode: "local" };
+  // There is no local delivery or reset redemption flow.
+  return { requested: false, mode: "local" };
 }
 
 export async function signOutAgent(): Promise<void> {
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
-    if (supabase) {
-      await supabase.auth.signOut();
-    }
+    if (!supabase) throw new Error("Supabase client unavailable.");
+    const { error } = await supabase.auth.signOut({ scope: "local" });
+    if (error) throw error;
     return;
   }
   await clearLocalSessionCookie();

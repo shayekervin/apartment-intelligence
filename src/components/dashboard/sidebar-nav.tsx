@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   Database,
   Building2,
@@ -88,8 +88,9 @@ export function DashboardSidebar({
   admin?: boolean;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
-  const [copied, setCopied] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState(false);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "manual">("idle");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
 
@@ -104,24 +105,40 @@ export function DashboardSidebar({
         setMobileOpen(false);
       }
     }
+    function recheckSession(event: PageTransitionEvent) {
+      // A restored dashboard may belong to a previously signed-in locator.
+      if (event.persisted) window.location.reload();
+    }
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    window.addEventListener("pageshow", recheckSession);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("pageshow", recheckSession);
+    };
   }, [mobileOpen]);
 
-  function handleCopyConciergeLink() {
-    const fullUrl =
-      typeof window !== "undefined"
-        ? `${window.location.origin}${conciergePath}`
-        : conciergePath;
-    navigator.clipboard.writeText(fullUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  async function handleCopyConciergeLink() {
+    try {
+      await navigator.clipboard.writeText(window.location.origin + conciergePath);
+      setCopyState("copied");
+      setTimeout(() => setCopyState("idle"), 2000);
+    } catch {
+      setCopyState("manual");
+    }
   }
 
   async function handleSignOut() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
-    router.refresh();
+    setSignOutError(false);
+    setSigningOut(true);
+    try {
+      const result = await fetch("/api/auth/logout", { method: "POST" });
+      if (!result.ok) throw Error();
+      // Discard the in-memory dashboard router cache before the next login.
+      window.location.replace("/login");
+    } catch {
+      setSigningOut(false);
+      setSignOutError(true);
+    }
   }
 
   function isActive(item: NavItem) {
@@ -200,9 +217,10 @@ export function DashboardSidebar({
           <button
             type="button"
             onClick={handleCopyConciergeLink}
+            aria-live="polite"
             className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-white/15 bg-brand-slate/80 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-brand-slate transition-colors"
           >
-            {copied ? (
+            {copyState === "copied" ? (
               <>
                 <Check className="h-3.5 w-3.5 text-emerald-400" />
                 Copied share link
@@ -214,6 +232,11 @@ export function DashboardSidebar({
               </>
             )}
           </button>
+          {copyState === "manual" && (
+            <p role="alert" className="mt-2 break-all text-xs text-brand-gray">
+              Copy this link manually <span className="select-all">{window.location.origin + conciergePath}</span>
+            </p>
+          )}
         </div>
 
         {/* Grouped Navigation */}
@@ -269,11 +292,15 @@ export function DashboardSidebar({
         <button
           type="button"
           onClick={handleSignOut}
+          disabled={signingOut}
           className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#B4BCCB] hover:bg-brand-slate hover:text-white transition-colors"
         >
           <LogOut className="h-3.5 w-3.5" />
-          Sign out
+          {signingOut ? "Signing out…" : "Sign out"}
         </button>
+        {signOutError && (
+          <p role="alert" className="mt-1 text-xs text-red-200">Sign out failed. Please try again.</p>
+        )}
       </div>
     </div>
   );

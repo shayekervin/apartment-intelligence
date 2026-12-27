@@ -55,19 +55,13 @@ export function ComparisonsBuilder({
   const router = useRouter();
   const [comparisons, setComparisons] = useState(initialComparisons);
   const [clientId, setClientId] = useState(defaultClientId || "");
-  const [title, setTitle] = useState(
-    defaultClientId
-      ? `DFW Apartment Shortlist — ${
-          clients.find((c) => c.id === defaultClientId)?.full_name || "Client"
-        }`
-      : "Dallas–Fort Worth Apartment Shortlist"
-  );
+  const [title, setTitle] = useState("Dallas–Fort Worth Apartment Shortlist");
   const [summaryNote, setSummaryNote] = useState("");
-  const [selectedIds, setSelectedIds] = useState<string[]>(
-    defaultPropertyIds && defaultPropertyIds.length > 0
-      ? defaultPropertyIds
-      : properties.slice(0, 2).map((p) => p.id)
+  const availableIds = new Set(properties.map((p) => p.id));
+  const [selectedIds, setSelectedIds] = useState<string[]>(() =>
+    [...new Set(defaultPropertyIds)].filter((id) => availableIds.has(id))
   );
+  const [created, setCreated] = useState(false);
   const [agentNotes, setAgentNotes] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
@@ -82,6 +76,7 @@ export function ComparisonsBuilder({
   async function handleCreateReport(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setCreated(false);
     if (selectedIds.length === 0) {
       setError("Select at least one apartment community.");
       return;
@@ -108,40 +103,51 @@ export function ComparisonsBuilder({
       } else if (data.comparison) {
         setComparisons((prev) => [data.comparison, ...prev]);
         setSummaryNote("");
+        setAgentNotes({});
+        setCreated(true);
         router.refresh();
       }
+    } catch {
+      setError("Unable to generate the report. Check your connection and try again.");
     } finally {
       setSaving(false);
     }
   }
 
-  function copyShareUrl(token: string) {
+  async function copyShareUrl(token: string) {
     const url =
       typeof window !== "undefined"
         ? `${window.location.origin}/comparisons/${token}`
         : `/comparisons/${token}`;
-    navigator.clipboard.writeText(url);
-    setCopiedToken(token);
-    setTimeout(() => setCopiedToken(null), 2000);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedToken(token);
+      setTimeout(() => setCopiedToken(null), 2000);
+    } catch {
+      setError("Clipboard unavailable. Open the public report and copy the address instead.");
+    }
   }
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Shareable Apartment Comparison Reports"
-        description="Generate mobile-friendly client reports with verified rate disclosures, source links, and your personal locator notes."
+        description="Compare communities with currently verified floor plans and collect renter feedback."
       />
 
       <Card className="border-brand-blue-border">
         <CardHeader>
           <CardTitle>Create New Comparison Report</CardTitle>
           <CardDescription>
-            Uses unguessable 192-bit cryptographic share tokens and strictly discloses verification status without inventing fees.
+            Anyone with the link can see the title, introduction and property notes. Keep private details out of this report.
           </CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleCreateReport} className="space-y-4">
             {error ? <StatusBanner variant="error">{error}</StatusBanner> : null}
+            {defaultPropertyIds?.some((id) => !availableIds.has(id)) && (
+              <StatusBanner variant="warning">Some saved picks no longer have current verified plans and were removed. Review your selection.</StatusBanner>
+            )}
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
@@ -149,6 +155,7 @@ export function ComparisonsBuilder({
                 <Input
                   id="comp_title"
                   required
+                  maxLength={160}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                 />
@@ -160,7 +167,14 @@ export function ComparisonsBuilder({
                 <Select
                   id="comp_client"
                   value={clientId}
-                  onChange={(e) => setClientId(e.target.value)}
+                  onChange={(e) => {
+                    setClientId(e.target.value);
+                    setTitle("Dallas–Fort Worth Apartment Shortlist");
+                    setSummaryNote("");
+                    setAgentNotes({});
+                    setSelectedIds([]);
+                    setCreated(false);
+                  }}
                 >
                   <option value="">General shortlist link</option>
                   {clients.map((c) => (
@@ -174,11 +188,12 @@ export function ComparisonsBuilder({
 
             <div>
               <Label htmlFor="comp_summary">
-                Personal Locator Intro Note (Optional)
+                Introduction visible to the renter (optional)
               </Label>
               <Textarea
                 id="comp_summary"
                 rows={2}
+                maxLength={2000}
                 placeholder="Here are my top picks near your Downtown Dallas commute — let me know which 2-3 you want to tour!"
                 value={summaryNote}
                 onChange={(e) => setSummaryNote(e.target.value)}
@@ -186,9 +201,8 @@ export function ComparisonsBuilder({
             </div>
 
             <div>
-              <Label>
-                Select Communities ({selectedIds.length} selected) &amp; Add Personal Notes
-              </Label>
+              <p className="type-label">Select communities ({selectedIds.length} selected). Notes are visible to the renter.</p>
+              {!properties.length && <StatusBanner>No verified plans are available for sharing. Recheck inventory before creating a report.</StatusBanner>}
               <div className="mt-2 grid grid-cols-1 gap-3 md:grid-cols-2">
                 {properties.map((p) => {
                   const isSelected = selectedIds.includes(p.id);
@@ -202,7 +216,7 @@ export function ComparisonsBuilder({
                           : "border-border bg-white"
                       )}
                     >
-                      <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
                         <label className="flex items-start gap-2.5 cursor-pointer">
                           <Checkbox
                             checked={isSelected}
@@ -228,9 +242,10 @@ export function ComparisonsBuilder({
                       {isSelected ? (
                         <div className="mt-2.5">
                           <Input
-                            aria-label={`Locator note for ${p.property_name}`}
+                            aria-label={`Renter-facing note for ${p.property_name}`}
+                            maxLength={1500}
                             className="h-8 text-xs bg-white"
-                            placeholder="Add your personal locator note for this community..."
+                            placeholder="What should the renter know about this community?"
                             value={agentNotes[p.id] || ""}
                             onChange={(e) =>
                               setAgentNotes((prev) => ({
@@ -248,11 +263,14 @@ export function ComparisonsBuilder({
             </div>
 
             <div className="flex justify-end">
-              <Button type="submit" disabled={saving}>
+              <Button type="submit" disabled={saving || !selectedIds.length}>
                 <Plus className="h-4 w-4" />
                 {saving ? "Generating Report..." : "Generate Shareable Report"}
               </Button>
             </div>
+            {created && (
+              <StatusBanner variant="success">Report ready below. Review the public report before sharing its link. No message was sent.</StatusBanner>
+            )}
           </form>
         </CardContent>
       </Card>
@@ -269,8 +287,10 @@ export function ComparisonsBuilder({
             description="Select communities above to generate your first shareable client comparison report."
           />
         ) : (
-          comparisons.map((comp) => (
-            <Card key={comp.id}>
+          comparisons.map((comp) => {
+            const available = comp.status === "SHARED" && comp.items.length > 0 &&
+              comp.items.every((item) => availableIds.has(item.property_id));
+            return <Card key={comp.id}>
               <CardContent className="p-5 space-y-3">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
@@ -278,7 +298,7 @@ export function ComparisonsBuilder({
                       <h3 className="font-semibold text-brand-charcoal">
                         {comp.title}
                       </h3>
-                      <Badge variant="blue">{comp.status}</Badge>
+                      <Badge variant="blue">{!available && comp.status === "SHARED" ? "Recheck inventory" : comp.status}</Badge>
                       <Badge variant="slate">
                         {comp.items.length}{" "}
                         {comp.items.length === 1 ? "property" : "properties"}
@@ -292,7 +312,7 @@ export function ComparisonsBuilder({
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  {available && <div className="flex flex-wrap items-center gap-2">
                     <Button
                       type="button"
                       variant="outline"
@@ -322,7 +342,7 @@ export function ComparisonsBuilder({
                       Open Public Report
                       <ExternalLink className="h-3.5 w-3.5" />
                     </Link>
-                  </div>
+                  </div>}
                 </div>
 
                 {comp.items.some(
@@ -364,8 +384,8 @@ export function ComparisonsBuilder({
                   </div>
                 ) : null}
               </CardContent>
-            </Card>
-          ))
+            </Card>;
+          })
         )}
       </div>
     </div>

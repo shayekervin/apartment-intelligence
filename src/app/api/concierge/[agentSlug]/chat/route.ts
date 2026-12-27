@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import { checkRateLimit, getClientIp, readBoundedJson } from "@/lib/security/rate-limit";
 import { runPublicConciergeTurn } from "@/lib/services/concierge";
 import { renterMatches, renterChoice } from "@/lib/services/renter-choices";
 import { getPublicAgentBySlug } from "@/lib/auth/service";
@@ -20,15 +20,15 @@ export async function POST(
         error:
           "Rate limit reached. Please wait a moment before sending another message.",
       },
-      { status: 429 },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } },
     );
   }
 
   const { agentSlug } = await context.params;
   try {
-    const body = await request.json();
-    if (body?.mode === "guided") {
-      const parsed = extractedPreferencesSchema.safeParse(body.criteria);
+    const body = await readBoundedJson(request);
+    if (body && typeof body === "object" && "mode" in body && body.mode === "guided") {
+      const parsed = extractedPreferencesSchema.safeParse("criteria" in body ? body.criteria : null);
       if (
         !parsed.success ||
         JSON.stringify(parsed.data).length > 6000 ||
@@ -70,9 +70,7 @@ export async function POST(
       ...result,
       matches: result.matches.map(renterChoice),
     });
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Concierge search unavailable.";
-    return NextResponse.json({ error: message }, { status: 400 });
+  } catch {
+    return NextResponse.json({ error: "Concierge search unavailable." }, { status: 400 });
   }
 }

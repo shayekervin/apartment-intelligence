@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getPublicAgentBySlug } from "@/lib/auth/service";
-import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import { checkRateLimit, getClientIp, readBoundedJson } from "@/lib/security/rate-limit";
 import { capturePublicConciergeLead } from "@/lib/services/concierge";
 import { sendRenterConfirmationEmail } from "@/lib/services/email";
 import { conciergeLeadCaptureSchema } from "@/lib/validations/schemas";
@@ -20,7 +20,7 @@ export async function POST(
 
   const { agentSlug } = await context.params;
   try {
-    const body = await request.json();
+    const body = await readBoundedJson(request);
     const parsed = conciergeLeadCaptureSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -77,7 +77,7 @@ export async function POST(
     );
   } catch (err) {
     const message =
-      err instanceof Error ? err.message : "Unable to submit inquiry.";
+      err instanceof Error && /^(Choose a valid tour date|Inventory changed|Choose up to three)/.test(err.message) ? err.message : "Unable to submit inquiry. Refresh the search and try again.";
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

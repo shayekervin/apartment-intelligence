@@ -1,3 +1,4 @@
+import { canManage } from "@/lib/intake/server";
 import { NextResponse } from "next/server";
 import { getCurrentAgentSession } from "@/lib/auth/service";
 import {
@@ -26,6 +27,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  if (!(await canManage(session.authUserId))) {
+    return NextResponse.json(
+      { error: "Only inventory administrators can edit shared property data." },
+      { status: 403 }
+    );
+  }
+
   try {
     const body = await request.json();
     const parsed = propertyCreateSchema.safeParse(body);
@@ -42,9 +50,7 @@ export async function POST(request: Request) {
       source_url: parsed.data.source_url || null,
     });
     return NextResponse.json({ property }, { status: 201 });
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to create property.";
-    return NextResponse.json({ error: message }, { status: 400 });
+  } catch {
+    return NextResponse.json({ error: "Failed to create property." }, { status: 400 });
   }
 }

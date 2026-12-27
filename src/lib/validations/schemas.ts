@@ -1,3 +1,4 @@
+import { renterConsent } from "@/lib/consent";
 import { z } from "zod";
 import { CLIENT_STATUSES } from "@/types/domain";
 
@@ -5,7 +6,7 @@ const httpUrl = (message: string) =>
   z
     .string()
     .trim()
-    .url(message)
+    .max(2048).url(message)
     .refine(
       (value) => {
         try {
@@ -20,7 +21,7 @@ const httpUrl = (message: string) =>
 
 export const signupSchema = z.object({
   fullName: z.string().trim().min(2, "Full name must be at least 2 characters").max(100),
-  email: z.string().trim().email("Enter a valid email address").toLowerCase(),
+  email: z.string().trim().max(254).email("Enter a valid email address").toLowerCase(),
   password: z.string().min(8, "Password must be at least 8 characters").max(128),
   businessName: z.string().trim().max(120).optional().or(z.literal("")),
   phone: z.string().trim().max(30).optional().or(z.literal("")),
@@ -34,12 +35,12 @@ export const signupSchema = z.object({
 });
 
 export const loginSchema = z.object({
-  email: z.string().trim().email("Enter a valid email address").toLowerCase(),
+  email: z.string().trim().max(254).email("Enter a valid email address").toLowerCase(),
   password: z.string().min(1, "Password is required").max(128),
 });
 
 export const forgotPasswordSchema = z.object({
-  email: z.string().trim().email("Enter a valid email address").toLowerCase(),
+  email: z.string().trim().max(254).email("Enter a valid email address").toLowerCase(),
 });
 
 export const profileUpdateSchema = z.object({
@@ -93,13 +94,13 @@ export const locatorNotesUpdateSchema = z.object({
 
 export const clientCreateSchema = z.object({
   full_name: z.string().trim().min(2, "Client name is required").max(120),
-  email: z.string().trim().email("Invalid email").optional().nullable().or(z.literal("")),
+  email: z.string().trim().max(254).email("Invalid email").optional().nullable().or(z.literal("")),
   phone: z.string().trim().max(30).optional().nullable(),
   status: z.enum(CLIENT_STATUSES as [string, ...string[]]).default("New Lead"),
   move_in_date: z.string().trim().max(60).optional().nullable(),
   budget_min: z.coerce.number().int().min(0).max(50000).optional().nullable(),
   budget_max: z.coerce.number().int().min(0).max(50000).optional().nullable(),
-  preferred_locations: z.array(z.string().trim().min(1)).default([]),
+  preferred_locations: z.array(z.string().trim().min(1).max(100)).max(40).default([]),
   bedroom_count: z.coerce.number().min(0).max(10).optional().nullable(),
   bathroom_count: z.coerce.number().min(0).max(10).optional().nullable(),
   notes: z.string().trim().max(4000).optional().nullable(),
@@ -109,7 +110,7 @@ export const clientUpdateSchema = clientCreateSchema.partial().extend({
   is_archived: z.boolean().optional(),
   leased_property_id: z.string().uuid().optional().nullable().or(z.literal("")),
   lease_start_date: z.string().trim().max(40).optional().nullable().or(z.literal("")),
-  lease_end_date: z.string().trim().max(40).optional().nullable().or(z.literal("")),
+  lease_end_date: z.string().date().optional().nullable().or(z.literal("")),
   renewal_reminder_sent: z.boolean().optional(),
 });
 
@@ -166,7 +167,7 @@ export const propertyCreateSchema = z.object({
   description: z.string().trim().max(3000).optional().nullable(),
   pet_policy: z.string().trim().max(1500).optional().nullable(),
   parking_information: z.string().trim().max(1500).optional().nullable(),
-  amenities: z.array(z.string().trim().min(1)).default([]),
+  amenities: z.array(z.string().trim().min(1).max(100)).max(40).default([]),
   property_status: z.enum(["ACTIVE", "LEASE_UP", "INACTIVE"]).default("ACTIVE"),
   source_name: z.string().trim().min(2).max(160).default("Agent Direct Entry"),
   source_url: httpUrl("Enter a valid https:// URL").optional().nullable().or(z.literal("")),
@@ -238,7 +239,7 @@ export const taskCreateSchema = z.object({
   client_id: z.string().uuid().optional().nullable().or(z.literal("")),
   title: z.string().trim().min(2, "Task title is required").max(200),
   description: z.string().trim().max(2000).optional().nullable(),
-  due_date: z.string().trim().optional().nullable(),
+  due_date: z.string().trim().max(50).optional().nullable(),
   status: z.enum(["PENDING", "IN_PROGRESS", "COMPLETED"]).default("PENDING"),
 });
 
@@ -246,7 +247,7 @@ export const tourCreateSchema = z.object({
   client_id: z.string().uuid(),
   property_id: z.string().uuid(),
   scheduled_at: z.string().datetime({offset:true}),
-  status: z.enum(["REQUESTED", "CONFIRMED", "COMPLETED", "CANCELLED"]).default("CONFIRMED"),
+  status: z.literal("REQUESTED").default("REQUESTED"),
   notes: z.string().trim().max(2000).optional().nullable(),
   guest_card_registered: z.boolean().optional(),
   guest_card_confirmation_note: z.string().trim().max(500).optional().nullable(),
@@ -255,6 +256,8 @@ export const tourCreateSchema = z.object({
 });
 
 export const tourUpdateSchema = z.object({
+  confirmation_note: z.string().trim().max(500).nullable().optional(),
+  referral_method: z.enum(["SEND","ESCORT"]).nullable().optional(),
   scheduled_at: z.string().datetime({offset:true}).optional(),
   id: z.string().uuid(),
   status: z.enum(["REQUESTED", "CONFIRMED", "COMPLETED", "CANCELLED"]).optional(),
@@ -266,10 +269,9 @@ export const tourUpdateSchema = z.object({
 });
 
 export const tourPassportUpdateSchema = z.object({
-  guest_card_confirmed: z.boolean().optional(),
   post_tour_rating: z.coerce.number().int().min(1).max(5).optional().nullable(),
   post_tour_feedback: z.string().trim().max(1000).optional().nullable(),
-});
+}).strict().refine(v => !!(v.post_tour_rating || v.post_tour_feedback), "Choose a rating or leave feedback.");
 
 export const comparisonFeedbackSchema = z.object({
   comparison_property_id: z.string().uuid(),
@@ -284,13 +286,13 @@ export const commissionCreateSchema = z.object({
   invoice_number: z.string().trim().max(60).optional().nullable(),
   unit_number: z.string().trim().max(40).optional().nullable(),
   lease_term_months: z.coerce.number().int().min(1).max(36).default(12),
-  monthly_rent: z.coerce.number().int().min(0).max(50000),
+  monthly_rent: z.coerce.number().int().min(1).max(50000),
   referral_type: z.enum(["SEND", "ESCORT", "FLAT"]).default("ESCORT"),
   commission_pct: z.coerce.number().min(0).max(200).optional().nullable(),
   flat_bonus_amount: z.coerce.number().int().min(0).max(25000).default(0),
   brokerage_split_pct: z.coerce.number().min(0).max(100).default(80),
-  move_in_date: z.string().trim().max(40).optional().nullable().or(z.literal("")),
-  lease_end_date: z.string().trim().max(40).optional().nullable().or(z.literal("")),
+  move_in_date: z.string().date().optional().nullable().or(z.literal("")),
+  lease_end_date: z.string().date().optional().nullable().or(z.literal("")),
   expected_payout_days: z.coerce.number().int().min(1).max(365).default(45),
   status: z
     .enum(["PENDING_MOVE_IN", "INVOICE_SENT", "OVERDUE", "PAID", "DISPUTED"])
@@ -298,13 +300,19 @@ export const commissionCreateSchema = z.object({
   property_accounting_email: z
     .string()
     .trim()
-    .email("Enter a valid property accounting email")
+    .max(254).email("Enter a valid property accounting email")
     .optional()
     .nullable()
     .or(z.literal("")),
   guest_card_confirmed: z.boolean().default(false),
   notes: z.string().trim().max(2000).optional().nullable(),
-});
+}).refine(v => !v.tour_id || !!v.move_in_date, "Choose a move-in date for this lease.")
+  .refine(v => !v.move_in_date || !v.lease_end_date || v.lease_end_date > v.move_in_date,
+  "Lease end must be after move-in.")
+  .refine(v => v.flat_bonus_amount > 0 || (v.referral_type !== "FLAT" && (v.commission_pct ?? 0) > 0),
+    "Enter a positive commission rate or bonus.")
+  .refine(v => v.tour_id ? !!v.property_id && !!v.client_id : !v.property_id && !v.client_id,
+    "Choose a completed tour to link this deal to a client or property.");
 
 export const commissionUpdateSchema = z.object({
   id: z.string().uuid(),
@@ -316,7 +324,7 @@ export const commissionUpdateSchema = z.object({
   property_accounting_email: z
     .string()
     .trim()
-    .email("Enter a valid property accounting email")
+    .max(254).email("Enter a valid property accounting email")
     .optional()
     .nullable()
     .or(z.literal("")),
@@ -355,7 +363,7 @@ export const conciergeChatSchema = z.object({
 
 export const conciergeLeadCaptureSchema = z.object({
   fullName: z.string().trim().min(2, "Your name is required").max(120),
-  email: z.string().trim().email("Enter a valid email address").toLowerCase(),
+  email: z.string().trim().max(254).email("Enter a valid email address").toLowerCase(),
   phone: z.string().trim().max(30).optional().nullable(),
   consentGranted: z.literal(true, {
     errorMap: () => ({
@@ -368,4 +376,4 @@ export const conciergeLeadCaptureSchema = z.object({
   shortlistIds: z.array(z.string().uuid()).max(3).default([]),
   requestedTourPropertyId: z.string().uuid().optional().nullable().or(z.literal("")),
   preferredTourDate: z.string().max(80).optional().nullable(),
-});
+}).refine(v => v.consentText === renterConsent(Boolean(v.transcript)), "Review and accept the current consent statement.");

@@ -33,7 +33,7 @@ export default async function PublicComparisonReportPage({
   }
 
   return (
-    <div className="min-h-screen bg-background text-brand-charcoal flex flex-col">
+    <div className="min-h-screen bg-background text-brand-charcoal flex flex-col [overflow-wrap:anywhere]">
       <SkipToContentLink />
 
       {/* Agent-Branded Top Header */}
@@ -163,9 +163,7 @@ export default async function PublicComparisonReportPage({
                       </span>
                       <span className="text-lg font-semibold text-brand-charcoal tabular-nums">
                         {p.min_rent !== null
-                          ? `${formatCurrency(p.min_rent)} – ${formatCurrency(
-                              p.max_rent ?? p.min_rent
-                            )}/mo`
+                          ? `${formatCurrency(p.min_rent)}${p.max_rent && p.max_rent !== p.min_rent ? " – " + formatCurrency(p.max_rent) : ""}/mo`
                           : "Confirm with Leasing"}
                       </span>
                     </div>
@@ -176,7 +174,7 @@ export default async function PublicComparisonReportPage({
                   {item.agent_notes ? (
                     <div className="rounded-lg border border-brand-blue-border bg-brand-blue-subtle p-3.5 text-sm text-brand-charcoal">
                       <span className="font-semibold block text-xs uppercase tracking-wider text-brand-blue-hover mb-1">
-                        Locator&apos;s Personal Note
+                        From your locator
                       </span>
                       {item.agent_notes}
                     </div>
@@ -186,7 +184,7 @@ export default async function PublicComparisonReportPage({
                   {p.floor_plans.length > 0 ? (
                     <div>
                       <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
-                        Recorded Floor Plans
+                        All currently verified plans at this community
                       </h4>
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         {p.floor_plans.map((fp) => (
@@ -338,7 +336,7 @@ export default async function PublicComparisonReportPage({
                   Ready to tour any of these communities?
                 </p>
                 <p className="type-supporting mt-0.5">
-                  Connect with {report.agent.full_name} to re-verify today&apos;s exact unit pricing and schedule tours at zero cost to you.
+                  Contact {report.agent.full_name} to check unit pricing and request a time. Your tour is pending until the leasing office confirms it.
                 </p>
               </div>
               <Link

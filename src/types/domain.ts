@@ -239,6 +239,7 @@ export interface PropertyPricingRecord {
 }
 
 export interface PropertyWithIntelligence {
+  referral_policy?: "PHONE_GUEST_CARD" | "ESCORT_ONLY" | "NO_REFERRALS" | "UNKNOWN";
   id: string;
   property_name: string;
   slug: string;
@@ -366,6 +367,9 @@ export interface TaskRecord {
 }
 
 export interface TourRecord {
+  confirmation_note?: string | null;
+  confirmed_at?: string | null;
+  referral_method?: "SEND" | "ESCORT" | null;
   id: string;
   agent_id: string;
   client_id: string;
@@ -422,10 +426,6 @@ export interface PublicTourPassport {
   status: TourStatus;
   notes: string | null;
   passport_token: string;
-  guest_card_registered: boolean;
-  guest_card_confirmation_note: string | null;
-  leasing_contact_name: string | null;
-  leasing_contact_phone: string | null;
   post_tour_rating: number | null;
   post_tour_feedback: string | null;
   client_first_name: string;
@@ -442,7 +442,7 @@ export interface PublicTourPassport {
     parking_information: string | null;
     pet_policy: string | null;
   };
-  agent: PublicAgentProfile;
+  agent: Omit<PublicAgentProfile, "id">;
 }
 
 export interface LeadRecord {

@@ -1,3 +1,4 @@
+import { readBoundedJson } from "@/lib/security/rate-limit";
 import { NextResponse } from "next/server";
 import { getCurrentAgentSession } from "@/lib/auth/service";
 import {
@@ -25,24 +26,34 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {
-    const body = await request.json();
+    const body = await readBoundedJson(request);
     const parsed = commissionCreateSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || "Invalid commission payload." },
-        { status: 400 }
+        {
+          error:
+            parsed.error.issues[0]?.message || "Invalid commission payload.",
+        },
+        { status: 400 },
       );
     }
     const commission = await createCommissionRecord(
       session.authUserId,
       session.profile.id,
-      parsed.data
+      parsed.data,
     );
     return NextResponse.json({ commission }, { status: 201 });
   } catch (err) {
-    if(err instanceof Error && err.message.includes("commissions_one_per_tour")) return NextResponse.json({error:"This tour already has a commission. Refresh the ledger."},{status:409});
+    if (
+      err instanceof Error &&
+      err.message.includes("commissions_one_per_tour")
+    )
+      return NextResponse.json(
+        { error: "This tour already has a commission. Refresh the ledger." },
+        { status: 409 },
+      );
     const message =
-      err instanceof Error ? err.message : "Failed to save commission.";
+      "Check the lease and completed tour details, then try again.";
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }
@@ -53,31 +64,41 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {
-    const body = await request.json();
+    const body = await readBoundedJson(request);
     const parsed = commissionUpdateSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || "Invalid commission update." },
-        { status: 400 }
+        {
+          error:
+            parsed.error.issues[0]?.message || "Invalid commission update.",
+        },
+        { status: 400 },
       );
     }
     const { id, ...updates } = parsed.data;
     const commission = await updateCommissionRecord(
       session.authUserId,
       id,
-      updates
+      updates,
     );
     if (!commission) {
       return NextResponse.json(
         { error: "Commission record not found." },
-        { status: 404 }
+        { status: 404 },
       );
     }
     return NextResponse.json({ commission });
   } catch (err) {
-    if(err instanceof Error && err.message.includes("commissions_one_per_tour")) return NextResponse.json({error:"This tour already has a commission. Refresh the ledger."},{status:409});
+    if (
+      err instanceof Error &&
+      err.message.includes("commissions_one_per_tour")
+    )
+      return NextResponse.json(
+        { error: "This tour already has a commission. Refresh the ledger." },
+        { status: 409 },
+      );
     const message =
-      err instanceof Error ? err.message : "Failed to update commission.";
+      "Check the lease and completed tour details, then try again.";
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

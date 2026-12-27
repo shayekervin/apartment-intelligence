@@ -114,7 +114,7 @@ function buildRecommendedActions(input: {
   }
 
   const unconfirmedTours = input.upcomingTours.filter(
-    (t) => !t.guest_card_registered
+    (t) => t.referral_method === "SEND" && !t.guest_card_registered
   );
   if (unconfirmedTours.length > 0) {
     const firstTour = unconfirmedTours[0];

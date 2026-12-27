@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { withAnonDb, withSystemAuthDb, withTenantDb } from "@/lib/db";
+import { withAnonDb, withTenantDb } from "@/lib/db";
 import {
   createSupabaseServerClient,
   isSupabaseServerConfigured,
@@ -11,7 +11,7 @@ import type {
   PublicAgentProfile,
   RenterReaction,
 } from "@/types/domain";
-import { generateComparisonReport } from "./ai-locator";
+import { generateComparisonReport, searchProperties } from "./ai-locator";
 import { assertClientOwnedByAgent, getClientProfileBundle } from "./crm";
 import {
   hydratePropertiesFromExecutor,
@@ -44,27 +44,31 @@ export async function createComparisonReportRecord(
     : null;
 
   const propIds = input.properties.map((p) => p.property_id);
-  const selectedProperties = isSupabaseServerConfigured()
-    ? await (async () => {
-        const sb = await createSupabaseServerClient();
-        return sb
-          ? hydratePropertiesFromSupabase(sb, { propertyIds: propIds })
-          : [];
-      })()
-    : await withTenantDb(authUserId, (tx) =>
-        hydratePropertiesFromExecutor(tx, { propertyIds: propIds })
-      );
-
-  if (selectedProperties.length === 0) {
-    throw new Error("None of the selected properties could be found.");
+  const sharing = (input.status ?? "SHARED") === "SHARED";
+  if (!propIds.length || new Set(propIds).size !== propIds.length) {
+    throw new Error("Choose at least one community and remove duplicate selections.");
   }
-
-  const orderedProps = input.properties
-    .map((item) => selectedProperties.find((p) => p.id === item.property_id))
-    .filter((p): p is NonNullable<typeof p> => Boolean(p));
+  // Reuse the same approved inventory gate as renter search. Drafts are private.
+  const selectedProperties = sharing
+    ? await searchProperties({}, { propertyIds: propIds })
+    : isSupabaseServerConfigured()
+      ? await (async () => {
+          const sb = await createSupabaseServerClient();
+          return sb ? hydratePropertiesFromSupabase(sb, { propertyIds: propIds }) : [];
+        })()
+      : await withTenantDb(authUserId, (tx) =>
+          hydratePropertiesFromExecutor(tx, { propertyIds: propIds })
+        );
+  const byId = new Map(selectedProperties.map((p) => [p.id, p]));
+  const orderedProps = propIds.map((id) => {
+    const property = byId.get(id);
+    if (!property) throw new Error("A community is no longer available. Refresh the list and check the approved floor plans.");
+    return property;
+  });
 
   const aiSynthesis = await generateComparisonReport(
-    clientBundle?.preferences ?? null,
+    // Never send client metadata or private free-text fields with a public report.
+    { budget_max: clientBundle?.preferences?.budget_max ?? null },
     orderedProps
   );
 
@@ -107,9 +111,13 @@ export async function createComparisonReportRecord(
       };
     });
 
-    await supabase.from("comparison_properties").insert(itemRows);
+    const saved = await supabase.from("comparison_properties").insert(itemRows);
+    if (saved.error) {
+      await supabase.from("comparisons").delete().eq("id", compRow.id);
+      throw Error("Could not save the comparison items. Check the selected communities.");
+    }
 
-    if (input.client_id) {
+    if (sharing && input.client_id) {
       await supabase
         .from("clients")
         .update({ status: "Shortlist Sent" })
@@ -172,7 +180,7 @@ export async function createComparisonReportRecord(
       );
     }
 
-    if (input.client_id) {
+    if (sharing && input.client_id) {
       await tx.query(
         `UPDATE public.clients
          SET status = CASE
@@ -345,141 +353,61 @@ export async function listAgentComparisons(
   });
 }
 
-export async function getPublicComparisonByShareToken(
-  shareToken: string
-): Promise<ComparisonReportRecord | null> {
-  if (!shareToken || shareToken.length < 16) {
-    return null;
-  }
+type PublicComparison = Pick<ComparisonReportRecord,
+  "id" | "title" | "summary_note" | "share_token" | "status" | "created_at"
+> & {
+  agent: PublicAgentProfile;
+  raw_items: Omit<ComparisonPropertyItem, "property">[];
+};
 
+async function readPublicComparison(shareToken: string): Promise<PublicComparison | null> {
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (!supabase) return null;
-
-    const { data: rpcPayload, error } = await supabase.rpc(
-      "get_public_comparison_by_token",
-      { p_share_token: shareToken }
-    );
-    if (error || !rpcPayload) return null;
-
-    const payload = rpcPayload as {
-      id: string;
-      agent_id: string;
-      client_id: string | null;
-      title: string;
-      summary_note: string | null;
-      share_token: string;
-      status: ComparisonStatus;
-      created_at: string;
-      agent: PublicAgentProfile;
-      raw_items: Array<{
-        id: string;
-        comparison_id: string;
-        property_id: string;
-        display_order: number;
-        agent_notes: string | null;
-        pros: string[];
-        cons: string[];
-        estimated_monthly_note: string | null;
-        verified_move_in_fees_note: string | null;
-        renter_reaction: RenterReaction | null;
-        renter_comment: string | null;
-        renter_reacted_at: string | null;
-      }>;
-    };
-
-    const propIds = (payload.raw_items ?? []).map((i) => i.property_id);
-    const hydrated =
-      propIds.length > 0
-        ? await hydratePropertiesFromSupabase(supabase, {
-            propertyIds: propIds,
-          })
-        : [];
-    const propMap = new Map(hydrated.map((p) => [p.id, p]));
-
-    const items: ComparisonPropertyItem[] = (payload.raw_items ?? [])
-      .map((i) => ({
-        ...i,
-        property: propMap.get(i.property_id)!,
-      }))
-      .filter((i) => Boolean(i.property));
-
-    return {
-      id: payload.id,
-      agent_id: payload.agent?.id ?? "",
-      client_id: null,
-      title: payload.title,
-      summary_note: payload.summary_note,
-      share_token: payload.share_token,
-      status: payload.status,
-      created_at: payload.created_at,
-      agent: payload.agent,
-      items,
-    };
+    const { data, error } = await supabase.rpc("get_public_comparison_by_token", {
+      p_share_token: shareToken,
+    });
+    return error ? null : data;
   }
-
-  const rpcRes = await withAnonDb(async (tx) => {
-    const res = await tx.query<{
-      payload: {
-        id: string;
-        agent_id: string;
-        client_id: string | null;
-        title: string;
-        summary_note: string | null;
-        share_token: string;
-        status: ComparisonStatus;
-        created_at: string;
-        agent: PublicAgentProfile;
-        raw_items: Array<{
-          id: string;
-          comparison_id: string;
-          property_id: string;
-          display_order: number;
-          agent_notes: string | null;
-          pros: string[];
-          cons: string[];
-          estimated_monthly_note: string | null;
-          verified_move_in_fees_note: string | null;
-          renter_reaction: RenterReaction | null;
-          renter_comment: string | null;
-          renter_reacted_at: string | null;
-        }>;
-      } | null;
-    }>(
+  return withAnonDb(async (tx) => {
+    const res = await tx.query<{ payload: PublicComparison | null }>(
       "SELECT public.get_public_comparison_by_token($1) AS payload",
       [shareToken]
     );
     return res.rows[0]?.payload ?? null;
   });
+}
 
-  if (!rpcRes) return null;
+export async function getPublicComparisonByShareToken(
+  shareToken: string
+): Promise<ComparisonReportRecord | null> {
+  if (!/^[A-Za-z0-9_-]{16,128}$/.test(shareToken)) return null;
+  const payload = await readPublicComparison(shareToken);
+  if (!payload?.raw_items?.length || payload.status !== "SHARED") return null;
 
-  const propIds = (rpcRes.raw_items ?? []).map((i) => i.property_id);
-  const hydrated =
-    propIds.length > 0
-      ? await withSystemAuthDb((tx) =>
-          hydratePropertiesFromExecutor(tx, { propertyIds: propIds })
-        )
-      : [];
-  const propMap = new Map(hydrated.map((p) => [p.id, p]));
-
-  const items: ComparisonPropertyItem[] = (rpcRes.raw_items ?? [])
-    .map((i) => ({
-      ...i,
-      property: propMap.get(i.property_id)!,
-    }))
-    .filter((i) => Boolean(i.property));
+  // A saved report can outlive its inventory. Rebuild cost and verification
+  // summaries from current checked layouts, without LLM calls or system access.
+  const propertyIds = payload.raw_items.map((item) => item.property_id);
+  const current = await searchProperties({}, { propertyIds });
+  const byId = new Map(current.map((p) => [p.id, p]));
+  if (propertyIds.some((id) => !byId.has(id))) return null;
+  const summary = await generateComparisonReport(null, current, { deterministicOnly: true });
+  const items: ComparisonPropertyItem[] = payload.raw_items.map((item) => ({
+    ...item,
+    ...summary.items.find((s) => s.property_id === item.property_id)!,
+    property: byId.get(item.property_id)!,
+  }));
 
   return {
-    id: rpcRes.id,
-    agent_id: rpcRes.agent?.id ?? "",
+    id: payload.id,
+    agent_id: "",
     client_id: null,
-    title: rpcRes.title,
-    summary_note: rpcRes.summary_note,
-    share_token: rpcRes.share_token,
-    status: rpcRes.status,
-    created_at: rpcRes.created_at,
-    agent: rpcRes.agent,
+    title: payload.title,
+    summary_note: payload.summary_note,
+    share_token: payload.share_token,
+    status: payload.status,
+    created_at: payload.created_at,
+    agent: payload.agent,
     items,
   };
 }

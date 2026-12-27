@@ -1,5 +1,5 @@
 import { getPublicAgentBySlug } from "@/lib/auth/service";
-import { withSystemAuthDb } from "@/lib/db";
+import { withAnonDb } from "@/lib/db";
 import {
   createSupabaseServerClient,
   isSupabaseServerConfigured,
@@ -187,7 +187,7 @@ export async function capturePublicConciergeLead(input: {
     };
   }
 
-  return withSystemAuthDb(async (tx) => {
+  return withAnonDb(async (tx) => {
     const res = await tx.query<{
       result: {
         clientId: string;

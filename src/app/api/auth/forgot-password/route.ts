@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requestPasswordReset } from "@/lib/auth/service";
-import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import { checkRateLimit, getClientIp, readBoundedJson } from "@/lib/security/rate-limit";
 import { forgotPasswordSchema } from "@/lib/validations/schemas";
 
 export async function POST(request: Request) {
@@ -9,12 +9,12 @@ export async function POST(request: Request) {
   if (!limit.allowed) {
     return NextResponse.json(
       { error: "Too many password reset requests. Try again shortly." },
-      { status: 429 }
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } }
     );
   }
 
   try {
-    const body = await request.json();
+    const body = await readBoundedJson(request, 4096);
     const parsed = forgotPasswordSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
       message:
         result.mode === "supabase"
           ? "If an account exists for that email, a password reset link has been dispatched via Supabase Auth."
-          : "Reset token recorded in local auth store. Configure NEXT_PUBLIC_SUPABASE_URL & SMTP in .env.local for automated email delivery.",
+          : "Automated password reset is unavailable in this local workspace. Contact your workspace administrator.",
     });
   } catch {
     return NextResponse.json(

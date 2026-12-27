@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import { checkRateLimit, getClientIp, readBoundedJson } from "@/lib/security/rate-limit";
 import { submitPublicTourPassportUpdate } from "@/lib/services/crm";
 import { tourPassportUpdateSchema } from "@/lib/validations/schemas";
 
@@ -17,8 +17,9 @@ export async function POST(
   }
 
   const { passportToken } = await context.params;
+  if (!/^[A-Za-z0-9_-]{16,128}$/.test(passportToken)) return NextResponse.json({error:"Invalid tour link."},{status:400});
   try {
-    const body = await request.json();
+    const body = await readBoundedJson(request);
     const parsed = tourPassportUpdateSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -37,7 +38,7 @@ export async function POST(
     return NextResponse.json({ passport });
   } catch (err) {
     const message =
-      err instanceof Error ? err.message : "Unable to update Tour Passport.";
+      "Only completed tours accept feedback. Refresh your tour link.";
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

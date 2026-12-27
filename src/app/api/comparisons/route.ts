@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { readBoundedJson } from "@/lib/security/rate-limit";
 import { getCurrentAgentSession } from "@/lib/auth/service";
 import {
   createComparisonReportRecord,
@@ -21,7 +22,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {
-    const body = await request.json();
+    const body = await readBoundedJson(request);
     const parsed = comparisonCreateSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -47,8 +48,10 @@ export async function POST(request: Request) {
     );
     return NextResponse.json({ comparison: report }, { status: 201 });
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to create comparison report.";
+    if (err instanceof Error && err.message === "Client not found.") {
+      return NextResponse.json({ error: "Client not found." }, { status: 404 });
+    }
+    const message = "Could not create this report. Refresh and select communities with current verified plans.";
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

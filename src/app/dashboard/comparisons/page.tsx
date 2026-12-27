@@ -2,7 +2,7 @@ import React from "react";
 import { requireAgentSession } from "@/lib/auth/service";
 import { listAgentComparisons } from "@/lib/services/comparisons";
 import { listClients } from "@/lib/services/crm";
-import { listSharedPropertiesForAgent } from "@/lib/services/properties";
+import { searchProperties } from "@/lib/services/ai-locator";
 import { ComparisonsBuilder } from "@/components/dashboard/comparisons-builder";
 
 export default async function DashboardComparisonsPage({
@@ -16,10 +16,10 @@ export default async function DashboardComparisonsPage({
   const [comparisons, clients, properties] = await Promise.all([
     listAgentComparisons(authUserId),
     listClients(authUserId),
-    listSharedPropertiesForAgent(authUserId),
+    searchProperties({}),
   ]);
 
-  const parsedPropIds = propertyIds
+  const parsedPropIds = typeof propertyIds === "string"
     ? propertyIds.split(",").map((s) => s.trim()).filter(Boolean)
     : undefined;
 
@@ -28,7 +28,8 @@ export default async function DashboardComparisonsPage({
       initialComparisons={comparisons}
       clients={clients}
       properties={properties}
-      defaultClientId={clientId}
+      key={[clientId, propertyIds].join(":")}
+      defaultClientId={clients.find((c) => c.id === clientId)?.id}
       defaultPropertyIds={parsedPropIds}
     />
   );

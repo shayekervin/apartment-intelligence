@@ -89,13 +89,13 @@ export function evaluateDeterministicMatches(
     };
 
     // 1. Bedroom & Floor Plan selection (0..20)
-    let candidatePlans: FloorPlanRecord[] = property.floor_plans;
+    let candidatePlans: FloorPlanRecord[] = [...property.floor_plans];
     if (criteria.bedroom_count !== null && criteria.bedroom_count !== undefined) {
       const exactBeds = property.floor_plans.filter(
-        (fp) => Math.floor(fp.bedrooms) === Math.floor(criteria.bedroom_count!)
+        (fp) => fp.bedrooms === criteria.bedroom_count
       );
+      candidatePlans = exactBeds;
       if (exactBeds.length > 0) {
-        candidatePlans = exactBeds;
         breakdown.bedrooms = 20;
       } else {
         hardPassed = false;
@@ -113,10 +113,10 @@ export function evaluateDeterministicMatches(
 
     // 2. Bathroom requirements (0..10)
     if (criteria.bathroom_count !== null && criteria.bathroom_count !== undefined) {
-      const meetsBath = candidatePlans.some(
+      candidatePlans = candidatePlans.filter(
         (fp) => fp.bathrooms >= criteria.bathroom_count!
       );
-      if (meetsBath) {
+      if (candidatePlans.length) {
         breakdown.bathrooms = 10;
       } else {
         hardPassed = false;
@@ -130,19 +130,24 @@ export function evaluateDeterministicMatches(
     }
 
     // 3. Budget fit (0..25)
-    const planMins = candidatePlans
-      .map((fp) => fp.pricing_min)
-      .filter((n): n is number => typeof n === "number");
-    const relevantMinRent =
-      planMins.length > 0 ? Math.min(...planMins) : property.min_rent;
+    // As in the offer review, select one compatible option before quoting.
+    // A different layout's minimum must never fill in a missing price.
+    candidatePlans.sort((a, b) =>
+      (a.pricing_min ?? Infinity) - (b.pricing_min ?? Infinity)
+    );
+    const relevantMinRent = candidatePlans[0]?.pricing_min ?? null;
 
     if (criteria.budget_max !== null && criteria.budget_max !== undefined) {
       if (relevantMinRent === null) {
+        hardPassed = false;
         breakdown.budget = 12;
         mismatchReasons.push(
           "Pricing is missing on record — must call leasing office before quoting"
         );
       } else if (relevantMinRent <= criteria.budget_max) {
+        candidatePlans = candidatePlans.filter((plan) =>
+          plan.pricing_min !== null && plan.pricing_min <= criteria.budget_max!
+        );
         // Reward comfortable margin while honoring min budget if specified
         if (
           criteria.budget_min !== null &&
@@ -182,6 +187,7 @@ export function evaluateDeterministicMatches(
       if (cityMatch) {
         geoPoints += 12;
       } else {
+        hardPassed = false;
         mismatchReasons.push(
           `Located in ${property.city} rather than requested city (${criteria.preferred_cities.join(", ")})`
         );
@@ -194,16 +200,17 @@ export function evaluateDeterministicMatches(
       const neighMatch = criteria.preferred_neighborhoods.some(
         (n) =>
           propNeighLower.includes(n.toLowerCase()) ||
-          n.toLowerCase().includes(propNeighLower) ||
+          (propNeighLower !== "" && n.toLowerCase().includes(propNeighLower)) ||
           propCityLower.includes(n.toLowerCase())
       );
       geoPoints += neighMatch ? 8 : 2;
+      if (!neighMatch) mismatchReasons.push("Preferred neighborhood is not confirmed for this community.");
     }
 
     if (criteria.commute_destination) {
       geoEvaluated = true;
       const destLower = criteria.commute_destination.toLowerCase();
-      const matchedHubKey = Object.keys(DFW_HUBS).find((k) =>
+      const matchedHubKey = Object.keys(DFW_HUBS).sort((a,b) => b.length - a.length).find((k) =>
         destLower.includes(k)
       );
       if (
@@ -229,8 +236,9 @@ export function evaluateDeterministicMatches(
           );
           geoPoints = Math.min(geoPoints || 8, 8);
         }
-      } else if (!geoPoints) {
-        geoPoints = 14;
+      } else {
+        mismatchReasons.push("Check the commute from this address. Travel time is unknown.");
+        if (!geoPoints) geoPoints = 14;
       }
     }
 
@@ -296,7 +304,7 @@ export function evaluateDeterministicMatches(
     }
 
     // 7. Pet requirements (0..5)
-    if (criteria.pet_requirements) {
+    if (criteria.pet_requirements && !/^no pets?$/i.test(criteria.pet_requirements.trim())) {
       const petReq = criteria.pet_requirements.toLowerCase();
       const petPolicy = (property.pet_policy || "").toLowerCase();
       if (!petPolicy) {
@@ -308,12 +316,12 @@ export function evaluateDeterministicMatches(
         mismatchReasons.push("Property pet policy prohibits pets");
       } else {
         // Check weight caps if renter specified a weight > 50 lbs
-        const weightMatch = petReq.match(/(\d{2,3})\s*(?:lb|pound)/);
+        const weightMatch = petReq.match(/(\d{1,3})[-\s]*(?:lb|pound)/);
         const capMatch = petPolicy.match(/under\s+(\d{2,3})\s*lb/);
         if (
           weightMatch &&
           capMatch &&
-          Number(weightMatch[1]) > Number(capMatch[1])
+          Number(weightMatch[1]) >= Number(capMatch[1])
         ) {
           hardPassed = false;
           breakdown.pets = 1;
@@ -334,6 +342,9 @@ export function evaluateDeterministicMatches(
         fp.availability_status === "AVAILABLE" ||
         fp.availability_status === "LIMITED"
     );
+    if (criteria.move_in_date && criteria.move_in_date !== "Flexible") {
+      mismatchReasons.push("Confirm a specific unit and your requested move-in date with leasing.");
+    }
     if (property.effective_verification_status === "OUTDATED") {
       breakdown.moveIn = 1;
       mismatchReasons.push(
@@ -387,8 +398,6 @@ export function evaluateDeterministicMatches(
     const bestPlan = candidatePlans[0];
     const priceText = bestPlan?.pricing_min
       ? `starting at $${bestPlan.pricing_min.toLocaleString()}/mo (${bestPlan.floor_plan_name})`
-      : property.min_rent
-      ? `starting around $${property.min_rent.toLocaleString()}/mo`
       : "pricing requires confirmation";
 
     const explanationParts: string[] = [
@@ -405,7 +414,7 @@ export function evaluateDeterministicMatches(
     results.push({
       property_id: property.id,
       property,
-      matching_floor_plans: candidatePlans,
+      matching_floor_plans: hardPassed ? candidatePlans : [],
       match_score: totalScore,
       match_explanation: explanationParts.join(" "),
       mismatch_reasons: mismatchReasons,

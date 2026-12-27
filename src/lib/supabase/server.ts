@@ -39,7 +39,12 @@ export async function createSupabaseServerClient(): Promise<SupabaseClient | nul
         ) {
           try {
             for (const { name, value, options } of cookiesToSet) {
-              cookieStore.set(name, value, options);
+              cookieStore.set(name, value, {
+                ...options,
+                httpOnly: true,
+                sameSite: "lax",
+                secure: process.env.NODE_ENV === "production",
+              });
             }
           } catch {
             // Ignored when rendered inside a read-only Server Component

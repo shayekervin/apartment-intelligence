@@ -36,10 +36,11 @@ import type {
 } from "@/types/domain";
 
 export function PropertyDetailStudio({
-  initialProperty,
+  initialProperty, canEdit=false,
   googleMapsApiKey,
 }: {
   initialProperty: PropertyWithIntelligence;
+  canEdit?: boolean;
   googleMapsApiKey?: string;
 }) {
   const router = useRouter();
@@ -469,7 +470,7 @@ export function PropertyDetailStudio({
                 </>
               )}
 
-              <form
+              {canEdit && <form
                 onSubmit={handleAddFloorPlan}
                 className="rounded-xl border border-border bg-brand-gray-canvas p-4 space-y-3"
               >
@@ -557,7 +558,7 @@ export function PropertyDetailStudio({
                     Add Plan
                   </Button>
                 </div>
-              </form>
+              </form>}
             </CardContent>
           </Card>
 
@@ -578,7 +579,13 @@ export function PropertyDetailStudio({
                 />
               ) : null}
 
-              <form onSubmit={handleSaveCore} className="space-y-4">
+              {!canEdit ? (
+                <div className="space-y-2 text-sm">
+                  <p>Pets · {property.pet_policy || "Confirm with leasing"}</p>
+                  <p>Parking · {property.parking_information || "Confirm with leasing"}</p>
+                  <p>Amenities · {property.amenities.join(", ") || "Confirm with leasing"}</p>
+                </div>
+              ) : <form onSubmit={handleSaveCore} className="space-y-4">
                 <div>
                   <Label htmlFor="pd_website">Official Website URL</Label>
                   <Input
@@ -620,14 +627,14 @@ export function PropertyDetailStudio({
                     {savingCore ? "Saving..." : "Save Community Details"}
                   </Button>
                 </div>
-              </form>
+              </form>}
             </CardContent>
           </Card>
         </div>
 
         {/* Right Column: Verification Audit Studio & Source History */}
         <div className="space-y-6">
-          <Card className="border-brand-blue-border">
+          {canEdit && <Card className="border-brand-blue-border">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 text-brand-blue" />
@@ -743,7 +750,7 @@ export function PropertyDetailStudio({
                 </Button>
               </form>
             </CardContent>
-          </Card>
+          </Card>}
 
           {/* Private Locator-Only Commission & Guest-Card Rules */}
           <Card className="border-brand-charcoal/25">
@@ -752,10 +759,10 @@ export function PropertyDetailStudio({
                 <CardTitle className="text-sm">
                   Locator Commission &amp; Guest-Card Rules
                 </CardTitle>
-                <Badge variant="charcoal">Agents Only</Badge>
+                <Badge variant="charcoal">Private</Badge>
               </div>
               <CardDescription className="text-xs">
-                Protected by RLS — never exposed on public Renter Concierge or shared reports.
+                Only you can see these notes. They do not authorize a referral.
               </CardDescription>
             </CardHeader>
             <CardContent>

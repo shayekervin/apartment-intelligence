@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import { checkRateLimit, getClientIp, readBoundedJson } from "@/lib/security/rate-limit";
 import { submitPublicComparisonFeedback } from "@/lib/services/comparisons";
 import { comparisonFeedbackSchema } from "@/lib/validations/schemas";
 
@@ -12,14 +12,17 @@ export async function POST(
   if (!limit.allowed) {
     return NextResponse.json(
       { error: "Rate limit reached. Please wait a moment." },
-      { status: 429 }
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } }
     );
   }
 
   const { shareToken } = await context.params;
+  if (!/^[a-zA-Z0-9_-]{16,128}$/.test(shareToken)) {
+    return NextResponse.json({ error: "Comparison unavailable." }, { status: 404 });
+  }
 
   try {
-    const body = await request.json();
+    const body = await readBoundedJson(request, 8192);
     const parsed = comparisonFeedbackSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -35,9 +38,7 @@ export async function POST(
     });
 
     return NextResponse.json({ feedback: updated });
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Unable to save feedback.";
-    return NextResponse.json({ error: message }, { status: 400 });
+  } catch {
+    return NextResponse.json({ error: "Unable to save feedback." }, { status: 400 });
   }
 }

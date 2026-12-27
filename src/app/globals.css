@@ -4,6 +4,7 @@
 
 @layer base {
   :root {
+    --font-inter: "Inter Variable";
     /* Official Apartment Intelligence Color Palette (v1.0) */
     --brand-charcoal: 225 15% 11%; /* #17191F */
     --brand-slate: 220 13% 23%; /* #343943 */
