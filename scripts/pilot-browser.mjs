@@ -3,6 +3,8 @@
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:net";
 import { mkdirSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
@@ -12,7 +14,14 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const output = resolve(process.env.PILOT_EVIDENCE || ".data/evidence");
 mkdirSync(output, { recursive: true });
-const port = 3200 + Math.floor(Math.random() * 1000);
+// The old random range included ports 3659 and 4045, blocked by Next and
+// Chromium. Let the OS select an available ephemeral port on loopback.
+const probe = createServer();
+probe.listen(0, "127.0.0.1");
+await once(probe, "listening");
+const { port } = probe.address();
+await new Promise((done) => probe.close(done));
+assert.ok(![3659, 4045].includes(port), "Reserved browser port");
 const base = "http://localhost:" + port;
 const secret = () => randomBytes(24).toString("hex");
 const credentials = { alex: secret(), blair: secret() };
