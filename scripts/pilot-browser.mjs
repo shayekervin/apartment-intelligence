@@ -309,6 +309,16 @@ try {
   );
   await checkText(r, "Sent to your locator");
   await shot(r, "04-comparison");
+  const reports = await (await a.request.get("/api/comparisons")).json();
+  assert.ok(
+    reports.comparisons[0].items.some(
+      (item) => item.renter_reaction === "LOVE",
+    ),
+  );
+  assert.deepEqual(
+    (await (await b.request.get("/api/comparisons")).json()).comparisons,
+    [],
+  );
   await goto(a, "/dashboard/tours");
   const row = (i) => a.locator("li[id^=tour-]").filter({ hasText: names[i] });
   await checkText(row(0), "Phone booking");
@@ -342,6 +352,10 @@ try {
     ).status(),
     404,
   );
+  await row(0).getByText("Private booking evidence").click();
+  await checkText(row(0), "CALL-42");
+  await checkText(row(0), "Card-777");
+  await shot(a, "05-private-evidence");
   const passport = await link(row(0), "Preview Passport").getAttribute("href");
   await goto(r, passport);
   await publicCheck(r);
@@ -384,6 +398,10 @@ try {
   await checkText(a, "Tour canceled");
   await a.setViewportSize(mobile);
   await shot(a, "07-canceled-lead", false);
+  await a.getByLabel("Lead view").selectOption("Canceled tours");
+  await checkText(a, "Tour canceled");
+  assert.doesNotMatch(await a.locator("main").innerText(), /Casey Branch/);
+  await shot(a, "07-canceled-filter", false);
   await goto(a, "/dashboard/tours");
   await a.locator("#tr_client").selectOption({ label: "Casey Branch" });
   await a.locator("#tr_prop").selectOption({ label: names[2] + " (Dallas)" });
@@ -404,6 +422,9 @@ try {
     await send(a, "/api/tours", () => btn(a, "Confirm visit").click());
     await checkText(row(2), "No eligible referral");
     assert.equal(await link(row(2), "Record signed lease").count(), 0);
+    await row(2).evaluate((e) =>
+      e.scrollIntoView({ block: "center", behavior: "instant" }),
+    );
     await shot(a, "08-no-credit", false);
   }
   await a.setViewportSize(desktop);
@@ -416,6 +437,7 @@ try {
     btn(r, "Save Post-Tour Feedback").click(),
   );
   await checkText(r, "Feedback saved");
+  await shot(r, "08-feedback");
   await publicCheck(r);
   await link(row(0), "Record signed lease").click();
   await a.locator("#c_unit").fill("203");
@@ -466,6 +488,11 @@ try {
     ),
   );
   await shot(a, "10-invoice", false);
+  await btn(invoice, "Copy Invoice Email").click();
+  await checkText(invoice, "Copied Invoice Text");
+  const copy = await a.evaluate(() => navigator.clipboard.readText());
+  assert.match(copy, /1,188/);
+  assert.doesNotMatch(copy, /Lease-private|\$950|private heron|Card-777/i);
   await a.emulateMedia({ media: "print" });
   await a.locator("#commission-printout").waitFor();
   const print = await a.locator("body").innerText();
