@@ -1,1 +1,4 @@
-{"crons":[{"path":"/api/intake/sync","schedule":"15 12 * * *"}]}
+{
+  "git": { "deploymentEnabled": { "pilot/isolated-staging": false } },
+  "crons": [{ "path": "/api/intake/sync", "schedule": "15 12 * * *" }]
+}
