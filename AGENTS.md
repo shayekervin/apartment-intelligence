@@ -41,11 +41,13 @@ Apartment Intelligence is an AI-powered platform for independent Dallas-Fort Wor
 
 ## Verification Gate
 
-Run before finishing any task:
+Run locally before finishing any task:
 
 ```bash
-pnpm lint && pnpm test && pnpm build
+pnpm lint && pnpm test
 ```
+
+Run `pnpm build` on the Vercel preview instead, because sandbox network restrictions can block build-time resources.
 
 ## Security Audit Before Merge or Deploy
 
