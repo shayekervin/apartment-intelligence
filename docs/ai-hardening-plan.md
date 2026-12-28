@@ -16,9 +16,9 @@ Mirrors AGENTS.md, which wins on any conflict.
 ## Sequencing
 T0 → T1 → T2 serially. T3 and T4 independent, parallel
 
-## Open decisions
+## Decisions (resolved)
 - RESOLVED (T1): soft budget expands the cap by 10%, rounded up to the nearest $25, absolute ceiling +$200. Firm language never expands. Constant names `SOFT_BUDGET_PCT`, `SOFT_BUDGET_CAP`. Locator override unchanged.
-- Score retirement from renter UI (T6): recommendatior
+- RESOLVED (T6): no numeric score on any renter-facing surface. `fit_index` stays in the API response only. `?debug=score` renders the component breakdown, visible to the owning locator only. Weights unchanged.
 ## T0 — Orientation, no code changes
 
 Run alone, before any other task. One new file, no code changes, no dependencies.
@@ -123,6 +123,7 @@ Don't: add a model call if deterministic derivation works — template with inje
 Depends on T5.
 
 - Results render ordinal rank plus up to three reason chips from criterion results and record deltas ("lowest rent in your budget", "closest to Downtown", "gym on record").
+- Renter UI shows rank and reason chips only; no number. Locator desk hides the score by default too, so the two views agree.
 - `fit_index` stays in the API, unused in UI. Add `?debug=score` to show it with component breakdown.
 - Tie-break chain, documented: price asc, then `verified_at` desc, then distance asc.
 - Add a 200-record fixture and assert no two adjacent items share all reason chips.
