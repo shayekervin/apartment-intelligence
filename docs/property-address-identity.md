@@ -51,11 +51,12 @@ and their provenance. `community_id` references `properties.id`; `confirmed`
 defaults to false. The same alias may have multiple sources. Its composite primary
 key prevents repeating the same property/name/source tuple.
 
-An authenticated intake administrator can insert an alias and later update its
-`confirmed` flag. Use a useful source reference, such as a provider plus record ID
-or leasing-office URL and observation date. Alias text and provenance cannot be
-rewritten or deleted through the authenticated role. No alias operation changes
-`properties.property_name`. The matcher does not add or confirm aliases.
+Only a trusted system connection can insert an alias and update its confirmed flag.
+The separate `aliases_for_locator` projection returns the community ID and alias
+only for confirmed rows with explicit, current locator-view identity permission
+for the exact source string; provenance remains system-only. A source string
+may be a provider code or another exact rights key with supporting evidence.
+No alias operation changes the property name.
 
 ## Generate and review suggestions
 
@@ -63,13 +64,10 @@ rewritten or deleted through the authenticated role. No alias operation changes
 not an external provider ID. This preserves an unambiguous link to the source
 record and its provenance. `candidate_community_id` references `properties.id`.
 
-Use an authenticated account already registered in `intake.admins`:
-
-```ts
-const { data: proposals, error } = await supabase.rpc("propose_property_matches", {
-  p_source_record: sourceObservationId,
-});
-```
+Use a trusted server-side connection with the authenticated reviewer's verified
+JWT subject from `intake.admins`. Ordinary authenticated SQL/RPC callers, including
+intake admins, cannot run this mutation directly. No app route exposes the trusted
+connection; do not put server credentials in a browser or trust a client-supplied actor.
 
 The SQL equivalent is `public.propose_property_matches(uuid)`. It processes one
 observation per call, so callers can run it for each source observation in a batch.
@@ -84,7 +82,7 @@ It accepts the existing `address`/`postal_code` fields and the RentCast
   identical names. Demo properties and properties without complete identities
   are excluded.
 - Only unlinked, held observations from providers with current processing,
-  permanent storage and matching permission are eligible.
+  permanent storage, matching permission and an explicit current identity AI-match right are eligible.
 
 The function only inserts pending proposals. It never updates properties,
 observations, aliases or identity links. A composite primary key on
@@ -92,27 +90,9 @@ observations, aliases or identity links. A composite primary key on
 repeat inserts, including competing calls. Reruns retain prior scores and human
 review decisions, then return proposals sorted by score and candidate ID.
 
-An intake administrator can review source evidence and mark a proposal using the
-existing authenticated database client:
-
-```ts
-await supabase.from("merge_proposal")
-  .update({ status: "approved" }) // or "rejected"
-  .eq("source_record", sourceObservationId)
-  .eq("candidate_community_id", candidatePropertyId);
-```
-
-Approval records a human decision only. There is no merge trigger, automatic
-publication, property mutation, or new review UI. Both tables enforce RLS; public
-users and ordinary locator accounts cannot read or review the suggestions or
-aliases. Administrators cannot insert arbitrary scores through direct table
-writes; proposal creation goes through the checked function.
-
-Scores are evidence at proposal creation time, not calibrated probabilities.
-Stored proposals are not refreshed or removed on later address changes. Review
-current source and candidate addresses before approving, especially old proposals.
-Existing legacy import/link functions remain unchanged and are separate from this
-suggestion-only function.
+A human reviewer records approval or rejection through the trusted system only.
+Raw suggestions are never exposed directly to authenticated clients. A status
+change still records a decision without automatically merging a property.
 
 ## Verification
 

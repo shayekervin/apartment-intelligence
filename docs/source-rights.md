@@ -1,7 +1,7 @@
 # Source permissions
 
 Migration `20261226230000_source_rights.sql` adds two shared, operator-managed
-tables and two read-only views. It does not seed permissions or change existing
+tables and three read-only views. It does not seed permissions or change existing
 catalogs, imports, application queries, screens, or the chat assistant.
 
 `public.source_rights` has one row per `(source, field_group)`. The four switches
@@ -32,7 +32,11 @@ exactly; a permission for one source cannot authorize another source's facts.
   even if that permission is accidentally enabled, preserving the existing
   renter boundary for commissions and internal notes.
 
-Both views start empty until matching permissions are recorded. Their barrier
+- `public.facts_for_ai_match` is available to the trusted system only; its facts require explicit AI-match rights and provider match permission, and exclude private locator facts. Never expose it directly to renters or locators.
+
+All three projections require an active upstream provider permission and a linked observation for the same property; held, mismatched, withdrawn or expired source records are not publicized even when individual field switches are enabled. Locator access also requires a non-null authenticated subject. The raw intake tables are system-only; source permission evidence, observations, aliases, merge suggestions and historic evidence cannot be read directly by logged-in locators. Verified reference data and tenant-owned records keep their existing access rules.
+
+The views start empty until matching permissions are recorded. Their barrier
 filters keep unapproved facts out of queries without granting callers access to
 raw intake records, permission evidence, or audit history.
 

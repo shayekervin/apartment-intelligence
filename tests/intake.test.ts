@@ -54,7 +54,7 @@ const send = (...data: object[]) =>
     provider: "direct",
     rows: data.map((mapped) => ({ original: mapped, mapped })),
   });
-it("keeps intake mutations system-only while authenticated users can read shared observations", async () => {
+it("keeps intake raw observations and mutations system-only", async () => {
   await expect(call("access", {}, randomUUID())).rejects.toThrow(/permission denied/);
   await expect(call("report", {}, randomUUID())).rejects.toThrow();
   await expect(
@@ -62,7 +62,7 @@ it("keeps intake mutations system-only while authenticated users can read shared
   ).rejects.toThrow();
   await expect(
     withTenantDb(admin, (t) => t.query("select * from intake.observations")),
-  ).resolves.toMatchObject({ rows: [] });
+  ).rejects.toThrow(/permission denied/);
   await expect(withTenantDb(admin, t => t.query("select public.provider_intake('import','{}')")))
     .rejects.toThrow(/permission denied/);
   await expect(call("config", { provider: "rentcast" })).rejects.toThrow();

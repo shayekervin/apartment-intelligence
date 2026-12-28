@@ -89,7 +89,13 @@ CREATE VIEW public.facts_for_locator WITH (security_barrier = true) AS
     f.scope, f.field, f.val, f.confidence, f.observed
   FROM intake.facts f
   JOIN intake.observations o ON o.id = f.observation
-  WHERE public.can_read(o.provider, split_part(f.scope, ':', 1), 'locator_view');
+  JOIN intake.providers p ON p.code = o.provider
+  WHERE o.state = 'linked' AND o.property_id = f.property_id
+    AND p.enabled AND p.process_ok AND p.store_ok AND p.permanent_ok
+    AND nullif(trim(p.evidence), '') IS NOT NULL AND p.display_ok
+    AND (p.expires_at IS NULL OR p.expires_at > statement_timestamp())
+    AND auth.uid() IS NOT NULL
+    AND public.can_read(o.provider, split_part(f.scope, ':', 1), 'locator_view');
 
 CREATE VIEW public.facts_for_renter WITH (security_barrier = true) AS
   SELECT f.property_id, o.provider AS source,
@@ -97,11 +103,32 @@ CREATE VIEW public.facts_for_renter WITH (security_barrier = true) AS
     f.scope, f.field, f.val, f.confidence, f.observed
   FROM intake.facts f
   JOIN intake.observations o ON o.id = f.observation
-  WHERE public.can_read(o.provider, split_part(f.scope, ':', 1), 'renter_display')
+  JOIN intake.providers p ON p.code = o.provider
+  WHERE o.state = 'linked' AND o.property_id = f.property_id
+    AND p.enabled AND p.process_ok AND p.store_ok AND p.permanent_ok
+    AND nullif(trim(p.evidence), '') IS NOT NULL AND p.display_ok
+    AND (p.expires_at IS NULL OR p.expires_at > statement_timestamp())
+    AND public.can_read(o.provider, split_part(f.scope, ':', 1), 'renter_display')
     -- Preserve the existing absolute boundary for private locator business data.
     AND split_part(f.scope, ':', 1) <> 'locator';
 
-REVOKE ALL ON public.facts_for_locator, public.facts_for_renter FROM PUBLIC, anon, authenticated;
+-- An AI-only grant must not make a fact visible to a renter or locator.
+CREATE VIEW public.facts_for_ai_match WITH (security_barrier = true) AS
+  SELECT f.property_id, o.provider AS source,
+    split_part(f.scope, ':', 1) AS field_group,
+    f.scope, f.field, f.val, f.confidence, f.observed
+  FROM intake.facts f
+  JOIN intake.observations o ON o.id = f.observation
+  JOIN intake.providers p ON p.code = o.provider
+  WHERE o.state = 'linked' AND o.property_id = f.property_id
+    AND p.enabled AND p.process_ok AND p.store_ok AND p.permanent_ok
+    AND nullif(trim(p.evidence), '') IS NOT NULL AND p.match_ok
+    AND (p.expires_at IS NULL OR p.expires_at > statement_timestamp())
+    AND public.can_read(o.provider, split_part(f.scope, ':', 1), 'ai_match')
+    AND split_part(f.scope, ':', 1) <> 'locator';
+
+REVOKE ALL ON public.facts_for_locator, public.facts_for_renter, public.facts_for_ai_match
+  FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.facts_for_locator TO authenticated;
 GRANT SELECT ON public.facts_for_renter TO anon, authenticated;
 
@@ -114,6 +141,6 @@ DO $$ BEGIN
     GRANT SELECT, INSERT, UPDATE, DELETE ON public.source_rights TO service_role;
     GRANT SELECT ON public.source_rights_audit TO service_role;
     GRANT EXECUTE ON FUNCTION public.can_read(TEXT, TEXT, TEXT) TO service_role;
-    GRANT SELECT ON public.facts_for_locator, public.facts_for_renter TO service_role;
+    GRANT SELECT ON public.facts_for_locator, public.facts_for_renter, public.facts_for_ai_match TO service_role;
   END IF;
 END $$;

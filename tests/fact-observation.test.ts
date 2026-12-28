@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { getPgDatabase, resetPgDatabaseForTests, withAnonDb, withTenantDb } from "@/lib/db";
 import { recordPropertyVerificationAndPricing } from "@/lib/services/properties";
-import { seedPropertyVerification } from "./helpers/system-fixtures";
+import { seedPropertyVerification, withSystemActor } from "./helpers/system-fixtures";
 
 const admin = randomUUID();
 beforeAll(async () => {
@@ -23,19 +23,19 @@ async function property(status = "ACTIVE", verified: string | null = null, demo 
 }
 
 async function observe(community: string, payload: object, status = "proposed", field = "pricing", observed = "2026-01-01T00:00:00Z") {
-  return withTenantDb(admin, async (tx) => (await tx.query<{ id: string }>(`
+  return withSystemActor(admin, async (tx) => (await tx.query<{ id: string }>(`
     insert into public.fact_observation(community_id,field_group,payload,source,observed_at,confidence,status,rights_snapshot)
     values($1,$2,$3,'Leasing office',$4,85.5,$5,'{"basis":"express_grant"}') returning id`,
     [community, field, JSON.stringify(payload), observed, status])).rows[0].id);
 }
 
 async function read(id: string) {
-  return withTenantDb(admin, async (tx) => (await tx.query(
+  return withSystemActor(admin, async (tx) => (await tx.query(
     "select * from public.fact_observation where id=$1", [id])).rows[0]);
 }
 
 async function confirm(id: string) {
-  return withTenantDb(admin, (tx) => tx.query("update public.fact_observation set status='confirmed' where id=$1", [id]));
+  return withSystemActor(admin, (tx) => tx.query("update public.fact_observation set status='confirmed' where id=$1", [id]));
 }
 
 it("provides exactly the nine promotion statuses", async () => {
@@ -80,7 +80,7 @@ it("keeps communities and field groups independent and records unchanged recheck
 it("keeps promoted history in the chain and rejects re-confirmation of old evidence", async () => {
   const community = await property();
   const first = await observe(community, { rent: 1400 }, "confirmed");
-  await withTenantDb(admin, (tx) => tx.query("update public.fact_observation set status='promoted' where id=$1", [first]));
+  await withSystemActor(admin, (tx) => tx.query("update public.fact_observation set status='promoted' where id=$1", [first]));
   const second = await observe(community, { rent: 1450 }, "confirmed");
   await expect(confirm(first)).rejects.toThrow(/append a new observation/);
   expect((await read(first)).superseded_by).toBe(second);
@@ -105,9 +105,11 @@ it("restricts evidence to reviewers and bounds confidence", async () => {
   const community = await property();
   const id = await observe(community, { rent: 1400 });
   await expect(withAnonDb((tx) => tx.query("select * from public.fact_observation"))).rejects.toThrow();
-  expect((await withTenantDb(randomUUID(), (tx) => tx.query("select * from public.fact_observation"))).rows).toEqual([]);
+  await expect(withTenantDb(randomUUID(), (tx) => tx.query("select * from public.fact_observation"))).rejects.toThrow(/permission denied/);
+  await expect(withTenantDb(admin, (tx) => tx.query("select * from public.fact_observation"))).rejects.toThrow(/permission denied/);
+  await expect(withTenantDb(admin, (tx) => tx.query("update public.fact_observation set status='confirmed' where id=$1", [id]))).rejects.toThrow(/permission denied/);
   await expect(withTenantDb(randomUUID(), (tx) => tx.query(`insert into public.fact_observation
-    (community_id,field_group,payload,source,confidence) values($1,'pricing','{}','test',50)`, [community]))).rejects.toThrow(/row-level security/);
+    (community_id,field_group,payload,source,confidence) values($1,'pricing','{}','test',50)`, [community]))).rejects.toThrow(/permission denied/);
   await expect(withTenantDb(admin, (tx) => tx.query("update public.fact_observation set payload='{}' where id=$1", [id]))).rejects.toThrow(/permission denied/);
   const db = await getPgDatabase();
   for (const confidence of [-1, 101])
@@ -161,7 +163,7 @@ it("rolls back a replacement and its last-checked timestamp atomically", async (
   const original = await read(first);
   const db = await getPgDatabase();
   const before = (await db.query("select last_verified_at from public.properties where id=$1", [community])).rows;
-  await expect(withTenantDb(admin, async (tx) => {
+  await expect(withSystemActor(admin, async (tx) => {
     await tx.query(`insert into public.fact_observation(community_id,field_group,payload,source,confidence,status)
       values($1,'pricing','{"rent":1500}','Leasing office',85,'confirmed')`, [community]);
     throw new Error("abort check");
@@ -176,7 +178,7 @@ it("rejects reused IDs before ON CONFLICT can detach the current observation", a
   const first = await observe(community, { rent: 1400 }, "confirmed");
   const second = await observe(community, { rent: 1450 }, "confirmed");
   const originals = [await read(first), await read(second)];
-  await expect(withTenantDb(admin, (tx) => tx.query(`
+  await expect(withSystemActor(admin, (tx) => tx.query(`
     insert into public.fact_observation(id,community_id,field_group,payload,source,confidence,status)
     values($1,$2,'pricing','{"rent":1400}','Leasing office',85,'confirmed')
     on conflict(id) do nothing`, [first, community]))).rejects.toThrow(/append with a new ID/);

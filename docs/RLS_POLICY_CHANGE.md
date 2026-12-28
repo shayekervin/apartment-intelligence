@@ -11,10 +11,11 @@ PostgreSQL role with distinct `auth.uid()` claims, not as the database owner.
 
 ## Table-by-table changes
 
-Each shared table gets `<table>_shared_read`: authenticated users with a non-null
-JWT subject can select every row. No shared table has an authenticated write
-policy. INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES and TRIGGER privileges are
-revoked from `authenticated`, `anon` and `PUBLIC`; authenticated SELECT is granted.
+Published shared tables get `<table>_shared_read`: authenticated users with a non-null
+JWT subject can select reference rows. No shared table has an authenticated write
+policy. Raw intake tables instead revoke ALL privileges from `authenticated`,
+`anon` and `PUBLIC`, with no raw SELECT policy. Only source-rights-filtered
+views expose eligible facts; held evidence is not published.
 Trusted database owners/BYPASSRLS system connections remain responsible for writes
 and need the relevant table privileges. Existing curated anonymous catalog SELECT
 policies are retained.
@@ -26,11 +27,11 @@ policies are retained.
 | `public.property_sources` | Replace authenticated SELECT; remove authenticated INSERT policy. |
 | `public.property_pricing` | Replace authenticated SELECT; remove authenticated INSERT policy. |
 | `public.property_locator_notes` | Replace authenticated SELECT; remove authenticated INSERT and UPDATE policies. This is property-wide reference information, not an owned deal. Anonymous access remains denied. |
-| `intake.units` | Add shared SELECT policy/grant and FORCE RLS; previously system-only. |
-| `intake.observations` | Add shared SELECT policy/grant and FORCE RLS, including held observations and their identity-match candidates. |
-| `intake.identities` | Add shared SELECT policy/grant and FORCE RLS for provider aliases/identity mappings. |
-| `intake.providers` | Add shared SELECT policy/grant and FORCE RLS for provider permission/configuration metadata. |
-| `intake.directory_leasing_authorizations` | Add shared SELECT policy/grant and FORCE RLS for leasing permissions. |
+| `intake.units` | System-only raw unit details; FORCE RLS. Only authorized unit facts appear in filtered views. |
+| `intake.observations` | System-only raw JSON, held observations, and match candidates; FORCE RLS. |
+| `intake.identities` | System-only raw provider identity mappings; FORCE RLS. |
+| `intake.providers` | System-only provider permission/configuration metadata; FORCE RLS. |
+| `intake.directory_leasing_authorizations` | System-only authorization evidence; FORCE RLS. |
 
 Each private table gets `<table>_owner_only`, a `FOR ALL TO authenticated` policy
 with both `USING` (existing rows) and `WITH CHECK` (new/updated rows). The tenant
@@ -54,6 +55,8 @@ not any out-of-band ACL expansion.
 | `public.tours` | Own `agent_id` and own linked client; consolidates prior restrictive write checks and applies them to visibility too. |
 | `public.leads` | Own `agent_id` and own linked client; closes the cross-client reference gap. |
 | `public.commissions` | Replace four action-specific policies with own `agent_id`, own linked client and own linked tour when present. Existing trigger checks remain. Deals and invoices both live here. |
+
+The later source-rights, alias, proposal and historical-observation migrations also keep raw evidence and writes system-only. Ordinary locators can read authorized fact and confirmed-alias projections.
 
 Tables outside these groups retain their existing rules. In particular, operator
 membership (`intake.admins`), raw acquisition/job tracking, and separately gated
@@ -95,7 +98,7 @@ PGlite PostgreSQL databases and creates two distinct auth users and locator
 profiles. User B is also an intake admin, to verify that membership is no bypass.
 It checks:
 
-- Every row of every shared table is readable, including inactive/held fixtures.
+- Published reference rows are readable; raw intake/held rows are denied even to authenticated intake admins.
 - Every shared INSERT/UPDATE/DELETE/TRUNCATE is denied and data is unchanged.
 - Every private table hides A's rows from B on SELECT, INSERT, UPDATE, DELETE and
   UPSERT, while B can perform full CRUD on B's own data.

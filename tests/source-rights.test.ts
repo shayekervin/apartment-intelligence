@@ -29,7 +29,7 @@ beforeAll(async () => {
   // Exercise the hosted role grants too, in an isolated database with no app data.
   // Roll back this migration only, then reapply it with Supabase-like defaults.
   await pg.exec(`
-    DROP VIEW public.facts_for_locator, public.facts_for_renter;
+    DROP VIEW public.facts_for_locator, public.facts_for_renter, public.facts_for_ai_match, public.aliases_for_locator;
     DROP FUNCTION public.can_read(TEXT, TEXT, TEXT);
     DROP TABLE public.source_rights, public.source_rights_audit;
     DROP FUNCTION private.audit_source_rights();
@@ -48,8 +48,8 @@ beforeAll(async () => {
     await pg.query(`INSERT INTO public.properties (id, slug, property_name, address, city, postal_code)
       VALUES ($1::uuid, $1::uuid::text, $2, $3, 'Dallas', '75201')`, [property, `Rights fixture ${source}`, `${source} Test Avenue`]);
     await pg.query("INSERT INTO intake.runs (id, provider) VALUES ($1, $2)", [run, source]);
-    await pg.query(`INSERT INTO intake.observations (id, run_id, provider, external_id, original, mapped, property_id, observed)
-      VALUES ($1, $2, $3, 'rights-fixture', '{}', '{}', $4, now())`, [observation, run, source, property]);
+    await pg.query(`INSERT INTO intake.observations (id, run_id, provider, external_id, original, mapped, property_id, observed, state)
+      VALUES ($1, $2, $3, 'rights-fixture', '{}', '{}', $4, now(), 'linked')`, [observation, run, source, property]);
     for (const [scope, field] of [
       ["identity", "property_name"], ["property", "phone"], ["pricing", "minimum_price"],
       ["locator", "send_commission_pct"], ["layout:a1", "pricing_min"], ["unit:101", "unit_rent"],
@@ -148,6 +148,8 @@ describe("fact views", () => {
   it("immediately hides permissions revoked or expired after being granted", async () => {
     const pg = await getPgDatabase();
     await pg.transaction(async (tx) => {
+      await tx.query("select set_config('request.jwt.claim.sub', $1, true)", [actor]);
+      expect((await tx.query("SELECT * FROM public.facts_for_locator WHERE source = 'direct' AND field_group = 'identity'")).rows).toHaveLength(1);
       await tx.exec("UPDATE public.source_rights SET expires_at = statement_timestamp() WHERE source = 'direct' AND field_group = 'identity'");
       for (const view of ["facts_for_locator", "facts_for_renter"]) {
         expect((await tx.query(`SELECT * FROM public.${view} WHERE source = 'direct' AND field_group = 'identity'`)).rows).toEqual([]);
@@ -160,11 +162,66 @@ describe("fact views", () => {
     });
   });
 
+  it("keeps held and mismatched source records private even with a valid field grant", async () => {
+    const pg = await getPgDatabase();
+    const property = randomUUID();
+    const other = randomUUID();
+    const run = randomUUID();
+    const held = randomUUID();
+    const linked = randomUUID();
+    for (const id of [property, other]) {
+      await pg.query("INSERT INTO public.properties(id,slug,property_name,address,city,postal_code) VALUES ($1::uuid,$1::text,$1::text,$1::text,'Dallas','75201')", [id]);
+    }
+    await pg.query("INSERT INTO intake.runs(id,provider) VALUES($1,'direct')", [run]);
+    await pg.query(`INSERT INTO intake.observations(id,run_id,provider,external_id,original,mapped,property_id,observed,state)
+      VALUES($1,$3,'direct','held','{}','{}',$4,now(),'held'),($2,$3,'direct','linked','{}','{}',$4,now(),'linked')`, [held, linked, run, property]);
+    await pg.query(`INSERT INTO intake.facts(property_id,scope,field,val,observation,priority,confidence,observed)
+      VALUES($1,'identity','held_test','"hidden"',$3,90,90,now()),($2,'identity','mismatched_test','"hidden"',$4,90,90,now())`, [property, other, held, linked]);
+    expect((await withTenantDb(actor, tx => tx.query("SELECT * FROM facts_for_locator WHERE field IN ('held_test','mismatched_test')"))).rows).toEqual([]);
+    expect((await withAnonDb(tx => tx.query("SELECT * FROM facts_for_renter WHERE field IN ('held_test','mismatched_test')"))).rows).toEqual([]);
+    // Make sure the raw rows did not disappear; only the access path is restricted.
+    expect((await pg.query("SELECT * FROM intake.facts WHERE field IN ('held_test','mismatched_test')")).rows).toHaveLength(2);
+  });
+
+  it("requires an active provider grant and a valid locator identity", async () => {
+    const pg = await getPgDatabase();
+    await pg.transaction(async tx => {
+      await tx.query("select set_config('request.jwt.claim.sub', $1, true)", [actor]);
+      expect((await tx.query("SELECT * FROM facts_for_locator WHERE source='direct'")).rows.length).toBeGreaterThan(0);
+      await tx.exec("UPDATE intake.providers SET display_ok=false WHERE code='direct'");
+      expect((await tx.query("SELECT * FROM facts_for_locator WHERE source='direct'")).rows).toEqual([]);
+      expect((await tx.query("SELECT * FROM facts_for_renter WHERE source='direct'")).rows).toEqual([]);
+      await tx.exec("UPDATE intake.providers SET display_ok=true WHERE code='direct'");
+      await tx.exec("select set_config('request.jwt.claim.sub', '', true)");
+      expect((await tx.query("SELECT * FROM facts_for_locator")).rows).toEqual([]);
+    });
+  });
+
+  it("keeps AI-use rights separate from locator and renter visibility", async () => {
+    const pg = await getPgDatabase();
+    const query = () => pg.transaction(async tx => {
+      await tx.exec("SET LOCAL ROLE service_role");
+      return tx.query("SELECT source,field_group FROM facts_for_ai_match ORDER BY field_group");
+    });
+    expect((await query()).rows).toEqual([{ source: "direct", field_group: "identity" }]);
+    await pg.exec("UPDATE source_rights SET can_ai_match=true WHERE source='direct' AND field_group='pricing'");
+    expect((await query()).rows).toEqual([{ source: "direct", field_group: "identity" }, { source: "direct", field_group: "pricing" }]);
+    expect((await withTenantDb(actor, tx => tx.query("SELECT * FROM facts_for_locator WHERE field_group='pricing'"))).rows).toEqual([]);
+    await pg.exec("UPDATE source_rights SET can_ai_match=false WHERE source='direct' AND field_group='pricing'");
+  });
+
   it("keeps raw facts, permission writes, and locator views away from renters", async () => {
     await expect(withAnonDb((tx) => tx.query("SELECT * FROM public.facts_for_locator"))).rejects.toThrow(/permission denied/i);
     for (const execute of [withAnonDb, <T>(fn: Parameters<typeof withAnonDb<T>>[0]) => withTenantDb(actor, fn)]) {
       for (const sql of [
         "SELECT * FROM intake.facts",
+        "SELECT * FROM intake.observations",
+        "SELECT * FROM intake.units",
+        "SELECT * FROM intake.identities",
+        "SELECT * FROM intake.providers",
+        "SELECT * FROM intake.directory_leasing_authorizations",
+        "SELECT * FROM public.fact_observation",
+        "SELECT * FROM public.facts_for_ai_match",
         "SELECT * FROM public.source_rights",
         "SELECT * FROM public.source_rights_audit",
         "INSERT INTO public.source_rights (source, field_group, evidence_ref) VALUES ('unauthorized', 'identity', 'fixture')",

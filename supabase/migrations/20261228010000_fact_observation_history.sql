@@ -91,21 +91,18 @@ CREATE TRIGGER fact_observation_no_truncate
   FOR EACH STATEMENT EXECUTE FUNCTION private.guard_fact_observation();
 REVOKE ALL ON FUNCTION private.guard_fact_observation() FROM PUBLIC, anon, authenticated;
 
--- Rights and source evidence remain private to intake reviewers, as in intake.
-CREATE FUNCTION private.can_review_observations() RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT EXISTS (SELECT 1 FROM intake.admins WHERE user_id = (SELECT auth.uid()))
-$$;
-REVOKE ALL ON FUNCTION private.can_review_observations() FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION private.can_review_observations() TO authenticated;
+-- Immutable evidence can include mixed-source payloads and internal rights
+-- snapshots. Only a trusted system connection may read or alter this ledger.
 ALTER TABLE public.fact_observation ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.fact_observation FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON public.fact_observation FROM PUBLIC, anon, authenticated;
-GRANT SELECT, INSERT ON public.fact_observation TO authenticated;
-GRANT UPDATE(status) ON public.fact_observation TO authenticated;
-CREATE POLICY fact_observation_review ON public.fact_observation TO authenticated
-  USING ((SELECT private.can_review_observations()))
-  WITH CHECK ((SELECT private.can_review_observations()));
+DO $$ BEGIN
+ IF EXISTS (SELECT FROM pg_roles WHERE rolname='service_role') THEN
+   REVOKE ALL ON public.fact_observation FROM service_role;
+   GRANT SELECT, INSERT ON public.fact_observation TO service_role;
+   GRANT UPDATE(status) ON public.fact_observation TO service_role;
+ END IF;
+END $$;
 
 CREATE INDEX properties_recheck ON public.properties(last_verified_at ASC NULLS FIRST, id)
   WHERE property_status IN ('ACTIVE', 'LEASE_UP') AND NOT is_demo_seed;

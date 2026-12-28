@@ -10,6 +10,7 @@ const shared = [
   "intake.observations", "intake.identities", "intake.providers",
   "intake.directory_leasing_authorizations",
 ] as const;
+const rawShared = new Set<string>(shared.filter(t => t.startsWith("intake.")));
 const privateTables = [
   "clients", "renter_preferences", "searches", "matches", "comparisons",
   "comparison_properties", "interactions", "tasks", "tours", "leads", "commissions",
@@ -114,10 +115,15 @@ afterAll(async () => { await db?.close(); });
 
 for (const table of shared) {
   describe(table, () => {
-    it("lets B read every shared row, including inactive/held reference data", async () => {
+    it("lets B read published reference rows but rejects raw held evidence", async () => {
       const expected = (await db.query(`SELECT to_jsonb(t) AS row FROM ${table} t ORDER BY to_jsonb(t)::text`)).rows;
       expect(expected.length).toBeGreaterThan(0);
-      expect((await asUser(b, `SELECT to_jsonb(t) AS row FROM ${table} t ORDER BY to_jsonb(t)::text`)).rows).toEqual(expected);
+      if (rawShared.has(table)) {
+        await expect(asUser(b, `SELECT to_jsonb(t) AS row FROM ${table} t`)).rejects.toMatchObject({ code: "42501" });
+        await expect(asUser(a, `SELECT to_jsonb(t) AS row FROM ${table} t`)).rejects.toMatchObject({ code: "42501" });
+      } else {
+        expect((await asUser(b, `SELECT to_jsonb(t) AS row FROM ${table} t ORDER BY to_jsonb(t)::text`)).rows).toEqual(expected);
+      }
     });
     it("blocks authenticated insert, update, delete and truncate without changing data", async () => {
       const row = fixtures.get(table)!;
@@ -187,7 +193,11 @@ it("enables and forces RLS for every table in both groups", async () => {
 
 it("does not treat a missing JWT subject as an authenticated user", async () => {
   for (const table of [...shared, ...privateTables.map(t => `public.${t}`)]) {
-    expect((await asUser({ uid: "", agent: "" }, `SELECT * FROM ${table}`)).rows).toEqual([]);
+    if (rawShared.has(table)) {
+      await expect(asUser({ uid: "", agent: "" }, `SELECT * FROM ${table}`)).rejects.toMatchObject({ code: "42501" });
+    } else {
+      expect((await asUser({ uid: "", agent: "" }, `SELECT * FROM ${table}`)).rows).toEqual([]);
+    }
   }
 });
 

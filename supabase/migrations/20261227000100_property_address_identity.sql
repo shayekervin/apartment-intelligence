@@ -124,11 +124,24 @@ create table public.name_alias (
 alter table public.name_alias enable row level security;
 alter table public.name_alias force row level security;
 revoke all on public.name_alias from public,anon,authenticated;
-grant select,insert on public.name_alias to authenticated;
-grant update(confirmed) on public.name_alias to authenticated;
-create policy name_alias_admin_read on public.name_alias for select to authenticated
- using(public.can_review_property_identity());
-create policy name_alias_admin_insert on public.name_alias for insert to authenticated
- with check(public.can_review_property_identity());
-create policy name_alias_admin_confirm on public.name_alias for update to authenticated
- using(public.can_review_property_identity()) with check(public.can_review_property_identity());
+-- Raw alias provenance is system-only. Locators may read a confirmed alias
+-- only when that exact source has a current identity-view permission.
+CREATE VIEW public.aliases_for_locator WITH (security_barrier = true) AS
+ SELECT a.community_id, a.alias
+ FROM public.name_alias a
+ LEFT JOIN intake.providers p ON p.code = a.source
+ WHERE a.confirmed AND auth.uid() IS NOT NULL
+   AND public.can_read(a.source, 'identity', 'locator_view')
+   AND (p.code IS NULL OR (p.enabled AND p.process_ok AND p.store_ok AND p.permanent_ok
+     AND nullif(trim(p.evidence), '') IS NOT NULL AND p.display_ok
+     AND (p.expires_at IS NULL OR p.expires_at > statement_timestamp())));
+REVOKE ALL ON public.aliases_for_locator FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.aliases_for_locator TO authenticated;
+DO $$ BEGIN
+ IF EXISTS (SELECT FROM pg_roles WHERE rolname='service_role') THEN
+   REVOKE ALL ON public.name_alias FROM service_role;
+   GRANT SELECT, INSERT ON public.name_alias TO service_role;
+   GRANT UPDATE(confirmed) ON public.name_alias TO service_role;
+   GRANT SELECT ON public.aliases_for_locator TO service_role;
+ END IF;
+END $$;

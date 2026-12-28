@@ -9,12 +9,15 @@ create table public.merge_proposal (
 alter table public.merge_proposal enable row level security;
 alter table public.merge_proposal force row level security;
 revoke all on public.merge_proposal from public,anon,authenticated;
-grant select on public.merge_proposal to authenticated;
-grant update(status) on public.merge_proposal to authenticated;
-create policy merge_proposal_admin_read on public.merge_proposal for select to authenticated
- using(public.can_review_property_identity());
-create policy merge_proposal_admin_review on public.merge_proposal for update to authenticated
- using(public.can_review_property_identity()) with check(public.can_review_property_identity());
+-- Pending proposals include links to held raw records; review belongs to the
+-- trusted system, not the authenticated SQL role.
+DO $$ BEGIN
+ IF EXISTS (SELECT FROM pg_roles WHERE rolname='service_role') THEN
+   REVOKE ALL ON public.merge_proposal FROM service_role;
+   GRANT SELECT ON public.merge_proposal TO service_role;
+   GRANT UPDATE(status) ON public.merge_proposal TO service_role;
+ END IF;
+END $$;
 
 -- Dice similarity of distinct padded trigrams, without a pg_trgm dependency.
 -- This works identically on hosted PostgreSQL and the embedded PGlite runtime.
@@ -41,7 +44,9 @@ begin
  -- Linked, withdrawn and unlicensed records must not generate suggestions.
  if observation.property_id is not null or observation.state<>'held' then return; end if;
  select * into strict provider from intake.providers where code=observation.provider;
- if not intake.allowed(provider) or not provider.match_ok then return; end if;
+ if not intake.allowed(provider) or not provider.match_ok
+    or (provider.expires_at is not null and provider.expires_at <= statement_timestamp())
+    or not public.can_read(observation.provider, 'identity', 'ai_match') then return; end if;
  parts := public.clean_property_address(
    coalesce(nullif(observation.mapped->>'address',''),observation.mapped->>'street'),
    coalesce(nullif(observation.mapped->>'postal_code',''),observation.mapped->>'zip')
@@ -63,5 +68,9 @@ begin
  return query select m.* from public.merge_proposal m where m.source_record=observation.id
    order by m.score desc,m.candidate_community_id;
 end $$;
-revoke all on function public.propose_property_matches(uuid) from public,anon;
-grant execute on function public.propose_property_matches(uuid) to authenticated;
+revoke all on function public.propose_property_matches(uuid) from public,anon,authenticated;
+DO $$ BEGIN
+ IF EXISTS (SELECT FROM pg_roles WHERE rolname='service_role') THEN
+   GRANT EXECUTE ON FUNCTION public.propose_property_matches(uuid) TO service_role;
+ END IF;
+END $$;

@@ -1,5 +1,5 @@
--- Shared reference data is readable by every authenticated user; only trusted
--- system connections may write it. Private renter/deal data stays owner-only.
+-- Published shared reference data is readable by authenticated users; raw
+-- intake evidence remains system-only. Private renter/deal data stays owner-only.
 -- Rules/privileges only: no tables, columns, data, functions or triggers reshaped.
 -- Apply atomically with the migration runner (or psql --single-transaction).
 -- Undo: supabase/rollbacks/20261227000000_shared_private_rls.sql
@@ -55,38 +55,28 @@ GRANT SELECT ON public.property_locator_notes TO authenticated;
 
 ALTER TABLE intake.units ENABLE ROW LEVEL SECURITY;
 ALTER TABLE intake.units FORCE ROW LEVEL SECURITY;
-CREATE POLICY units_shared_read ON intake.units
-  FOR SELECT TO authenticated USING ((SELECT auth.uid()) IS NOT NULL);
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON intake.units FROM PUBLIC, anon, authenticated;
-GRANT SELECT ON intake.units TO authenticated;
+-- Raw provider evidence/metadata can contain mixed or denied field groups.
+REVOKE ALL ON intake.units FROM PUBLIC, anon, authenticated;
 
 ALTER TABLE intake.observations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE intake.observations FORCE ROW LEVEL SECURITY;
-CREATE POLICY observations_shared_read ON intake.observations
-  FOR SELECT TO authenticated USING ((SELECT auth.uid()) IS NOT NULL);
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON intake.observations FROM PUBLIC, anon, authenticated;
-GRANT SELECT ON intake.observations TO authenticated;
+-- Raw provider evidence/metadata can contain mixed or denied field groups.
+REVOKE ALL ON intake.observations FROM PUBLIC, anon, authenticated;
 
 ALTER TABLE intake.identities ENABLE ROW LEVEL SECURITY;
 ALTER TABLE intake.identities FORCE ROW LEVEL SECURITY;
-CREATE POLICY identities_shared_read ON intake.identities
-  FOR SELECT TO authenticated USING ((SELECT auth.uid()) IS NOT NULL);
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON intake.identities FROM PUBLIC, anon, authenticated;
-GRANT SELECT ON intake.identities TO authenticated;
+-- Raw provider evidence/metadata can contain mixed or denied field groups.
+REVOKE ALL ON intake.identities FROM PUBLIC, anon, authenticated;
 
 ALTER TABLE intake.providers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE intake.providers FORCE ROW LEVEL SECURITY;
-CREATE POLICY providers_shared_read ON intake.providers
-  FOR SELECT TO authenticated USING ((SELECT auth.uid()) IS NOT NULL);
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON intake.providers FROM PUBLIC, anon, authenticated;
-GRANT SELECT ON intake.providers TO authenticated;
+-- Raw provider evidence/metadata can contain mixed or denied field groups.
+REVOKE ALL ON intake.providers FROM PUBLIC, anon, authenticated;
 
 ALTER TABLE intake.directory_leasing_authorizations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE intake.directory_leasing_authorizations FORCE ROW LEVEL SECURITY;
-CREATE POLICY directory_leasing_authorizations_shared_read ON intake.directory_leasing_authorizations
-  FOR SELECT TO authenticated USING ((SELECT auth.uid()) IS NOT NULL);
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON intake.directory_leasing_authorizations FROM PUBLIC, anon, authenticated;
-GRANT SELECT ON intake.directory_leasing_authorizations TO authenticated;
+-- Raw provider evidence/metadata can contain mixed or denied field groups.
+REVOKE ALL ON intake.directory_leasing_authorizations FROM PUBLIC, anon, authenticated;
 
 ALTER TABLE public.clients ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.clients FORCE ROW LEVEL SECURITY;
@@ -240,11 +230,6 @@ BEGIN
           ('public.property_sources'::regclass,'property_sources_shared_read'),
           ('public.property_pricing'::regclass,'property_pricing_shared_read'),
           ('public.property_locator_notes'::regclass,'property_locator_notes_shared_read'),
-          ('intake.units'::regclass,'units_shared_read'),
-          ('intake.observations'::regclass,'observations_shared_read'),
-          ('intake.identities'::regclass,'identities_shared_read'),
-          ('intake.providers'::regclass,'providers_shared_read'),
-          ('intake.directory_leasing_authorizations'::regclass,'directory_leasing_authorizations_shared_read'),
           ('public.clients'::regclass,'clients_owner_only'),
           ('public.renter_preferences'::regclass,'renter_preferences_owner_only'),
           ('public.searches'::regclass,'searches_owner_only'),
