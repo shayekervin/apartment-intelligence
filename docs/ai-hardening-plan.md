@@ -1,6 +1,10 @@
 # AI Hardening Plan
+
 Sequenced implementation plan for the Apartment Intell
+
 ## Ground rules for every task
+Mirrors AGENTS.md, which wins on any conflict.
+
 - One branch, one task, no drive-by refactors.
 - Run the existing test suite before pushing; report
 - No new dependencies without stating why in the PR bo
@@ -10,11 +14,27 @@ Sequenced implementation plan for the Apartment Intell
 - If a task needs a product decision, stop and ask rai
 - No auto-send anywhere; drafts stay editable.
 ## Sequencing
-Tø → T1 → T2 serially. T3 and T4 independent, parallel
+T0 → T1 → T2 serially. T3 and T4 independent, parallel
+
 ## Open decisions
 - RESOLVED (T1): soft budget expands the cap by 10%, rounded up to the nearest $25, absolute ceiling +$200. Firm language never expands. Constant names `SOFT_BUDGET_PCT`, `SOFT_BUDGET_CAP`. Locator override unchanged.
 - Score retirement from renter UI (T6): recommendatior
-## TO - Orientation, no code changes
+## T0 — Orientation, no code changes
+
+Run alone, before any other task. One new file, no code changes, no dependencies.
+
+    Read the repo. Do not modify anything yet. Produce docs/ai-pipeline-map.md containing:
+    1. Every file in the path from renter intake → extraction → criteria → matching → rationale/explanation generation → report/draft rendering.
+    2. Where the engine-mode switch lives and how deterministic fallback is selected.
+    3. Every component that renders a price, a fee, a verification badge, or a score.
+    4. The criteria and property schemas, field by field, with types and nullability.
+    5. Which fields are hard filters vs. scoring inputs vs. display only.
+    6. Where generated prose is produced and whether it passes through any validation.
+    7. Existing test setup: runner, commands, coverage, and any fixtures.
+
+    Cite file paths and line numbers. Flag anything ambiguous with an explicit "AMBIGUOUS:" line rather than guessing. A wrong guess here is worse than a gap.
+
+Read the resulting map before proceeding.
 
 ## T1 — Schema: represent what the AI can actually infer
 
