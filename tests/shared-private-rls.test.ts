@@ -244,11 +244,15 @@ it("restores the exact prior policies, RLS flags and grants on rollback, then re
     tables: (await pg.query("SELECT n.nspname,c.relname,c.relrowsecurity,c.relforcerowsecurity,c.relacl::text FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('public','intake','private') AND c.relkind='r' ORDER BY 1,2")).rows,
     functions: (await pg.query("SELECT n.nspname,p.proname,pg_get_function_identity_arguments(p.oid),p.proacl::text FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','intake','private') ORDER BY 1,2,3")).rows,
   });
+  const later = "20261228020000_provider_publication_rights.sql";
+  const laterMigration = fs.readFileSync(path.join("supabase/migrations", later), "utf8");
+  const laterRollback = fs.readFileSync(path.join("supabase/rollbacks", later), "utf8");
   try {
-    for (const file of fs.readdirSync("supabase/migrations").filter(f => f.endsWith(".sql") && f !== migration).sort()) {
+    for (const file of fs.readdirSync("supabase/migrations").filter(f => f.endsWith(".sql") && f !== migration && f !== later).sort()) {
       await before.exec(fs.readFileSync(path.join("supabase/migrations", file), "utf8"));
     }
     const secure = await catalog(db);
+    await db.transaction(tx => tx.exec(laterRollback));
     await db.transaction(tx => tx.exec(fs.readFileSync(rollback, "utf8")));
     expect(await catalog(db)).toEqual(await catalog(before));
     await db.exec("CREATE POLICY unexpected_write ON public.properties FOR ALL TO authenticated USING (true) WITH CHECK (true)");
@@ -261,6 +265,7 @@ it("restores the exact prior policies, RLS flags and grants on rollback, then re
     // Applying the migration must remove this RLS-bypassing deletion capability.
     await db.exec("GRANT TRUNCATE, REFERENCES, TRIGGER ON public.clients TO authenticated");
     await db.transaction(tx => tx.exec(fs.readFileSync(path.join("supabase/migrations", migration), "utf8")));
+    await db.transaction(tx => tx.exec(laterMigration));
     expect(await catalog(db)).toEqual(secure);
   } finally { await before.close(); }
 });

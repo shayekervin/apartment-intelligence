@@ -36,6 +36,9 @@ beforeAll(async () => {
     [admin],
   );
   await pg.query("insert into intake.admins values($1)", [admin]);
+  await pg.exec(`insert into public.source_rights(source,field_group,can_store,can_locator_view,can_renter_display,can_ai_match,evidence_ref)
+    select 'direct',g,true,true,g not in ('locator','unit'),g not in ('locator','unit'),'synthetic test permission'
+    from unnest(array['raw_record','identity','property','locator','layout','unit','pricing']) g`);
 });
 afterAll(resetPgDatabaseForTests);
 const call = (action: string, payload: object = {}, user = admin) =>
@@ -156,6 +159,9 @@ it("stages held records without publishing and refuses short retention", async (
   await pg.exec(
     "update intake.providers set permanent_ok=true where code='hud'",
   );
+  await pg.exec(`insert into public.source_rights(source,field_group,can_store,evidence_ref)
+    select 'hud',g,true,'synthetic storage-only permission'
+    from unnest(array['raw_record','identity','property','locator','layout','unit','pricing']) g`);
   const r = await call("import", {
     provider: "hud",
     rows: [
@@ -199,4 +205,30 @@ it("reserves quota before calls, counts failures and blocks replays", async () =
   await expect(
     pg.exec("update intake.providers set allowance=51 where code='rentcast'"),
   ).rejects.toThrow();
+});
+
+it("requires storage and all shared-use grants, and withdrawals hide materialized provider data", async () => {
+  const pg = await getPgDatabase();
+  const fresh = {...base, external_id: 'rights-guard', property_name:'Rights Guard Fixture', address:'5000 Fixture Street'};
+  await pg.exec("update public.source_rights set can_store=false where source='direct' and field_group='raw_record'");
+  expect((await send(fresh)).accepted).toBe(0);
+  expect((await pg.query("select count(*)::int n from intake.observations where external_id='rights-guard'")).rows).toEqual([{n:0}]);
+  await pg.exec("update public.source_rights set can_store=true where source='direct' and field_group='raw_record'; update public.source_rights set can_ai_match=false where source='direct' and field_group='layout'");
+  expect((await send(fresh)).held).toBe(1);
+  expect((await pg.query("select count(*)::int n from public.properties where property_name='Rights Guard Fixture'")).rows).toEqual([{n:0}]);
+  await pg.exec("update public.source_rights set can_ai_match=true where source='direct' and field_group='layout'");
+  expect((await send(fresh)).accepted).toBe(1);
+  const id=(await pg.query<{id:string}>("select id from public.properties where property_name='Rights Guard Fixture'")).rows[0].id;
+  const rows=(role:'anon'|'locator',table:string)=> (role==='anon'?withAnonDb(t=>t.query(`select * from public.${table} where ${table==='properties'?'id':'property_id'}=$1`,[id])):withTenantDb(admin,t=>t.query(`select * from public.${table} where ${table==='properties'?'id':'property_id'}=$1`,[id])));
+  for(const table of ['properties','floor_plans','property_pricing','property_sources']) expect((await rows('anon',table)).rows.length).toBeGreaterThan(0);
+  expect((await rows('locator','property_locator_notes')).rows.length).toBeGreaterThan(0);
+  await pg.exec("update public.source_rights set can_renter_display=false where source='direct' and field_group='layout'");
+  for(const table of ['properties','floor_plans','property_pricing','property_sources']) {
+    expect((await rows('anon',table)).rows).toHaveLength(0);
+    expect((await rows('locator',table)).rows.length).toBeGreaterThan(0);
+  }
+  await pg.exec("update public.source_rights set can_locator_view=false where source='direct' and field_group='locator'");
+  expect((await rows('locator','property_locator_notes')).rows).toHaveLength(0);
+  await pg.exec("update public.source_rights set expires_at=now()-interval '1 day' where source='direct' and field_group='identity'");
+  expect((await rows('locator','properties')).rows).toHaveLength(0);
 });

@@ -183,6 +183,23 @@ it("admits only authorized, current, same-plan inventory and honors withdrawal",
     "update intake.independent_directory_release set withheld_at=null",
   );
   expect(await real()).toHaveLength(1);
+  // A checked floor plan is still ineligible if a provider-derived property
+  // fact is not licensed for both renter presentation and AI matching.
+  await db.query(`insert into intake.runs(id,provider) values($1,'direct')`, [uid]);
+  const feedObservation = randomUUID();
+  await db.query(`insert into intake.observations(id,run_id,provider,external_id,observed,original,mapped,property_id,state)
+    values($1,$2,'direct','fixture-rights-gate',now(),'{}','{}',$3,'linked')`, [feedObservation,uid,choice.id]);
+  await db.query(`insert into intake.facts(property_id,scope,field,val,observation,priority,confidence,observed)
+    values($1,'property','amenities','[]',$2,90,85,now())`, [choice.id, feedObservation]);
+  await db.exec(`insert into public.source_rights(source,field_group,can_store,can_locator_view,can_renter_display,can_ai_match,evidence_ref)
+    values('direct','property',true,true,true,false,'synthetic permission')`);
+  expect(await real()).toHaveLength(0);
+  await expect(capture([choice.id])).rejects.toThrow(/Inventory changed/);
+  await db.exec("update public.source_rights set can_ai_match=true where source='direct' and field_group='property'");
+  expect(await real()).toHaveLength(1);
+  await db.exec("update public.source_rights set can_renter_display=false where source='direct' and field_group='property'");
+  expect(await real()).toHaveLength(0);
+  await db.exec("update public.source_rights set can_renter_display=true where source='direct' and field_group='property'");
   await call({ op: "revoke", site: q.site });
   await expect(capture([choice.id])).rejects.toThrow(/Inventory changed/);
   expect(

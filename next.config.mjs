@@ -7,6 +7,9 @@ validateServerEnvironment();
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   serverExternalPackages: ["@electric-sql/pglite"],
+  ...(process.env.PAI_ISOLATED_PREVIEW === "1" ? {
+    outputFileTracingIncludes: { "/*": ["./supabase/migrations/**/*.sql"] },
+  } : {}),
   images: {
     remotePatterns: [
       {

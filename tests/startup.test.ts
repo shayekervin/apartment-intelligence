@@ -54,6 +54,16 @@ describe("required startup configuration", () => {
     })).not.toThrow();
   });
 
+  it("allows only isolated preview configuration, never inherited live or paid-service credentials", () => {
+    const env = { LOCAL_AUTH_JWT_SECRET: secret, VERCEL_ENV: "preview", PAI_ISOLATED_PREVIEW: "1", PAI_DB_URI: "memory://" };
+    expect(() => validateServerEnvironment(env)).not.toThrow();
+    for (const key of ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "OPENAI_API_KEY", "RESEND_API_KEY", "FEED_HOUSINGFEED", "FEED_RENTCAST", "CRON_SECRET", "PAI_TEST_DB_URI"]) {
+      expect(() => validateServerEnvironment({...env, [key]: "inherited-value"})).toThrow(key);
+    }
+    expect(() => validateServerEnvironment({...env, VERCEL_ENV: "production"})).toThrow("Isolated preview");
+    expect(() => validateServerEnvironment({...env, PAI_DB_URI: "./real"})).toThrow("Isolated preview");
+  });
+
   it("restricts the existing test database override to tests", () => {
     expect(getLocalDatabaseUri({ NODE_ENV: "test", PAI_TEST_DB_URI: "memory://" })).toBe("memory://");
     expect(() => getLocalDatabaseUri({ NODE_ENV: "production", PAI_TEST_DB_URI: "memory://" })).toThrow("PAI_DB_URI");
