@@ -3,7 +3,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 
 const inter = localFont({
-  src: "../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2",
+  src: "./fonts/inter-variable-latin.woff2",
   weight: "100 900",
   style: "normal",
   variable: "--font-inter",

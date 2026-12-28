@@ -28,7 +28,7 @@ Defined centrally via CSS custom properties in `src/app/globals.css` and Tailwin
 
 ## 3. Typography (`Inter`)
 
-`Inter` is self-hosted from `@fontsource-variable/inter` via `next/font/local` in `src/app/layout.tsx` (`--font-inter`, weights 100–900). Standardized scale classes live in `src/app/globals.css`:
+`Inter` is self-hosted from the committed `src/app/fonts/inter-variable-latin.woff2` asset via `next/font/local` in `src/app/layout.tsx` (`--font-inter`, weights 100–900). Its OFL license ships alongside it as `src/app/fonts/OFL-Inter.txt`; the `@fontsource-variable/inter` dev dependency supplies the source asset for refreshes. Standardized scale classes live in `src/app/globals.css`:
 
 - `.type-page-title` — Page titles (`20px–24px`, semibold, tight tracking)
 - `.type-section-heading` — Section headings (`16px–18px`, semibold, tight tracking)
