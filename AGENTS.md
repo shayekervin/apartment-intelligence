@@ -50,3 +50,18 @@ pnpm lint && pnpm test && pnpm build
 ## Security Audit Before Merge or Deploy
 
 Before merging or deploying, run the audit prompt in [`docs/SECURITY_REVIEW_PROMPT.md`](docs/SECURITY_REVIEW_PROMPT.md). Do not merge or deploy while any check fails or any Critical or High finding is unresolved.
+
+## AI Hardening Task Rules
+
+Applies in addition to the rules above, to every task in docs/ai-hardening-plan.md.
+
+- One branch, one task, no drive-by refactors.
+- Run the Verification Gate before pushing. Report failures rather than papering over them.
+- No new dependencies without stating why in the PR body.
+- Deterministic fallback mode must keep working identically for everything except the surface the task names.
+- Use the three seeded fictional communities. Never invent property data.
+- Don't touch RLS, auth, or the verification-status enum.
+- If a task needs a product decision, stop and ask in the PR body rather than choosing.
+- Never auto-send renter-facing messages; drafts stay editable.
+- Every generated number in prose must trace to a record field and carry a recorded/estimated marker plus date.
+- Every PR body must list what you changed, what you tested, and anything a human must verify in the preview.
