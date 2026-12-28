@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { PGlite, type Transaction } from "@electric-sql/pglite";
+import { getLocalDatabaseUri } from "../env.mjs";
 
 export interface SqlExecutor {
   query<T = Record<string, unknown>>(
@@ -18,10 +19,9 @@ declare global {
 }
 
 function resolveDataDir(): string {
-  if (process.env.PAI_TEST_DB_URI) {
-    return process.env.PAI_TEST_DB_URI;
-  }
-  const dir = path.join(process.cwd(), ".data", "pglite");
+  const uri = getLocalDatabaseUri();
+  if (uri === "memory://") return uri;
+  const dir = path.resolve(uri);
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }

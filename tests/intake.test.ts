@@ -1,3 +1,4 @@
+import { withSystemActor } from "./helpers/system-fixtures";
 import { beforeAll, afterAll, it, expect } from "vitest";
 import {
   getPgDatabase,
@@ -38,7 +39,7 @@ beforeAll(async () => {
 });
 afterAll(resetPgDatabaseForTests);
 const call = (action: string, payload: object = {}, user = admin) =>
-  withTenantDb(
+  (user === admin ? withSystemActor : withTenantDb)(
     user,
     async (t) =>
       (
@@ -53,15 +54,17 @@ const send = (...data: object[]) =>
     provider: "direct",
     rows: data.map((mapped) => ({ original: mapped, mapped })),
   });
-it("keeps ordinary agents and anonymous callers outside intake", async () => {
-  expect(await call("access", {}, randomUUID())).toBe(false);
+it("keeps intake mutations system-only while authenticated users can read shared observations", async () => {
+  await expect(call("access", {}, randomUUID())).rejects.toThrow(/permission denied/);
   await expect(call("report", {}, randomUUID())).rejects.toThrow();
   await expect(
     withAnonDb((t) => t.query("select public.provider_intake('report')")),
   ).rejects.toThrow();
   await expect(
     withTenantDb(admin, (t) => t.query("select * from intake.observations")),
-  ).rejects.toThrow();
+  ).resolves.toMatchObject({ rows: [] });
+  await expect(withTenantDb(admin, t => t.query("select public.provider_intake('import','{}')")))
+    .rejects.toThrow(/permission denied/);
   await expect(call("config", { provider: "rentcast" })).rejects.toThrow();
   expect((await call("report")).total).toBe(0);
 });
@@ -144,7 +147,7 @@ it("protects manual edits and verified facts and queues ambiguous rebrands", asy
   await call("review", { id: next.review[0].id, choice: id });
   expect((await call("report")).duplicates).toBe(0);
 });
-it("stages private-only records without publishing and refuses short retention", async () => {
+it("stages held records without publishing and refuses short retention", async () => {
   const pg = await getPgDatabase();
   await pg.exec(
     "update intake.providers set enabled=true,process_ok=true,store_ok=true,evidence='test' where code='hud'",

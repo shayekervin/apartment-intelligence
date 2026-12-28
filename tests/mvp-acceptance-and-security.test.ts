@@ -1,3 +1,4 @@
+import { seedSharedProperty, seedPropertyLocatorNotes, seedPropertyVerification } from "./helpers/system-fixtures";
 import { evaluateDeterministicMatches } from "@/lib/services/matching";
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import { getPgDatabase, resetPgDatabaseForTests, withAnonDb, withTenantDb } from "@/lib/db";
@@ -201,14 +202,17 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
     expect(firstMatch.hard_requirement_passed).toBe(true);
     expect(firstMatch.match_explanation.length).toBeGreaterThan(20);
 
-    // 11. Agent verifies property information on a NEEDS_CONFIRMATION community
+    // 11. The system verifies reference data; the locator can read the result.
     const allProps = await listSharedPropertiesForAgent(loggedIn.authUserId);
     const needsConfProp = allProps.find(
       (p) => p.effective_verification_status === "NEEDS_CONFIRMATION"
     );
     expect(needsConfProp).toBeDefined();
 
-    const verifiedProp = await recordPropertyVerificationAndPricing(
+    await expect(recordPropertyVerificationAndPricing(loggedIn.authUserId, needsConfProp!.id, {
+      source_name: "Locator write attempt", source_type: "LEASING_OFFICE", verification_status: "VERIFIED",
+    })).rejects.toThrow(/permission denied|row-level security/i);
+    const verifiedProp = await seedPropertyVerification(
       loggedIn.authUserId,
       needsConfProp!.id,
       {
@@ -381,7 +385,10 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
     expect(pubAlpha?.sponsoring_broker_name).toBe("Lone Star Brokerage LLC");
     expect(pubAlpha?.iabs_url).toBe("https://example.com/alpha-iabs.pdf");
 
-    await upsertPropertyLocatorNotes(agentA.authUserId, sharedProps[0].id, {
+    await expect(upsertPropertyLocatorNotes(agentA.authUserId, sharedProps[0].id, {
+      management_company: "Blocked locator edit",
+    })).rejects.toThrow(/permission denied|row-level security/i);
+    await seedPropertyLocatorNotes(agentA.authUserId, sharedProps[0].id, {
       management_company: "Cortland",
       send_commission_pct: 50,
       escort_commission_pct: 125,
@@ -412,8 +419,11 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
       { skipCookie: true }
     );
 
-    // Create a property with NO floor-plan pricing to test missing-data resilience
-    const unpriced = await createSharedProperty(agent.authUserId, {
+    await expect(createSharedProperty(agent.authUserId, {
+      property_name: "Blocked locator entry", address: "999 Denied St", city: "Dallas", postal_code: "75201",
+    })).rejects.toThrow(/permission denied|row-level security/i);
+    // The system creates an unpriced reference fixture for missing-data resilience.
+    const unpriced = await seedSharedProperty(agent.authUserId, {
       property_name: "Unpriced Oak Lawn Flats",
       address: "4100 Oak Lawn Ave",
       city: "Dallas",
@@ -640,7 +650,7 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
     await expect(createCommissionRecord(agentA.authUserId,agentA.profile.id,{
       client_id:client.id,property_id:demo.id,monthly_rent:1000,referral_type:"SEND"
     })).rejects.toThrow(/Demo properties/);
-    const prop = await createSharedProperty(agentA.authUserId,{
+    const prop = await seedSharedProperty(agentA.authUserId,{
       property_name:"Synthetic Workflow Court",address:"110 Test St",city:"Dallas",postal_code:"75201"
     });
 
@@ -779,7 +789,7 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
     ).toBe(true);
 
     // 5. Private Second-Chance Screening & Payout Speed Rating (hidden from anon catalog)
-    await upsertPropertyLocatorNotes(agentA.authUserId, prop.id, {
+    await seedPropertyLocatorNotes(agentA.authUserId, prop.id, {
       management_company: "Vance Mgmt Test",
       send_commission_pct: 50,
       escort_commission_pct: 100,

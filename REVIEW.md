@@ -24,9 +24,10 @@ No Critical findings.
 ### H1. Hardcoded fallback session signing secret (Patched)
 
 - File: `src/lib/auth/session.ts` lines 6 to 11 (before the patch)
-- Problem: When `LOCAL_AUTH_JWT_SECRET` was unset, local session JWTs were signed with the constant `"project-apartment-intelligence-local-dev-secret-key-32b"`, which is committed to this public repository. There was no production guard.
+- Problem: When `LOCAL_AUTH_JWT_SECRET` was unset, local session JWTs were signed with a predictable constant committed to this public repository. There was no production guard.
 - Why it matters: If the app ever runs in embedded local PostgreSQL mode in production (Supabase env vars missing or removed), anyone who reads the repo could forge a `pai_session` cookie for any `auth.users` id and take over any locator account.
 - Fix: Patched in `src/lib/auth/session.ts`. The fallback is now used only outside production. In production, signing or verifying a local session without `LOCAL_AUTH_JWT_SECRET` throws, so forged cookies cannot be accepted. Development and tests keep the existing fallback. Supabase cloud mode does not use this secret and is unaffected.
+- Follow-up: The fallback has now been removed entirely. Startup requires `LOCAL_AUTH_JWT_SECRET` and an explicit database location in every environment; see `docs/runtime-configuration.md`. The earlier development/test exception above no longer applies.
 - Status: Patched.
 
 ### H2. `javascript:` and `data:` URLs accepted and rendered as links (Patched)

@@ -1,3 +1,4 @@
+import { withSystemActor } from "./helpers/system-fixtures";
 import { it, expect, vi, afterEach } from "vitest";
 import {
   getPgDatabase,
@@ -58,7 +59,7 @@ it("uses one fixed call after a reservation and counts only on page one", async 
     beds: 0,
   });
 });
-it("protects the shared budget, stages 500 privately, groups by street and prevents page replays", async () => {
+it("protects the shared budget, stages 500 without publishing, groups by street and prevents page replays", async () => {
   process.env.PAI_TEST_DB_URI = "memory://";
   const pg = await getPgDatabase();
   await pg.exec(`create role service_role;grant usage on schema intake to service_role;
@@ -109,7 +110,7 @@ it("protects the shared budget, stages 500 privately, groups by street and preve
     withAnonDb((t) => t.query("select public.rc_review('{}')")),
   ).rejects.toThrow();
   const review = (q = {}) =>
-    withTenantDb(
+    withSystemActor(
       uid,
       async (t) =>
         (
@@ -124,6 +125,8 @@ it("protects the shared budget, stages 500 privately, groups by street and preve
     [uid],
   );
   await pg.query("insert into intake.admins values($1)", [uid]);
+  await expect(withTenantDb(uid, tx => tx.query("select public.rc_review('{}')")))
+    .rejects.toThrow(/permission denied/);
   const report = await review();
   expect(report).toMatchObject({ listings: 500, sites: 1, pending: 1 });
   expect(
