@@ -1,3 +1,4 @@
+import { withSystemActor } from "./helpers/system-fixtures";
 import { it, expect, afterAll } from "vitest";
 import { randomUUID } from "node:crypto";
 import {
@@ -24,7 +25,7 @@ it("admits only authorized, current, same-plan inventory and honors withdrawal",
  insert into intake.independent_directory_release(site_key,batch) values ('75201:10testst','test');
  insert into intake.directory_fact_evidence select site_key,f,v,'https://example.invalid','https://example.invalid',current_date,'express_grant','Test evidence' from intake.official_community_staging cross join lateral (values('name',property_name),('street',address),('city',city),('zip',postal_code)) x(f,v);`);
   const call = (q: object, user = uid) =>
-    withTenantDb(
+    (user === uid ? withSystemActor : withTenantDb)(
       user,
       async (tx) =>
         (
@@ -72,12 +73,21 @@ it("admits only authorized, current, same-plan inventory and honors withdrawal",
     withAnonDb((tx) => tx.query("select public.inventory_review('{}')")),
   ).rejects.toThrow();
   await expect(call(grant, randomUUID())).rejects.toThrow();
+  await expect(withTenantDb(uid, tx => tx.query("select public.inventory_review($1)", [grant])))
+    .rejects.toThrow(/permission denied/);
   await expect(call(q)).rejects.toThrow();
   expect(await real()).toHaveLength(0);
   await expect(
     call({ ...grant, expiry: "2020-01-01T00:00:00Z" }),
   ).rejects.toThrow();
   await call(grant);
+  const history = async () => (await db.query<{
+    id: string; payload: { pricing_min: number }; superseded_by: string | null;
+  }>(`select o.id,o.payload,o.superseded_by from public.fact_observation o
+    join public.properties p on p.id=o.community_id
+    where p.property_name='Example Court' and o.payload->>'floor_plan_name'='A1'
+    order by o.confirmed_at,o.id`)).rows;
+  const firstObservation = (await history())[0];
   await call({ ...q, layout: "A2", baths: 2, rent: 1800 });
   expect(await real({ ...criteria, bathroom_count: 2 })).toHaveLength(0);
   const active = await real();
@@ -155,6 +165,16 @@ it("admits only authorized, current, same-plan inventory and honors withdrawal",
   expect(await real()).toHaveLength(0);
   await call({ ...q, rent: 1450 });
   expect((await real())[0].min_rent).toBe(1450);
+  const secondObservation = (await history())[1];
+  expect((await history())[0]).toEqual({ ...firstObservation, superseded_by: secondObservation.id });
+  // A second recheck appends even when the quoted price has not changed.
+  await call({ ...q, rent: 1450 });
+  const observations = await history();
+  expect(observations).toHaveLength(3);
+  expect(observations.map((o) => o.payload.pricing_min)).toEqual([1400, 1450, 1450]);
+  expect(observations[0]).toEqual({ ...firstObservation, superseded_by: secondObservation.id });
+  expect(observations[1]).toEqual({ ...secondObservation, superseded_by: observations[2].id });
+  expect(observations[2].superseded_by).toBeNull();
   await db.exec(
     "update intake.independent_directory_release set withheld_at=now()",
   );
@@ -163,6 +183,23 @@ it("admits only authorized, current, same-plan inventory and honors withdrawal",
     "update intake.independent_directory_release set withheld_at=null",
   );
   expect(await real()).toHaveLength(1);
+  // A checked floor plan is still ineligible if a provider-derived property
+  // fact is not licensed for both renter presentation and AI matching.
+  await db.query(`insert into intake.runs(id,provider) values($1,'direct')`, [uid]);
+  const feedObservation = randomUUID();
+  await db.query(`insert into intake.observations(id,run_id,provider,external_id,observed,original,mapped,property_id,state)
+    values($1,$2,'direct','fixture-rights-gate',now(),'{}','{}',$3,'linked')`, [feedObservation,uid,choice.id]);
+  await db.query(`insert into intake.facts(property_id,scope,field,val,observation,priority,confidence,observed)
+    values($1,'property','amenities','[]',$2,90,85,now())`, [choice.id, feedObservation]);
+  await db.exec(`insert into public.source_rights(source,field_group,can_store,can_locator_view,can_renter_display,can_ai_match,evidence_ref)
+    values('direct','property',true,true,true,false,'synthetic permission')`);
+  expect(await real()).toHaveLength(0);
+  await expect(capture([choice.id])).rejects.toThrow(/Inventory changed/);
+  await db.exec("update public.source_rights set can_ai_match=true where source='direct' and field_group='property'");
+  expect(await real()).toHaveLength(1);
+  await db.exec("update public.source_rights set can_renter_display=false where source='direct' and field_group='property'");
+  expect(await real()).toHaveLength(0);
+  await db.exec("update public.source_rights set can_renter_display=true where source='direct' and field_group='property'");
   await call({ op: "revoke", site: q.site });
   await expect(capture([choice.id])).rejects.toThrow(/Inventory changed/);
   expect(

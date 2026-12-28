@@ -16,7 +16,7 @@ import {
   createComparisonReportRecord,
   getPublicComparisonByShareToken,
 } from "@/lib/services/comparisons";
-import { createSharedProperty } from "@/lib/services/properties";
+import { seedSharedProperty } from "./helpers/system-fixtures";
 import { extractedPreferencesSchema } from "@/lib/validations/schemas";
 import {
   MAX_RATE_LIMIT_BUCKETS,
@@ -51,7 +51,7 @@ describe("Security review Medium fixes", () => {
     const client = await createClientRecord(agent.authUserId, agent.profile.id, {
       full_name: "Token Renter",
     });
-    const property = await createSharedProperty(agent.authUserId, {
+    const property = await seedSharedProperty(agent.authUserId, {
       property_name: "Token Test Court",
       address: "1 Token St",
       city: "Dallas",
@@ -90,7 +90,7 @@ describe("Security review Medium fixes", () => {
     const ownerClient = await createClientRecord(owner.authUserId, owner.profile.id, {
       full_name: "Owner Renter",
     });
-    const property = await createSharedProperty(owner.authUserId, {
+    const property = await seedSharedProperty(owner.authUserId, {
       property_name: "Boundary Test Flats",
       address: "2 Boundary St",
       city: "Dallas",

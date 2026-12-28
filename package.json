@@ -2,7 +2,7 @@
   "name": "apartment-intelligence",
   "version": "0.1.0",
   "private": true,
-  "description": "AI Apartment Locating Platform — B2B SaaS Agent Operating System & B2C Renter Concierge",
+  "description": "AI Apartment Locating Platform \u2014 B2B SaaS Agent Operating System & B2C Renter Concierge",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -40,5 +40,6 @@
     "tsx": "^4.19.3",
     "typescript": "^5.8.2",
     "vitest": "^3.0.7"
-  }
+  },
+  "packageManager": "pnpm@11.25.0"
 }
