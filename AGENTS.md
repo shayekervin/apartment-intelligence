@@ -61,9 +61,9 @@ Applies in addition to the rules above, to every task in docs/ai-hardening-plan.
 - Run the Verification Gate before pushing. Report failures rather than papering over them.
 - No new dependencies without stating why in the PR body.
 - Deterministic fallback mode must keep working identically for everything except the surface the task names.
-- Use the three seeded fictional communities. Never invent property data.
+- Use the seeded demo communities in supabase/migrations/0003_seed_demo_dfw_properties.sql. Never invent property data.
 - Don't touch RLS, auth, or the verification-status enum.
 - If a task needs a product decision, stop and ask in the PR body rather than choosing.
-- Never auto-send renter-facing messages; drafts stay editable.
+- Never auto-send locator-authored or AI-drafted messages; drafts stay editable. The renter-triggered confirmation email is an allowed exception.
 - Every generated number in prose must trace to a record field and carry a recorded/estimated marker plus date.
 - Every PR body must list what you changed, what you tested, and anything a human must verify in the preview.

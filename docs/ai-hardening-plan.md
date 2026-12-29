@@ -9,16 +9,19 @@ Mirrors AGENTS.md, which wins on any conflict.
 - Run the existing test suite before pushing; report
 - No new dependencies without stating why in the PR bo
 - Deterministic fallback mode must keep working ident.
-- Don't invent property data; use the three seeded fi‹
+- Don't invent property data; use the seeded demo communities in supabase/migrations/0003_seed_demo_dfw_properties.sql.
 - Don't touch RLS, auth, or the verification-status er
 - If a task needs a product decision, stop and ask rai
-- No auto-send anywhere; drafts stay editable.
+- Never auto-send locator-authored or AI-drafted messages; drafts stay editable. The renter-triggered confirmation email is an allowed exception.
 ## Sequencing
 T0 → T1 → T2 serially. T3 and T4 independent, parallel
 
 ## Decisions (resolved)
 - RESOLVED (T1): soft budget expands the cap by 10%, rounded up to the nearest $25, absolute ceiling +$200. Firm language never expands. Constant names `SOFT_BUDGET_PCT`, `SOFT_BUDGET_CAP`. Locator override unchanged.
-- RESOLVED (T6): no numeric score on any renter-facing surface. `fit_index` stays in the API response only. `?debug=score` renders the component breakdown, visible to the owning locator only. Weights unchanged.
+- RESOLVED (T6): no numeric score on any renter-facing surface. `match_score` stays in the API response only. `?debug=score` renders the component breakdown, visible to the owning locator only. Weights unchanged.
+- RESOLVED (T4): the authoritative rendered verification date is the latest VERIFIED source's `last_checked_at`. `properties.last_verified_at` is observation history and is not rendered.
+- RESOLVED (T5): when a saved comparison's hydrated records differ from what was shared, show an "updated since shared" notice rather than regenerating the prose.
+- RESOLVED (message sending): never auto-send locator-authored or AI-drafted messages; drafts stay editable. The renter-triggered confirmation email is an allowed exception.
 ## T0 — Orientation, no code changes
 
 Run alone, before any other task. One new file, no code changes, no dependencies.
@@ -41,14 +44,15 @@ Read the resulting map before proceeding.
 Depends on T0. Blocks all other tasks.
 
 - Add to criteria: `budget_soft` (numeric, nullable), `move_in_month` (int 1-12), `move_in_year` (int), `move_in_flexible` (bool), `pets_required` (enum: none, dog, cat, other, unknown), `parking_required` (bool, nullable).
-- `budget_max` stays the hard cap. Migration backfills `move_in_year` from `move_in` free text where parseable; sets `pets_required = unknown` on existing rows.
+- Add `move_in_month` and `move_in_year` as new columns alongside the existing free-text `move_in_date`, which stays. Do not rename it.
+- `budget_max` stays the hard cap. Migration backfills `move_in_year` from `move_in_date` free text where parseable; sets `pets_required = unknown` on existing rows.
 - Add per extracted field: `source_span` (text), `confidence` (0-1), `method` (literal | inferred | default).
 - Add to property records: `verification_source` (enum: leasing_office, mls, website, manual), `verified_at` (timestamptz), nullable `fee_schedule` jsonb.
 - Keep the existing verification status enum; don't rename it.
 
-Accept: migrations run clean on a seeded DB; `move_in` free text still parses; no row loses data; a payload with all new fields validates through the schema layer.
+Accept: migrations run clean on a seeded DB; `move_in_date` free text still parses; no row loses data; a payload with all new fields validates through the schema layer.
 
-Don't: change RLS, change scoring weights, remove the free-text `move_in` column.
+Don't: change RLS, change scoring weights, remove or rename the free-text `move_in_date` column.
 
 ### Soft budget rules
 
@@ -97,22 +101,24 @@ Depends on T1.
 
 - One shared `<GroundedValue>` component: renders a number with either `recorded [date]` or `estimated`, never both. `RECORDED BASE RENT (EST.)` becomes `Recorded base rent · Dec 28`.
 - Collapse equal-bound ranges: `$1,380 – $1,380` renders `$1,380`.
-- Every `(VERIFIED)` in generated prose gets its date appended from `verified_at`.
+- The authoritative rendered verification date is the latest VERIFIED source's `last_checked_at`. `properties.last_verified_at` is observation history and is not rendered.
+- Every `(VERIFIED)` in generated prose gets its date appended from the latest VERIFIED source's `last_checked_at`.
 - Add a match denominator: "2 of 14 in your budget" from the actual pre-score count.
 - Reconcile copy: right rail reads "Only current records with a verification date appear here."
 
 Accept: grep finds no `(VERIFIED)` without a date, no `X – X` ranges, no bare price in generated prose.
 
-Don't: change how `verified_at` is written; only how it is read.
+Don't: change how source `last_checked_at` or `properties.last_verified_at` is written; only how the authoritative source date is read and rendered.
 
 ## T5 — Rationale generator with citations
 
 Depends on T4.
 
 - Replace the single filter-echo sentence with a structured object: `{criterion_results: [{field, required, actual, pass}], differentiators: [], caveats: []}`, each item carrying `source_field`.
-- Render: per-criterion pass/fail with actual record value, then 2-3 differentiators, then 1-2 caveats. Caveats come from real gaps (`fee_schedule` null, stale `verified_at`, availability unconfirmed).
+- Render: per-criterion pass/fail with actual record value, then 2-3 differentiators, then 1-2 caveats. Caveats come from real gaps (`fee_schedule` null, stale latest VERIFIED source's `last_checked_at`, availability unconfirmed).
 - Populate "Strengths & Highlights" from recorded amenities and nearby facts only. If empty, render "No recorded amenities on file" — never an empty section.
-- Differentiators must differ across properties in the same set; assert with the three seeded communities.
+- Differentiators must differ across properties in the same set; assert with the seeded demo communities in supabase/migrations/0003_seed_demo_dfw_properties.sql.
+- When a saved comparison's hydrated records differ from what was shared, show an "updated since shared" notice rather than regenerating the prose.
 
 Accept: no two cards in a set share identical rationale text; empty Strengths renders the fallback string; every generated item has a non-null `source_field`.
 
@@ -124,8 +130,9 @@ Depends on T5.
 
 - Results render ordinal rank plus up to three reason chips from criterion results and record deltas ("lowest rent in your budget", "closest to Downtown", "gym on record").
 - Renter UI shows rank and reason chips only; no number. Locator desk hides the score by default too, so the two views agree.
-- `fit_index` stays in the API, unused in UI. Add `?debug=score` to show it with component breakdown.
-- Tie-break chain, documented: price asc, then `verified_at` desc, then distance asc.
+- `match_score` stays in the API response only. `?debug=score` renders the component breakdown, visible to the owning locator only.
+- `matchApartments` currently takes the first eight without removing hard-failed matches — it must filter hard-fails first, before taking the first eight.
+- Add and document the tie-break chain: price asc, then the latest VERIFIED source's `last_checked_at` desc, then distance asc. This chain does not exist today and is new work.
 - Add a 200-record fixture and assert no two adjacent items share all reason chips.
 
 Accept: chips stable across re-renders; debug param reveals components; tie-break order asserted.
@@ -136,6 +143,7 @@ Don't: change weights in this task.
 
 Depends on T4.
 
+- Prerequisite: the follow-up route currently passes only client name, budget, move-in and match names/cities/statuses. It must pass price and fee records with their verification dates before the draft can cite them.
 - Include prices with recorded/estimated marker and date in the draft body, cited by field.
 - Show character count and SMS segment count for SMS; warn above 2 segments.
 - Lint before render: any number not present in a selected record is highlighted, with one-click "drop number."
