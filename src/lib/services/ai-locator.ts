@@ -8,6 +8,7 @@ import {
   comparisonSynthesisSchema,
   extractedPreferencesSchema,
   followUpQuestionsSchema,
+  getFollowUpDraftSchema,
   matchExplanationSchema,
 } from "@/lib/validations/schemas";
 import type {
@@ -223,10 +224,41 @@ function detectTopicsAskedInHistory(history?: ChatHistoryItem[]): Set<string> {
   return asked;
 }
 
-function getOpenAiClient(): OpenAI | null {
+export const OPENAI_TIMEOUT_MS = 10_000;
+export const OPENAI_MAX_RETRIES = 0;
+
+export const OPENAI_MAX_TOKENS = {
+  extractPreferences: 500,
+  followUpQuestions: 250,
+  matchExplanation: 300,
+  comparisonReport: 2000,
+  followUpDraftSms: 200,
+  followUpDraftEmail: 450,
+  conciergeReply: 300,
+} as const;
+
+let cachedOpenAiClient: { apiKey: string; client: OpenAI } | null = null;
+
+export function getOpenAiClient(): OpenAI | null {
   const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey) return null;
-  return new OpenAI({ apiKey });
+  if (!apiKey) {
+    cachedOpenAiClient = null;
+    return null;
+  }
+  if (cachedOpenAiClient && cachedOpenAiClient.apiKey === apiKey) {
+    return cachedOpenAiClient.client;
+  }
+  const client = new OpenAI({
+    apiKey,
+    timeout: OPENAI_TIMEOUT_MS,
+    maxRetries: OPENAI_MAX_RETRIES,
+  });
+  cachedOpenAiClient = { apiKey, client };
+  return client;
+}
+
+export function resetOpenAiClientForTests(): void {
+  cachedOpenAiClient = null;
 }
 
 function getModelName(): string {
@@ -481,6 +513,7 @@ export async function extractRenterPreferences(
     const completion = await client.chat.completions.create({
       model: getModelName(),
       temperature: 0,
+      max_tokens: OPENAI_MAX_TOKENS.extractPreferences,
       response_format: { type: "json_object" },
       messages: [
         {
@@ -598,6 +631,7 @@ export async function generateFollowUpQuestions(
     const completion = await client.chat.completions.create({
       model: getModelName(),
       temperature: 0.2,
+      max_tokens: OPENAI_MAX_TOKENS.followUpQuestions,
       response_format: { type: "json_object" },
       messages: [
         {
@@ -697,6 +731,7 @@ export async function explainPropertyMatch(
     const completion = await client.chat.completions.create({
       model: getModelName(),
       temperature: 0.1,
+      max_tokens: OPENAI_MAX_TOKENS.matchExplanation,
       response_format: { type: "json_object" },
       messages: [
         {
@@ -889,6 +924,7 @@ export async function generateComparisonReport(
     const completion = await client.chat.completions.create({
       model: getModelName(),
       temperature: 0.1,
+      max_tokens: OPENAI_MAX_TOKENS.comparisonReport,
       response_format: { type: "json_object" },
       messages: [
         {
@@ -912,7 +948,36 @@ export async function generateComparisonReport(
       logOpenAiFallback("generateComparisonReport", parsed.error.message);
       return { ...fallback, provider: "deterministic-fallback" };
     }
-    return { ...parsed.data, provider: "openai" };
+
+    const requestedIds = new Set(fallback.items.map((item) => item.property_id));
+    const modelByPropertyId = new Map<string, (typeof fallback.items)[number]>();
+    for (const item of parsed.data.items) {
+      if (!requestedIds.has(item.property_id)) {
+        continue;
+      }
+      if (!modelByPropertyId.has(item.property_id)) {
+        modelByPropertyId.set(item.property_id, item);
+      }
+    }
+
+    if (fallback.items.length > 0 && modelByPropertyId.size === 0) {
+      logOpenAiFallback(
+        "generateComparisonReport",
+        "No requested property IDs matched"
+      );
+      return { ...fallback, provider: "deterministic-fallback" };
+    }
+
+    const reconciledItems = fallback.items.map(
+      (fallbackItem) =>
+        modelByPropertyId.get(fallbackItem.property_id) ?? fallbackItem
+    );
+
+    return {
+      summary_note: parsed.data.summary_note,
+      items: reconciledItems,
+      provider: "openai",
+    };
   } catch (err) {
     logOpenAiFallback("generateComparisonReport", err);
     return { ...fallback, provider: "deterministic-fallback" };
@@ -977,6 +1042,85 @@ export async function summarizeClientConversation(
   return { summary, provider };
 }
 
+function parseCurrencyNumber(rawDigits: string, kSuffix?: string): number {
+  if (
+    rawDigits.includes(",") &&
+    !/^\d{1,3}(?:,\d{3})*(?:\.\d+)?$/.test(rawDigits)
+  ) {
+    return Number.NaN;
+  }
+  const parsed = Number(rawDigits.replace(/,/g, ""));
+  if (!Number.isFinite(parsed)) return Number.NaN;
+  const scaled = kSuffix ? parsed * 1000 : parsed;
+  return Math.round(scaled * 100) / 100;
+}
+
+function extractDollarAmounts(text: string): number[] {
+  const amounts: number[] = [];
+  // Matches $1,500, $1500, $1,500.00, $1.5k, and tight hyphen/en-dash ranges like $1,400–1,600
+  const dollarRegex =
+    /\$\s*(\d[\d,]*(?:\.\d+)?)\s*([kK]\b)?(?:[-–](\d[\d,]*(?:\.\d+)?)\s*([kK]\b)?)?/g;
+  for (const match of text.matchAll(dollarRegex)) {
+    amounts.push(parseCurrencyNumber(match[1], match[2]));
+    if (match[3]) {
+      amounts.push(parseCurrencyNumber(match[3], match[4]));
+    }
+  }
+  const usdRegex = /\bUSD\s*(\d[\d,]*(?:\.\d+)?)\s*([kK]\b)?/gi;
+  for (const match of text.matchAll(usdRegex)) {
+    amounts.push(parseCurrencyNumber(match[1], match[2]));
+  }
+  const wordsRegex = /\b(\d[\d,]*(?:\.\d+)?)\s*([kK])?\s*dollars?\b/gi;
+  for (const match of text.matchAll(wordsRegex)) {
+    amounts.push(parseCurrencyNumber(match[1], match[2]));
+  }
+  return amounts;
+}
+
+function collectAllowedDollarAmounts(
+  promptClient: Pick<ClientRecord, "full_name" | "move_in_date" | "budget_max">,
+  topMatches: Array<{
+    property_name: string;
+    city: string;
+    verification_status: string;
+  }>
+): Set<number> {
+  const allowed = new Set<number>();
+  if (
+    typeof promptClient.budget_max === "number" &&
+    Number.isFinite(promptClient.budget_max)
+  ) {
+    allowed.add(Math.round(promptClient.budget_max * 100) / 100);
+  }
+  const textFields: Array<string | null | undefined> = [
+    promptClient.full_name,
+    promptClient.move_in_date,
+    ...topMatches.flatMap((m) => [
+      m.property_name,
+      m.city,
+      m.verification_status,
+    ]),
+  ];
+  for (const field of textFields) {
+    if (!field) continue;
+    for (const amount of extractDollarAmounts(field)) {
+      if (Number.isFinite(amount)) {
+        allowed.add(amount);
+      }
+    }
+  }
+  return allowed;
+}
+
+function hasOnlyGroundedDollarAmounts(
+  text: string,
+  allowed: Set<number>
+): boolean {
+  return extractDollarAmounts(text).every(
+    (amount) => Number.isFinite(amount) && allowed.has(amount)
+  );
+}
+
 /**
  * 8. draftClientFollowUp
  * Drafts an agent follow-up SMS or Email referencing grounded property matches
@@ -1013,10 +1157,20 @@ export async function draftClientFollowUp(
     return { draft: deterministicDraft, provider: "deterministic-fallback" };
   }
 
+  const promptClient = {
+    full_name: clientRecord.full_name,
+    move_in_date: clientRecord.move_in_date,
+    budget_max: clientRecord.budget_max,
+  };
+
   try {
     const completion = await client.chat.completions.create({
       model: getModelName(),
       temperature: 0.3,
+      max_tokens:
+        channel === "sms"
+          ? OPENAI_MAX_TOKENS.followUpDraftSms
+          : OPENAI_MAX_TOKENS.followUpDraftEmail,
       messages: [
         {
           role: "system",
@@ -1027,18 +1181,27 @@ export async function draftClientFollowUp(
           role: "user",
           content: JSON.stringify({
             channel,
-            client: clientRecord,
+            client: promptClient,
             matched_properties: topMatches,
           }),
         },
       ],
     });
-    const text = completion.choices[0]?.message?.content?.trim();
-    if (!text) {
-      logOpenAiFallback("draftClientFollowUp", "Empty completion content");
+    const rawContent = completion.choices[0]?.message?.content;
+    const validated = getFollowUpDraftSchema(channel).safeParse(rawContent);
+    if (!validated.success) {
+      logOpenAiFallback("draftClientFollowUp", validated.error.message);
       return { draft: deterministicDraft, provider: "deterministic-fallback" };
     }
-    return { draft: text, provider: "openai" };
+    const allowedAmounts = collectAllowedDollarAmounts(promptClient, topMatches);
+    if (!hasOnlyGroundedDollarAmounts(validated.data, allowedAmounts)) {
+      logOpenAiFallback(
+        "draftClientFollowUp",
+        "Ungrounded dollar amount in draft"
+      );
+      return { draft: deterministicDraft, provider: "deterministic-fallback" };
+    }
+    return { draft: validated.data, provider: "openai" };
   } catch (err) {
     logOpenAiFallback("draftClientFollowUp", err);
     return { draft: deterministicDraft, provider: "deterministic-fallback" };
@@ -1256,6 +1419,7 @@ export async function generateConciergeReply(input: {
     const completion = await client.chat.completions.create({
       model: getModelName(),
       temperature: 0.35,
+      max_tokens: OPENAI_MAX_TOKENS.conciergeReply,
       messages: [
         {
           role: "system",
