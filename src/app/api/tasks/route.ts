@@ -11,7 +11,7 @@ import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response"
 import { PRIVATE_NO_STORE_HEADERS } from "@/lib/security/headers";
 import { toSafeErrorMessage } from "@/lib/security/api-errors";
 
-const TASK_POST_KNOWN_ERRORS = ["Client not found."] as const;
+const TASK_POST_KNOWN_ERRORS = ["Client not found.", "Invalid due date."] as const;
 const TASK_PATCH_KNOWN_ERRORS = [
   "Unable to read the existing record. Please try again.",
 ] as const;
