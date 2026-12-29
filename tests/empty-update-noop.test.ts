@@ -43,6 +43,7 @@ const base = createSupabaseWriteMock();
 let calls: Call[] = [];
 let missing = false;
 let failTarget: string | null = null;
+let failReadTarget: string | null = null;
 
 const existing = {
   id: ID,
@@ -85,6 +86,8 @@ holder.client = {
       calls.push({ ...call });
       let result: MockResult;
       if (call.operation !== "select" && failTarget === call.table) {
+        result = { data: null, error: injectedError() };
+      } else if (call.operation === "select" && failReadTarget === call.table) {
         result = { data: null, error: injectedError() };
       } else if (call.operation !== "select" && call.operation !== "upsert" && isEmpty(call.payload)) {
         // Model an empty update that does not succeed, as a blocked property write would.
@@ -193,6 +196,7 @@ beforeEach(() => {
   calls = [];
   missing = false;
   failTarget = null;
+  failReadTarget = null;
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -210,7 +214,7 @@ describe("empty Supabase update patches", () => {
         : { id: ID, notes: "Existing notes", updated_at: existing.updated_at });
       const reads = calls.filter((call) => call.table === c.table && call.operation === "select" && call.selected === c.selected);
       expect(reads.length).toBeGreaterThan(0);
-      if (c.table !== "properties") expect(reads[0].filters).toEqual([["id", ID]]);
+      expect(reads[0].filters).toEqual([["id", ID]]);
       if (c.table === "commissions") {
         expect(result).toMatchObject({ client_name: "Joined client", property_name: "Existing property" });
       }
@@ -221,6 +225,28 @@ describe("empty Supabase update patches", () => {
         const result = await c.run({ ...Object.fromEntries(Object.keys(c.change).map((k) => [k, undefined])) });
         expect(writes()).toEqual([]);
         expect(result).toMatchObject({ id: ID, notes: "Existing notes" });
+      });
+    }
+
+
+    it("throws when the empty-patch read fails, without treating it as missing", async () => {
+      failReadTarget = c.table;
+      const error = await c.run(c.empty).then(() => undefined, (e) => e);
+      expect(error).toBeInstanceOf(Error);
+      expect(String(error?.message ?? "")).not.toContain(MARKER);
+      expect(writes()).toEqual([]);
+    });
+
+    if (c.patchObject) {
+      it("route returns non-2xx, not 404, when the empty-patch read fails, without leaking the database text", async () => {
+        failReadTarget = c.table;
+        const response = await send(c, c.routeEmpty);
+        const text = await response.text();
+        expect(writes()).toEqual([]);
+        expect(response.status).toBeGreaterThanOrEqual(400);
+        expect(response.status).not.toBe(404);
+        expect(response.status).toBeLessThan(600);
+        expect(text).not.toContain(MARKER);
       });
     }
 

@@ -288,11 +288,16 @@ export async function updateCommissionRecord(
     const supabase = await createSupabaseServerClient();
     if (!supabase) return null;
 
-    const { data: current } = await supabase
+    const { data: current, error: currentError } = await supabase
       .from("commissions")
       .select("invoice_sent_at, paid_at")
       .eq("id", commissionId)
       .maybeSingle();
+
+    if (currentError) {
+      console.error("Supabase read failed on commissions", currentError);
+      throw new Error("Unable to read the existing record. Please try again.");
+    }
 
     if (!current) return null;
 
