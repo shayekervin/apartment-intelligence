@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { withAnonDb, withSystemAuthDb, withTenantDb } from "@/lib/db";
+import { withAnonDb, withTenantDb } from "@/lib/db";
 import {
   createSupabaseServerClient,
   isSupabaseServerConfigured,
@@ -457,7 +457,7 @@ export async function getPublicComparisonByShareToken(
   const propIds = (rpcRes.raw_items ?? []).map((i) => i.property_id);
   const hydrated =
     propIds.length > 0
-      ? await withSystemAuthDb((tx) =>
+      ? await withAnonDb((tx) =>
           hydratePropertiesFromExecutor(tx, { propertyIds: propIds })
         )
       : [];
