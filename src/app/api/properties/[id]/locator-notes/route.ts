@@ -6,6 +6,10 @@ import {
 } from "@/lib/services/properties";
 import { locatorNotesUpdateSchema } from "@/lib/validations/schemas";
 import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
+import {
+  intakeAdminDeniedResponse,
+  requireIntakeAdmin,
+} from "@/lib/auth/intake-admin";
 
 export async function PUT(
   request: Request,
@@ -15,6 +19,9 @@ export async function PUT(
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  // Shared catalog writes go through the server-side intake-admin boundary.
+  const guard = await requireIntakeAdmin();
+  if (!guard.ok) return intakeAdminDeniedResponse(guard.status);
   const { id } = await context.params;
 
   try {
@@ -31,7 +38,7 @@ export async function PUT(
       );
     }
 
-    await upsertPropertyLocatorNotes(session.authUserId, id, parsed.data);
+    await upsertPropertyLocatorNotes(session.authUserId, id, parsed.data, guard.db);
     const property = await getPropertyByIdForAgent(session.authUserId, id);
     return NextResponse.json({ property });
   } catch (err) {

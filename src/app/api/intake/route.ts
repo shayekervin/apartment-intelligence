@@ -1,5 +1,6 @@
 import { getCurrentAgentSession } from "@/lib/auth/service";
-import { intake, canManage } from "@/lib/intake/server";
+import { intake } from "@/lib/intake/server";
+import { requireIntakeAdmin } from "@/lib/auth/intake-admin";
 import { normalize, maxBytes, type Config } from "@/lib/intake/normalize";
 import { z } from "zod";
 export const dynamic = "force-dynamic";
@@ -73,8 +74,18 @@ export async function POST(request: Request) {
   const origin = request.headers.get("origin");
   if (!origin || new URL(origin).host !== request.headers.get("host"))
     return denied();
-  const user = (await getCurrentAgentSession())?.authUserId;
-  if (!user || !(await canManage(user))) return denied();
+  if (!(await getCurrentAgentSession()))
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  // Intake review goes through the server-side intake-admin boundary.
+  const guard = await requireIntakeAdmin();
+  if (!guard.ok) {
+    if (guard.status === 503)
+      return Response.json({ error: "Service unavailable." }, { status: 503 });
+    if (guard.status === 401)
+      return Response.json({ error: "Unauthorized" }, { status: 401 });
+    return denied();
+  }
+  const user = guard.authUserId;
   try {
     if (Number(request.headers.get("content-length")) > maxBytes + 10000)
       throw Error();
@@ -91,13 +102,13 @@ export async function POST(request: Request) {
         !/[.](csv|json)$/i.test(file.name)
       )
         throw Error();
-      const config = await intake<Config>(user, "config", { provider });
+      const config = await intake<Config>(user, "config", { provider }, guard.db);
       const rows = normalize(
         await file.text(),
         file.name.toLowerCase().endsWith(".csv") ? "csv" : "json",
         config,
       );
-      return Response.json(await intake(user, "import", { provider, rows }));
+      return Response.json(await intake(user, "import", { provider, rows }, guard.db));
     }
     const parsed = requestSchema.parse(await request.json());
     return Response.json(
@@ -107,6 +118,7 @@ export async function POST(request: Request) {
         parsed.action === "rentcast" || parsed.action === "inventory"
           ? parsed.query
           : parsed,
+        guard.db,
       ),
     );
   } catch {

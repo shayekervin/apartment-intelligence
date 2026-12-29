@@ -6,6 +6,10 @@ import {
 } from "@/lib/services/properties";
 import { propertyCreateSchema } from "@/lib/validations/schemas";
 import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
+import {
+  intakeAdminDeniedResponse,
+  requireIntakeAdmin,
+} from "@/lib/auth/intake-admin";
 
 export async function GET(
   _request: Request,
@@ -31,6 +35,9 @@ export async function PATCH(
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  // Shared catalog writes go through the server-side intake-admin boundary.
+  const guard = await requireIntakeAdmin();
+  if (!guard.ok) return intakeAdminDeniedResponse(guard.status);
   const { id } = await context.params;
 
   try {
@@ -46,7 +53,7 @@ export async function PATCH(
       ...parsed.data,
       website_url:
         parsed.data.website_url === "" ? null : parsed.data.website_url,
-    });
+    }, guard.db);
     if (!updated) {
       return NextResponse.json({ error: "Property not found." }, { status: 404 });
     }

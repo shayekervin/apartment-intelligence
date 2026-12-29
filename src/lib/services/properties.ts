@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { withAnonDb, withTenantDb, type SqlExecutor } from "@/lib/db";
+import { withAnonDb, withSystemAuthDb, withTenantDb, type SqlExecutor } from "@/lib/db";
+import type { CatalogAdminDb } from "@/lib/auth/intake-admin";
 import {
   createSupabaseServerClient,
   isSupabaseServerConfigured,
@@ -396,6 +397,21 @@ export async function getPropertyByIdForAgent(
   return list[0] ?? null;
 }
 
+/**
+ * Local PGlite write context. Without the admin boundary the write runs as
+ * `authenticated` (unchanged). With "local-admin" (only after the intake-admin
+ * guard passed) it runs in the owner/system context, the local equivalent of
+ * the service role.
+ */
+function localCatalogWrite<T>(
+  authUserId: string,
+  adminDb: CatalogAdminDb | undefined,
+  callback: (tx: SqlExecutor) => Promise<T>
+): Promise<T> {
+  if (adminDb === "local-admin") return withSystemAuthDb(callback);
+  return withTenantDb(authUserId, callback);
+}
+
 export async function upsertPropertyLocatorNotes(
   authUserId: string,
   propertyId: string,
@@ -417,10 +433,14 @@ export async function upsertPropertyLocatorNotes(
     background_conditions?: string | null;
     accepts_co_signers?: boolean;
     restricted_dog_breeds?: string | null;
-  }
+  },
+  adminDb?: CatalogAdminDb
 ): Promise<PropertyLocatorNotesRecord> {
   if (isSupabaseServerConfigured()) {
-    const supabase = await createSupabaseServerClient();
+    const supabase =
+      adminDb && adminDb !== "local-admin"
+        ? adminDb
+        : await createSupabaseServerClient();
     if (!supabase) throw new Error("Supabase client unavailable.");
     const { data } = assertSupabaseWrite(await supabase
       .from("property_locator_notes")
@@ -456,7 +476,7 @@ export async function upsertPropertyLocatorNotes(
     return data as PropertyLocatorNotesRecord;
   }
 
-  return withTenantDb(authUserId, async (tx) => {
+  return localCatalogWrite(authUserId, adminDb, async (tx) => {
     const res = await tx.query<PropertyLocatorNotesRecord>(
       `INSERT INTO public.property_locator_notes (
          property_id, management_company, send_commission_pct, escort_commission_pct,
@@ -532,13 +552,17 @@ export async function createSharedProperty(
     source_type?: PropertySourceRecord["source_type"];
     verification_status?: VerificationStatus;
     verification_notes?: string | null;
-  }
+  },
+  adminDb?: CatalogAdminDb
 ): Promise<PropertyWithIntelligence> {
   const baseSlug = slugify(`${input.property_name}-${input.city}`);
   const uniqueSlug = `${baseSlug}-${Math.random().toString(36).slice(2, 6)}`;
 
   if (isSupabaseServerConfigured()) {
-    const supabase = await createSupabaseServerClient();
+    const supabase =
+      adminDb && adminDb !== "local-admin"
+        ? adminDb
+        : await createSupabaseServerClient();
     if (!supabase) throw new Error("Supabase client unavailable.");
 
     const { data: createdRow } = assertSupabaseWrite(await supabase
@@ -583,7 +607,7 @@ export async function createSharedProperty(
     return reloaded;
   }
 
-  const propId = await withTenantDb(authUserId, async (tx) => {
+  const propId = await localCatalogWrite(authUserId, adminDb, async (tx) => {
     const res = await tx.query<{ id: string }>(
       `INSERT INTO public.properties (
          property_name, slug, address, city, state, postal_code, neighborhood,
@@ -653,10 +677,14 @@ export async function updateSharedProperty(
     parking_information: string | null;
     amenities: string[];
     property_status: PropertyStatus;
-  }>
+  }>,
+  adminDb?: CatalogAdminDb
 ): Promise<PropertyWithIntelligence | null> {
   if (isSupabaseServerConfigured()) {
-    const supabase = await createSupabaseServerClient();
+    const supabase =
+      adminDb && adminDb !== "local-admin"
+        ? adminDb
+        : await createSupabaseServerClient();
     if (!supabase) return null;
     const patch: Record<string, unknown> = {};
     if (updates.property_name !== undefined)
@@ -688,7 +716,7 @@ export async function updateSharedProperty(
     return getPropertyByIdForAgent(authUserId, propertyId);
   }
 
-  await withTenantDb(authUserId, async (tx) => {
+  await localCatalogWrite(authUserId, adminDb, async (tx) => {
     const curRes = await tx.query<RawPropertyRow>(
       "SELECT * FROM public.properties WHERE id = $1 LIMIT 1",
       [propertyId]
@@ -755,10 +783,14 @@ export async function addFloorPlanToProperty(
     pricing_min?: number | null;
     pricing_max?: number | null;
     availability_status?: FloorPlanRecord["availability_status"];
-  }
+  },
+  adminDb?: CatalogAdminDb
 ): Promise<FloorPlanRecord> {
   if (isSupabaseServerConfigured()) {
-    const supabase = await createSupabaseServerClient();
+    const supabase =
+      adminDb && adminDb !== "local-admin"
+        ? adminDb
+        : await createSupabaseServerClient();
     if (!supabase) throw new Error("Supabase client unavailable.");
     const { data } = assertSupabaseWrite(await supabase
       .from("floor_plans")
@@ -784,7 +816,7 @@ export async function addFloorPlanToProperty(
     };
   }
 
-  return withTenantDb(authUserId, async (tx) => {
+  return localCatalogWrite(authUserId, adminDb, async (tx) => {
     const res = await tx.query<FloorPlanRecord>(
       `INSERT INTO public.floor_plans (
          property_id, floor_plan_name, bedrooms, bathrooms, square_feet,
@@ -820,10 +852,14 @@ export async function recordPropertyVerificationAndPricing(
     source_type: PropertySourceRecord["source_type"];
     source_url?: string | null;
     verification_notes?: string | null;
-  }
+  },
+  adminDb?: CatalogAdminDb
 ): Promise<PropertyWithIntelligence | null> {
   if (isSupabaseServerConfigured()) {
-    const supabase = await createSupabaseServerClient();
+    const supabase =
+      adminDb && adminDb !== "local-admin"
+        ? adminDb
+        : await createSupabaseServerClient();
     if (!supabase) return null;
 
     const { data: srcRow } = assertSupabaseWrite(await supabase
@@ -866,7 +902,7 @@ export async function recordPropertyVerificationAndPricing(
     return getPropertyByIdForAgent(authUserId, propertyId);
   }
 
-  await withTenantDb(authUserId, async (tx) => {
+  await localCatalogWrite(authUserId, adminDb, async (tx) => {
     const srcRes = await tx.query<{ id: string }>(
       `INSERT INTO public.property_sources (
          property_id, source_name, source_url, source_type, verification_notes,

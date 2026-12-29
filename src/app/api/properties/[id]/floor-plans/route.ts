@@ -3,6 +3,10 @@ import { getCurrentAgentSession } from "@/lib/auth/service";
 import { addFloorPlanToProperty } from "@/lib/services/properties";
 import { floorPlanCreateSchema } from "@/lib/validations/schemas";
 import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
+import {
+  intakeAdminDeniedResponse,
+  requireIntakeAdmin,
+} from "@/lib/auth/intake-admin";
 
 export async function POST(
   request: Request,
@@ -12,6 +16,9 @@ export async function POST(
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  // Shared catalog writes go through the server-side intake-admin boundary.
+  const guard = await requireIntakeAdmin();
+  if (!guard.ok) return intakeAdminDeniedResponse(guard.status);
   const { id } = await context.params;
   try {
     const body = await request.json();
@@ -25,7 +32,8 @@ export async function POST(
     const floorPlan = await addFloorPlanToProperty(
       session.authUserId,
       id,
-      parsed.data
+      parsed.data,
+      guard.db
     );
     return NextResponse.json({ floorPlan }, { status: 201 });
   } catch (err) {
