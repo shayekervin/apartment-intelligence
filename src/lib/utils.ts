@@ -25,9 +25,13 @@ export function formatCurrency(amount: number | null | undefined): string {
   }).format(amount);
 }
 
+const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
 export function formatDateShort(dateInput: string | null | undefined): string {
   if (!dateInput) return "—";
-  const parsed = new Date(dateInput);
+  const trimmed = dateInput.trim();
+  if (!trimmed) return "—";
+  const parsed = new Date(trimmed);
   if (Number.isNaN(parsed.getTime())) {
     return dateInput;
   }
@@ -35,6 +39,7 @@ export function formatDateShort(dateInput: string | null | undefined): string {
     month: "short",
     day: "numeric",
     year: "numeric",
+    timeZone: DATE_ONLY_PATTERN.test(trimmed) ? "UTC" : "America/Chicago",
   });
 }
 

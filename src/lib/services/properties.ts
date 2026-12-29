@@ -188,6 +188,10 @@ function assembleHydratedProperties(
   });
 }
 
+function escapeIlikeLiteral(value: string): string {
+  return value.replace(/[\\%_]/g, "\\$&");
+}
+
 export async function hydratePropertiesFromSupabase(
   supabase: SupabaseClient,
   options?: {
@@ -224,15 +228,22 @@ export async function hydratePropertiesFromSupabase(
       .order("city").order("property_name").order("id");
     if (options?.propertyId) q = q.eq("id", options.propertyId);
     if (options?.propertyIds?.length) q = q.in("id", options.propertyIds);
-    if (options?.city && options.city !== "ALL") q = q.ilike("city", options.city);
+    if (options?.city && options.city !== "ALL") {
+      q = q.ilike("city", escapeIlikeLiteral(options.city));
+    }
     if (options?.onlyActive) {
       q = q.in("property_status", ["ACTIVE", "LEASE_UP"]).eq("is_demo_seed", false);
     }
     return q.range(start, end);
   });
+  const targetCity =
+    options?.city && options.city !== "ALL" ? options.city.toLowerCase() : null;
+  const filteredProps = targetCity
+    ? props.filter((p) => (p.city ?? "").toLowerCase() === targetCity)
+    : props;
   const result: PropertyWithIntelligence[] = [];
-  for (let i = 0; i < props.length; i += 100) {
-    const group = props.slice(i, i + 100);
+  for (let i = 0; i < filteredProps.length; i += 100) {
+    const group = filteredProps.slice(i, i + 100);
     const ids = group.map((p) => p.id);
     const related = (table: string) => supabase.from(table).select("*").in("property_id", ids);
     const [plans, sources, pricing, notes] = await Promise.all([

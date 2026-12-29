@@ -66,26 +66,58 @@ async function applyMigrations(pg: PGlite): Promise<void> {
 
 export async function getPgDatabase(): Promise<PGlite> {
   if (!globalThis.__paiPglitePromise) {
-    globalThis.__paiPglitePromise = (async () => {
-      const dataDir = resolveDataDir();
-      const pg =
-        dataDir === "memory://" ? await PGlite.create() : await PGlite.create(dataDir);
-      await applyMigrations(pg);
-      return pg;
-    })();
+    let initPromise: Promise<PGlite>;
+    initPromise = Promise.resolve().then(async () => {
+      let pg: PGlite | undefined;
+      try {
+        const dataDir = resolveDataDir();
+        pg =
+          dataDir === "memory://"
+            ? await PGlite.create()
+            : await PGlite.create(dataDir);
+        await applyMigrations(pg);
+        return pg;
+      } catch (err) {
+        if (pg) {
+          await pg.close().catch(() => undefined);
+        }
+        if (globalThis.__paiPglitePromise === initPromise) {
+          globalThis.__paiPglitePromise = undefined;
+        }
+        throw err;
+      }
+    });
+    globalThis.__paiPglitePromise = initPromise;
   }
   return globalThis.__paiPglitePromise;
+}
+
+async function drainDbQueue(): Promise<void> {
+  while (globalThis.__paiDbQueue) {
+    const pendingQueue = globalThis.__paiDbQueue;
+    await pendingQueue.catch(() => undefined);
+    if (globalThis.__paiDbQueue === pendingQueue) {
+      globalThis.__paiDbQueue = undefined;
+    }
+  }
 }
 
 /**
  * Resets the singleton connection (used exclusively by isolated test suites).
  */
 export async function resetPgDatabaseForTests(): Promise<void> {
-  if (globalThis.__paiPglitePromise) {
-    const pg = await globalThis.__paiPglitePromise;
-    await pg.close();
-    globalThis.__paiPglitePromise = undefined;
-    globalThis.__paiDbQueue = undefined;
+  await drainDbQueue();
+
+  const pendingDb = globalThis.__paiPglitePromise;
+  globalThis.__paiPglitePromise = undefined;
+  if (pendingDb) {
+    try {
+      const pg = await pendingDb;
+      await drainDbQueue();
+      await pg.close();
+    } catch {
+      // Initialization failed; nothing to close.
+    }
   }
 }
 
