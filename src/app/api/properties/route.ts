@@ -5,6 +5,7 @@ import {
   listSharedPropertiesForAgent,
 } from "@/lib/services/properties";
 import { propertyCreateSchema } from "@/lib/validations/schemas";
+import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
 
 export async function GET(request: Request) {
   const session = await getCurrentAgentSession();
@@ -43,6 +44,9 @@ export async function POST(request: Request) {
     });
     return NextResponse.json({ property }, { status: 201 });
   } catch (err) {
+    const writeErrorResponse = supabaseWriteErrorResponse(err);
+    if (writeErrorResponse) return writeErrorResponse;
+
     const message =
       err instanceof Error ? err.message : "Failed to create property.";
     return NextResponse.json({ error: message }, { status: 400 });

@@ -6,6 +6,8 @@ import {
   updateTourRecord,
 } from "@/lib/services/crm";
 import { tourCreateSchema, tourUpdateSchema } from "@/lib/validations/schemas";
+import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
+import { SupabaseWriteError } from "@/lib/supabase/write-error";
 
 export async function GET() {
   const session = await getCurrentAgentSession();
@@ -37,7 +39,10 @@ export async function POST(request: Request) {
     );
     return NextResponse.json({ tour }, { status: 201 });
   } catch (err) {
-    if(err instanceof Error && err.message.includes("tours_confirmed_slot")) return NextResponse.json({error:"You already have a confirmed tour at that time."},{status:409});
+    if((err instanceof SupabaseWriteError && err.conflict === "tours_confirmed_slot") || (err instanceof Error && err.message.includes("tours_confirmed_slot"))) return NextResponse.json({error:"You already have a confirmed tour at that time."},{status:409});
+    const writeErrorResponse = supabaseWriteErrorResponse(err);
+    if (writeErrorResponse) return writeErrorResponse;
+
     const message =
       err instanceof Error ? err.message : "Failed to schedule tour.";
     return NextResponse.json({ error: message }, { status: 400 });
@@ -65,7 +70,10 @@ export async function PATCH(request: Request) {
     }
     return NextResponse.json({ tour });
   } catch (err) {
-    if(err instanceof Error && err.message.includes("tours_confirmed_slot")) return NextResponse.json({error:"You already have a confirmed tour at that time."},{status:409});
+    if((err instanceof SupabaseWriteError && err.conflict === "tours_confirmed_slot") || (err instanceof Error && err.message.includes("tours_confirmed_slot"))) return NextResponse.json({error:"You already have a confirmed tour at that time."},{status:409});
+    const writeErrorResponse = supabaseWriteErrorResponse(err);
+    if (writeErrorResponse) return writeErrorResponse;
+
     const message =
       err instanceof Error ? err.message : "Failed to update tour.";
     return NextResponse.json({ error: message }, { status: 400 });

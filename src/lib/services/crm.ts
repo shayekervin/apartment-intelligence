@@ -22,6 +22,7 @@ import type {
   TourRecord,
   TourStatus,
 } from "@/types/domain";
+import { assertSupabaseUpdateMatched, assertSupabaseWrite } from "@/lib/supabase/write-error";
 
 export interface ListClientsOptions {
   search?: string;
@@ -123,7 +124,7 @@ export async function createClientRecord(
     const supabase = await createSupabaseServerClient();
     if (!supabase) throw new Error("Supabase client unavailable.");
 
-    const { data: client, error } = await supabase
+    const { data: client } = assertSupabaseWrite(await supabase
       .from("clients")
       .insert({
         agent_id: agentId,
@@ -140,13 +141,13 @@ export async function createClientRecord(
         notes: input.notes?.trim() || null,
       })
       .select("*")
-      .single();
+      .single(), "insert", "clients");
 
-    if (error || !client) {
-      throw new Error(error?.message || "Failed to create client.");
+    if (!client) {
+      throw new Error("Failed to create client.");
     }
 
-    await supabase.from("renter_preferences").upsert(
+    assertSupabaseWrite(await supabase.from("renter_preferences").upsert(
       {
         client_id: client.id,
         agent_id: agentId,
@@ -159,9 +160,9 @@ export async function createClientRecord(
         additional_requirements: input.notes?.trim() || null,
       },
       { onConflict: "client_id" }
-    );
+    ), "upsert", "renter_preferences");
 
-    await supabase.from("leads").insert({
+    assertSupabaseWrite(await supabase.from("leads").insert({
       agent_id: agentId,
       client_id: client.id,
       source: "MANUAL",
@@ -169,15 +170,15 @@ export async function createClientRecord(
       consent_status: "GRANTED",
       consent_text: "Agent direct CRM entry",
       intake_transcript: input.notes?.trim() || "Manual CRM client entry",
-    });
+    }), "insert", "leads");
 
     if (input.notes?.trim()) {
-      await supabase.from("interactions").insert({
+      assertSupabaseWrite(await supabase.from("interactions").insert({
         agent_id: agentId,
         client_id: client.id,
         interaction_type: "NOTE",
         content: input.notes.trim(),
-      });
+      }), "insert", "interactions");
     }
 
     return client as ClientRecord;
@@ -507,16 +508,16 @@ export async function ensureLeaseRenewalTask(
       .limit(1);
 
     if (existing && existing.length > 0) {
-      const { data: updated } = await supabase
+      const { data: updated } = assertSupabaseWrite(await supabase
         .from("tasks")
         .update({ due_date: dueIso, description: taskDesc })
         .eq("id", existing[0].id)
         .select("*")
-        .single();
+        .single(), "update", "tasks");
       return (updated as TaskRecord) ?? null;
     }
 
-    const { data: inserted } = await supabase
+    const { data: inserted } = assertSupabaseWrite(await supabase
       .from("tasks")
       .insert({
         agent_id: agentId,
@@ -527,7 +528,7 @@ export async function ensureLeaseRenewalTask(
         status: "PENDING",
       })
       .select("*")
-      .single();
+      .single(), "insert", "tasks");
     return (inserted as TaskRecord) ?? null;
   }
 
@@ -626,12 +627,12 @@ export async function updateClientRecord(
     if (updates.renewal_reminder_sent !== undefined)
       patch.renewal_reminder_sent = updates.renewal_reminder_sent;
 
-    const { data } = await supabase
+    const { data } = assertSupabaseWrite(await supabase
       .from("clients")
       .update(patch)
       .eq("id", clientId)
       .select("*")
-      .maybeSingle();
+      .maybeSingle(), "update", "clients");
     updatedClient = (data as ClientRecord) ?? null;
   } else {
     updatedClient = await withTenantDb(authUserId, async (tx) => {
@@ -747,13 +748,11 @@ export async function deleteClientSafely(
           "Archive the client before permanently deleting to prevent accidental data loss.",
       };
     }
-    const { error } = await supabase
+    assertSupabaseWrite(await supabase
       .from("clients")
       .delete()
-      .eq("id", clientId);
-    if (error) {
-      return { deleted: false, reason: error.message };
-    }
+      .eq("id", clientId), "delete", "clients");
+
     return { deleted: true };
   }
 
@@ -788,7 +787,7 @@ export async function upsertRenterPreferences(
     const supabase = await createSupabaseServerClient();
     if (!supabase) throw new Error("Supabase client unavailable.");
 
-    const { data, error } = await supabase
+    const { data } = assertSupabaseWrite(await supabase
       .from("renter_preferences")
       .upsert(
         {
@@ -812,10 +811,10 @@ export async function upsertRenterPreferences(
         { onConflict: "client_id" }
       )
       .select("*")
-      .single();
+      .single(), "upsert", "renter_preferences");
 
-    if (error || !data) {
-      throw new Error(error?.message || "Client not found or access denied.");
+    if (!data) {
+      throw new Error("Client not found or access denied.");
     }
 
     const locations = [
@@ -834,7 +833,7 @@ export async function upsertRenterPreferences(
     if (locations.length > 0) clientSync.preferred_locations = locations;
 
     if (Object.keys(clientSync).length > 0) {
-      await supabase.from("clients").update(clientSync).eq("id", clientId);
+      assertSupabaseUpdateMatched(await supabase.from("clients").update(clientSync).eq("id", clientId).select("id"), "clients");
     }
 
     return data as RenterPreferencesRecord;
@@ -967,7 +966,7 @@ export async function addInteractionRecord(
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (!supabase) throw new Error("Supabase client unavailable.");
-    const { data, error } = await supabase
+    const { data } = assertSupabaseWrite(await supabase
       .from("interactions")
       .insert({
         agent_id: agentId,
@@ -976,9 +975,9 @@ export async function addInteractionRecord(
         content: input.content.trim(),
       })
       .select("*")
-      .single();
-    if (error || !data) {
-      throw new Error(error?.message || "Failed to save interaction.");
+      .single(), "insert", "interactions");
+    if (!data) {
+      throw new Error("Failed to save interaction.");
     }
     return data as InteractionRecord;
   }
@@ -1089,7 +1088,7 @@ export async function updateLeadStatus(
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (!supabase) return null;
-    const { data } = await supabase.from("leads").update({ status }).eq("id",leadId).select("id,status").maybeSingle();
+    const { data } = assertSupabaseWrite(await supabase.from("leads").update({ status }).eq("id",leadId).select("id,status").maybeSingle(), "update", "leads");
     return data as Pick<LeadRecord,"id"|"status"> | null;
   }
   return withTenantDb(authUserId, async tx => {
@@ -1159,7 +1158,7 @@ export async function createTaskRecord(
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (!supabase) throw new Error("Supabase client unavailable.");
-    const { data, error } = await supabase
+    const { data } = assertSupabaseWrite(await supabase
       .from("tasks")
       .insert({
         agent_id: agentId,
@@ -1170,9 +1169,9 @@ export async function createTaskRecord(
         status: input.status || "PENDING",
       })
       .select("*")
-      .single();
-    if (error || !data) {
-      throw new Error(error?.message || "Failed to create task.");
+      .single(), "insert", "tasks");
+    if (!data) {
+      throw new Error("Failed to create task.");
     }
     return data as TaskRecord;
   }
@@ -1203,12 +1202,12 @@ export async function updateTaskStatus(
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (!supabase) return null;
-    const { data } = await supabase
+    const { data } = assertSupabaseWrite(await supabase
       .from("tasks")
       .update({ status })
       .eq("id", taskId)
       .select("*")
-      .maybeSingle();
+      .maybeSingle(), "update", "tasks");
     return (data as TaskRecord) ?? null;
   }
 
@@ -1278,7 +1277,7 @@ export async function createTourRecord(
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (!supabase) throw new Error("Supabase client unavailable.");
-    const { data: tour, error } = await supabase
+    const { data: tour } = assertSupabaseWrite(await supabase
       .from("tours")
       .insert({
         agent_id: agentId,
@@ -1295,17 +1294,17 @@ export async function createTourRecord(
         leasing_contact_phone: input.leasing_contact_phone?.trim() || null,
       })
       .select("*")
-      .single();
-    if (error || !tour) {
-      throw new Error(error?.message || "Failed to schedule tour.");
+      .single(), "insert", "tours");
+    if (!tour) {
+      throw new Error("Failed to schedule tour.");
     }
 
-    await supabase.from("interactions").insert({
+    assertSupabaseWrite(await supabase.from("interactions").insert({
       agent_id: agentId,
       client_id: input.client_id,
       interaction_type: "TOUR_UPDATE",
       content: eventText,
-    });
+    }), "insert", "interactions");
 
     return tour as TourRecord;
   }
@@ -1380,13 +1379,13 @@ export async function updateTourRecord(
       patch.leasing_contact_phone = updates.leasing_contact_phone?.trim() || null;
     if (updates.notes !== undefined) patch.notes = updates.notes?.trim() || null;
 
-    const { data,error } = await supabase
+    const { data } = assertSupabaseWrite(await supabase
       .from("tours")
       .update(patch)
       .eq("id", tourId)
       .select("*")
-      .maybeSingle();
-    if (error) throw Error(error.message);
+      .maybeSingle(), "update", "tours");
+
     return (data as TourRecord) ?? null;
   }
 

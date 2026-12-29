@@ -8,6 +8,7 @@ import {
   generateFollowUpQuestions,
 } from "@/lib/services/ai-locator";
 import { extractedPreferencesSchema } from "@/lib/validations/schemas";
+import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
 
 const searchPostSchema = z.object({
   mode: z.enum(["extract_only", "execute_search"]).default("execute_search"),
@@ -69,6 +70,9 @@ export async function POST(request: Request) {
 
     return NextResponse.json(result);
   } catch (err) {
+    const writeErrorResponse = supabaseWriteErrorResponse(err);
+    if (writeErrorResponse) return writeErrorResponse;
+
     const message =
       err instanceof Error ? err.message : "Failed to run AI apartment search.";
     return NextResponse.json({ error: message }, { status: 400 });

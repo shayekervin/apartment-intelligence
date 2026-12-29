@@ -9,6 +9,8 @@ import {
   commissionCreateSchema,
   commissionUpdateSchema,
 } from "@/lib/validations/schemas";
+import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
+import { SupabaseWriteError } from "@/lib/supabase/write-error";
 
 export async function GET() {
   const session = await getCurrentAgentSession();
@@ -40,7 +42,10 @@ export async function POST(request: Request) {
     );
     return NextResponse.json({ commission }, { status: 201 });
   } catch (err) {
-    if(err instanceof Error && err.message.includes("commissions_one_per_tour")) return NextResponse.json({error:"This tour already has a commission. Refresh the ledger."},{status:409});
+    if((err instanceof SupabaseWriteError && err.conflict === "commissions_one_per_tour") || (err instanceof Error && err.message.includes("commissions_one_per_tour"))) return NextResponse.json({error:"This tour already has a commission. Refresh the ledger."},{status:409});
+    const writeErrorResponse = supabaseWriteErrorResponse(err);
+    if (writeErrorResponse) return writeErrorResponse;
+
     const message =
       err instanceof Error ? err.message : "Failed to save commission.";
     return NextResponse.json({ error: message }, { status: 400 });
@@ -75,7 +80,10 @@ export async function PATCH(request: Request) {
     }
     return NextResponse.json({ commission });
   } catch (err) {
-    if(err instanceof Error && err.message.includes("commissions_one_per_tour")) return NextResponse.json({error:"This tour already has a commission. Refresh the ledger."},{status:409});
+    if((err instanceof SupabaseWriteError && err.conflict === "commissions_one_per_tour") || (err instanceof Error && err.message.includes("commissions_one_per_tour"))) return NextResponse.json({error:"This tour already has a commission. Refresh the ledger."},{status:409});
+    const writeErrorResponse = supabaseWriteErrorResponse(err);
+    if (writeErrorResponse) return writeErrorResponse;
+
     const message =
       err instanceof Error ? err.message : "Failed to update commission.";
     return NextResponse.json({ error: message }, { status: 400 });

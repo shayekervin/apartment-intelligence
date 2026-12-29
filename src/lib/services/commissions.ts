@@ -9,6 +9,7 @@ import type {
   CommissionStatus,
 } from "@/types/domain";
 import { ensureLeaseRenewalTask } from "./crm";
+import { assertSupabaseUpdateMatched, assertSupabaseWrite } from "@/lib/supabase/write-error";
 
 export function calculateCommissionAmounts(input: {
   monthly_rent: number;
@@ -140,7 +141,7 @@ export async function createCommissionRecord(
     const supabase = await createSupabaseServerClient();
     if (!supabase) throw new Error("Supabase client unavailable.");
 
-    const { data, error } = await supabase
+    const { data } = assertSupabaseWrite(await supabase
       .from("commissions")
       .insert({
         agent_id: agentId,
@@ -169,14 +170,14 @@ export async function createCommissionRecord(
         notes: input.notes?.trim() || null,
       })
       .select("*, clients(full_name), properties(property_name)")
-      .single();
+      .single(), "insert", "commissions");
 
-    if (error || !data) {
-      throw new Error(error?.message || "Failed to record commission.");
+    if (!data) {
+      throw new Error("Failed to record commission.");
     }
 
     if (input.client_id) {
-      await supabase
+      assertSupabaseUpdateMatched(await supabase
         .from("clients")
         .update({
           status: "Leased",
@@ -184,7 +185,7 @@ export async function createCommissionRecord(
           ...(moveIn ? { lease_start_date: moveIn } : {}),
           ...(leaseEnd ? { lease_end_date: leaseEnd } : {}),
         })
-        .eq("id", input.client_id);
+        .eq("id", input.client_id).select("id"), "clients");
     }
 
     created = normalizeCommissionRow(data as Record<string, unknown>);
@@ -322,12 +323,12 @@ export async function updateCommissionRecord(
       patch.notes = updates.notes?.trim() || null;
     }
 
-    const { data } = await supabase
+    const { data } = assertSupabaseWrite(await supabase
       .from("commissions")
       .update(patch)
       .eq("id", commissionId)
       .select("*, clients(full_name), properties(property_name)")
-      .maybeSingle();
+      .maybeSingle(), "update", "commissions");
 
     return data ? normalizeCommissionRow(data as Record<string, unknown>) : null;
   }

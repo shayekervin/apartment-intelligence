@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentAgentSession } from "@/lib/auth/service";
 import { addInteractionRecord } from "@/lib/services/crm";
 import { interactionCreateSchema } from "@/lib/validations/schemas";
+import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
 
 export async function POST(request: Request) {
   const session = await getCurrentAgentSession();
@@ -26,6 +27,9 @@ export async function POST(request: Request) {
     );
     return NextResponse.json({ interaction }, { status: 201 });
   } catch (err) {
+    const writeErrorResponse = supabaseWriteErrorResponse(err);
+    if (writeErrorResponse) return writeErrorResponse;
+
     const message =
       err instanceof Error ? err.message : "Failed to save interaction.";
     return NextResponse.json({ error: message }, { status: 400 });

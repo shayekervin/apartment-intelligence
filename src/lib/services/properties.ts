@@ -14,6 +14,7 @@ import type {
   PropertyWithIntelligence,
   VerificationStatus,
 } from "@/types/domain";
+import { assertSupabaseUpdateMatched, assertSupabaseWrite } from "@/lib/supabase/write-error";
 
 interface RawPropertyRow {
   id: string;
@@ -421,7 +422,7 @@ export async function upsertPropertyLocatorNotes(
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (!supabase) throw new Error("Supabase client unavailable.");
-    const { data, error } = await supabase
+    const { data } = assertSupabaseWrite(await supabase
       .from("property_locator_notes")
       .upsert(
         {
@@ -448,9 +449,9 @@ export async function upsertPropertyLocatorNotes(
         { onConflict: "property_id" }
       )
       .select("*")
-      .single();
-    if (error || !data) {
-      throw new Error(error?.message || "Failed to save locator commission notes.");
+      .single(), "upsert", "property_locator_notes");
+    if (!data) {
+      throw new Error("Failed to save locator commission notes.");
     }
     return data as PropertyLocatorNotesRecord;
   }
@@ -540,7 +541,7 @@ export async function createSharedProperty(
     const supabase = await createSupabaseServerClient();
     if (!supabase) throw new Error("Supabase client unavailable.");
 
-    const { data: createdRow, error } = await supabase
+    const { data: createdRow } = assertSupabaseWrite(await supabase
       .from("properties")
       .insert({
         property_name: input.property_name.trim(),
@@ -562,20 +563,20 @@ export async function createSharedProperty(
         is_demo_seed: false,
       })
       .select("id")
-      .single();
+      .single(), "insert", "properties");
 
-    if (error || !createdRow) {
-      throw new Error(error?.message || "Failed to create property.");
+    if (!createdRow) {
+      throw new Error("Failed to create property.");
     }
 
-    await supabase.from("property_sources").insert({
+    assertSupabaseWrite(await supabase.from("property_sources").insert({
       property_id: createdRow.id,
       source_name: input.source_name || "Agent Direct Entry",
       source_url: input.source_url?.trim() || input.website_url?.trim() || null,
       source_type: input.source_type || "MANUAL_ENTRY",
       verification_notes: input.verification_notes?.trim() || null,
       verification_status: input.verification_status || "NEEDS_CONFIRMATION",
-    });
+    }), "insert", "property_sources");
 
     const reloaded = await getPropertyByIdForAgent(authUserId, createdRow.id);
     if (!reloaded) throw new Error("Failed to reload created property.");
@@ -679,7 +680,7 @@ export async function updateSharedProperty(
     if (updates.property_status !== undefined)
       patch.property_status = updates.property_status;
 
-    await supabase.from("properties").update(patch).eq("id", propertyId);
+    assertSupabaseUpdateMatched(await supabase.from("properties").update(patch).eq("id", propertyId).select("id"), "properties");
     return getPropertyByIdForAgent(authUserId, propertyId);
   }
 
@@ -755,7 +756,7 @@ export async function addFloorPlanToProperty(
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (!supabase) throw new Error("Supabase client unavailable.");
-    const { data, error } = await supabase
+    const { data } = assertSupabaseWrite(await supabase
       .from("floor_plans")
       .insert({
         property_id: propertyId,
@@ -768,9 +769,9 @@ export async function addFloorPlanToProperty(
         availability_status: input.availability_status || "AVAILABLE",
       })
       .select("*")
-      .single();
-    if (error || !data) {
-      throw new Error(error?.message || "Failed to add floor plan.");
+      .single(), "insert", "floor_plans");
+    if (!data) {
+      throw new Error("Failed to add floor plan.");
     }
     return {
       ...(data as FloorPlanRecord),
@@ -821,7 +822,7 @@ export async function recordPropertyVerificationAndPricing(
     const supabase = await createSupabaseServerClient();
     if (!supabase) return null;
 
-    const { data: srcRow, error: srcErr } = await supabase
+    const { data: srcRow } = assertSupabaseWrite(await supabase
       .from("property_sources")
       .insert({
         property_id: propertyId,
@@ -833,10 +834,10 @@ export async function recordPropertyVerificationAndPricing(
         verification_status: input.verification_status,
       })
       .select("id")
-      .single();
+      .single(), "insert", "property_sources");
 
-    if (srcErr || !srcRow) {
-      throw new Error(srcErr?.message || "Failed to record source.");
+    if (!srcRow) {
+      throw new Error("Failed to record source.");
     }
 
     if (
@@ -845,7 +846,7 @@ export async function recordPropertyVerificationAndPricing(
       input.special_offer ||
       input.fee_notes
     ) {
-      await supabase.from("property_pricing").insert({
+      assertSupabaseWrite(await supabase.from("property_pricing").insert({
         property_id: propertyId,
         floor_plan_id: input.floor_plan_id || null,
         minimum_price: input.minimum_price ?? null,
@@ -855,7 +856,7 @@ export async function recordPropertyVerificationAndPricing(
         effective_date: new Date().toISOString().slice(0, 10),
         source_id: srcRow.id,
         verification_status: input.verification_status,
-      });
+      }), "insert", "property_pricing");
     }
 
     return getPropertyByIdForAgent(authUserId, propertyId);
