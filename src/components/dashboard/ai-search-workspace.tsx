@@ -32,11 +32,14 @@ import {
   VerificationBadge,
 } from "@/components/ui/primitives";
 import { PageHeader, StatusBanner } from "@/components/ui/workspace-primitives";
+import { formatStretchChipLabel } from "@/lib/config/budget";
 import { cn, formatCurrency, formatDateShort } from "@/lib/utils";
 import type {
   ApartmentMatchResult,
   ClientRecord,
+  CriteriaFieldProvenance,
   ExtractedSearchCriteria,
+  PetsRequired,
   SearchRecord,
 } from "@/types/domain";
 
@@ -70,6 +73,9 @@ export function AiSearchWorkspace({
   const [budgetMax, setBudgetMax] = useState(
     initialCriteria?.budget_max ? String(initialCriteria.budget_max) : ""
   );
+  const [budgetSoft, setBudgetSoft] = useState<number | null>(
+    initialCriteria?.budget_soft ?? null
+  );
   const [bedrooms, setBedrooms] = useState(
     initialCriteria?.bedroom_count !== null &&
       initialCriteria?.bedroom_count !== undefined
@@ -85,11 +91,28 @@ export function AiSearchWorkspace({
   const [parking, setParking] = useState(
     initialCriteria?.parking_requirements || ""
   );
+  const [parkingRequired, setParkingRequired] = useState<boolean | null>(
+    initialCriteria?.parking_required ?? null
+  );
   const [amenities, setAmenities] = useState(
     (initialCriteria?.amenities || []).join(", ")
   );
   const [pets, setPets] = useState(initialCriteria?.pet_requirements || "");
+  const [petsRequired, setPetsRequired] = useState<PetsRequired>(
+    initialCriteria?.pets_required ?? "unknown"
+  );
   const [moveIn, setMoveIn] = useState(initialCriteria?.move_in_date || "");
+  const [moveInMonth, setMoveInMonth] = useState<number | null>(
+    initialCriteria?.move_in_month ?? null
+  );
+  const [moveInYear, setMoveInYear] = useState<number | null>(
+    initialCriteria?.move_in_year ?? null
+  );
+  const [moveInFlexible, setMoveInFlexible] = useState<boolean>(
+    Boolean(initialCriteria?.move_in_flexible)
+  );
+  const [fieldProvenance, setFieldProvenance] =
+    useState<CriteriaFieldProvenance>(initialCriteria?.field_provenance ?? {});
 
   const [showAdvanced, setShowAdvanced] = useState(
     Boolean(
@@ -120,15 +143,22 @@ export function AiSearchWorkspace({
         .filter(Boolean),
       commute_destination: commuteDest.trim() || null,
       budget_max: budgetMax ? Number(budgetMax) : null,
+      budget_soft: budgetSoft,
       bedroom_count: bedrooms !== "" ? Number(bedrooms) : null,
       bathroom_count: bathrooms !== "" ? Number(bathrooms) : null,
       parking_requirements: parking.trim() || null,
+      parking_required: parkingRequired,
       amenities: amenities
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean),
       pet_requirements: pets.trim() || null,
+      pets_required: petsRequired,
       move_in_date: moveIn.trim() || null,
+      move_in_month: moveInMonth,
+      move_in_year: moveInYear,
+      move_in_flexible: moveInFlexible,
+      field_provenance: fieldProvenance,
     };
   }
 
@@ -137,12 +167,19 @@ export function AiSearchWorkspace({
     setNeighborhoods(c.preferred_neighborhoods.join(", "));
     setCommuteDest(c.commute_destination || "");
     setBudgetMax(c.budget_max !== null ? String(c.budget_max) : "");
+    setBudgetSoft(c.budget_soft ?? null);
     setBedrooms(c.bedroom_count !== null ? String(c.bedroom_count) : "");
     setBathrooms(c.bathroom_count !== null ? String(c.bathroom_count) : "");
     setParking(c.parking_requirements || "");
+    setParkingRequired(c.parking_required ?? null);
     setAmenities(c.amenities.join(", "));
     setPets(c.pet_requirements || "");
+    setPetsRequired(c.pets_required ?? "unknown");
     setMoveIn(c.move_in_date || "");
+    setMoveInMonth(c.move_in_month ?? null);
+    setMoveInYear(c.move_in_year ?? null);
+    setMoveInFlexible(Boolean(c.move_in_flexible));
+    setFieldProvenance(c.field_provenance ?? {});
     if (
       c.commute_destination ||
       c.bathroom_count !== null ||
@@ -375,7 +412,10 @@ export function AiSearchWorkspace({
                   type="number"
                   placeholder="1500"
                   value={budgetMax}
-                  onChange={(e) => setBudgetMax(e.target.value)}
+                  onChange={(e) => {
+                    setBudgetMax(e.target.value);
+                    setBudgetSoft(null);
+                  }}
                 />
               </div>
               <div>
@@ -558,6 +598,11 @@ export function AiSearchWorkspace({
                               Has Requirement Mismatch
                             </Badge>
                           )}
+                          {m.is_stretch && m.stretch_over_by != null ? (
+                            <Badge variant="amber">
+                              {formatStretchChipLabel(m.stretch_over_by)}
+                            </Badge>
+                          ) : null}
                           {m.property.locator_notes ? (
                             <Badge variant="slate" className="tabular-nums">
                               Send{" "}

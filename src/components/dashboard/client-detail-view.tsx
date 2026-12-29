@@ -231,6 +231,7 @@ export function ClientDetailView({
           maximum_commute_minutes: commuteMax ? Number(commuteMax) : null,
           budget_min: budgetMin ? Number(budgetMin) : null,
           budget_max: budgetMax ? Number(budgetMax) : null,
+          budget_soft: pref?.budget_soft ?? null,
           bedroom_count: bedrooms !== "" ? Number(bedrooms) : null,
           bathroom_count: bathrooms !== "" ? Number(bathrooms) : null,
           amenities: amenities
@@ -238,10 +239,16 @@ export function ClientDetailView({
             .map((s) => s.trim())
             .filter(Boolean),
           parking_requirements: parking || null,
+          parking_required: pref?.parking_required ?? null,
           pet_requirements: pets || null,
+          pets_required: pref?.pets_required ?? "unknown",
           lifestyle_preferences: pref?.lifestyle_preferences ?? null,
           move_in_date: moveIn || null,
+          move_in_month: pref?.move_in_month ?? null,
+          move_in_year: pref?.move_in_year ?? null,
+          move_in_flexible: pref?.move_in_flexible ?? false,
           additional_requirements: additional || null,
+          field_provenance: pref?.field_provenance ?? {},
         }),
       });
       if (res.ok) {

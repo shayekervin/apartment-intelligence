@@ -7,12 +7,14 @@ import {
 } from "@/lib/supabase/server";
 import { slugify } from "@/lib/utils";
 import type {
+  FeeSchedule,
   FloorPlanRecord,
   PropertyLocatorNotesRecord,
   PropertyPricingRecord,
   PropertySourceRecord,
   PropertyStatus,
   PropertyWithIntelligence,
+  VerificationSource,
   VerificationStatus,
 } from "@/types/domain";
 import { assertSupabaseUpdateMatched, assertSupabaseWrite } from "@/lib/supabase/write-error";
@@ -36,6 +38,9 @@ interface RawPropertyRow {
   amenities: string[];
   property_status: PropertyStatus;
   is_demo_seed: boolean;
+  verification_source?: VerificationSource | null;
+  verified_at?: string | null;
+  fee_schedule?: FeeSchedule | null;
   created_at: string;
   updated_at: string;
 }
@@ -181,6 +186,9 @@ function assembleHydratedProperties(
       max_rent: maxRent,
       active_special: latestPricing?.special_offer ?? null,
       verified_fee_notes: latestPricing?.fee_notes ?? null,
+      verification_source: p.verification_source ?? null,
+      verified_at: p.verified_at ?? null,
+      fee_schedule: p.fee_schedule ?? null,
       ...(notesByProp.has(p.id)
         ? { locator_notes: notesByProp.get(p.id)! }
         : {}),
@@ -563,11 +571,15 @@ export async function createSharedProperty(
     source_type?: PropertySourceRecord["source_type"];
     verification_status?: VerificationStatus;
     verification_notes?: string | null;
+    verification_source?: VerificationSource | null;
+    verified_at?: string | null;
+    fee_schedule?: FeeSchedule | null;
   },
   adminDb?: CatalogAdminDb
 ): Promise<PropertyWithIntelligence> {
   const baseSlug = slugify(`${input.property_name}-${input.city}`);
   const uniqueSlug = `${baseSlug}-${Math.random().toString(36).slice(2, 6)}`;
+  const normalizedVerifiedAt = input.verified_at?.trim() || null;
 
   if (isSupabaseServerConfigured()) {
     const supabase =
@@ -595,6 +607,9 @@ export async function createSharedProperty(
         parking_information: input.parking_information?.trim() || null,
         amenities: input.amenities ?? [],
         property_status: input.property_status || "ACTIVE",
+        verification_source: input.verification_source ?? null,
+        verified_at: normalizedVerifiedAt,
+        fee_schedule: input.fee_schedule ?? null,
         is_demo_seed: false,
       })
       .select("id")
@@ -623,8 +638,9 @@ export async function createSharedProperty(
       `INSERT INTO public.properties (
          property_name, slug, address, city, state, postal_code, neighborhood,
          latitude, longitude, website_url, phone, description, pet_policy,
-         parking_information, amenities, property_status, is_demo_seed
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,FALSE)
+         parking_information, amenities, property_status,
+         verification_source, verified_at, fee_schedule, is_demo_seed
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb,FALSE)
        RETURNING id`,
       [
         input.property_name.trim(),
@@ -643,6 +659,9 @@ export async function createSharedProperty(
         input.parking_information?.trim() || null,
         input.amenities ?? [],
         input.property_status || "ACTIVE",
+        input.verification_source ?? null,
+        normalizedVerifiedAt,
+        input.fee_schedule ? JSON.stringify(input.fee_schedule) : null,
       ]
     );
     const id = res.rows[0].id;
@@ -688,6 +707,9 @@ export async function updateSharedProperty(
     parking_information: string | null;
     amenities: string[];
     property_status: PropertyStatus;
+    verification_source: VerificationSource | null;
+    verified_at: string | null;
+    fee_schedule: FeeSchedule | null;
   }>,
   adminDb?: CatalogAdminDb
 ): Promise<PropertyWithIntelligence | null> {
@@ -718,6 +740,12 @@ export async function updateSharedProperty(
     if (updates.amenities !== undefined) patch.amenities = updates.amenities;
     if (updates.property_status !== undefined)
       patch.property_status = updates.property_status;
+    if (updates.verification_source !== undefined)
+      patch.verification_source = updates.verification_source ?? null;
+    if (updates.verified_at !== undefined)
+      patch.verified_at = updates.verified_at?.trim() || null;
+    if (updates.fee_schedule !== undefined)
+      patch.fee_schedule = updates.fee_schedule ?? null;
 
     if (Object.keys(patch).length === 0) {
       return getPropertyByIdForAgent(authUserId, propertyId);
@@ -735,6 +763,15 @@ export async function updateSharedProperty(
     const cur = curRes.rows[0];
     if (!cur) return;
 
+    const nextFeeSchedule =
+      updates.fee_schedule !== undefined
+        ? updates.fee_schedule
+          ? JSON.stringify(updates.fee_schedule)
+          : null
+        : cur.fee_schedule
+          ? JSON.stringify(cur.fee_schedule)
+          : null;
+
     await tx.query(
       `UPDATE public.properties
        SET property_name = $1,
@@ -748,8 +785,11 @@ export async function updateSharedProperty(
            pet_policy = $9,
            parking_information = $10,
            amenities = $11,
-           property_status = $12
-       WHERE id = $13`,
+           property_status = $12,
+           verification_source = $13,
+           verified_at = $14,
+           fee_schedule = $15::jsonb
+       WHERE id = $16`,
       [
         updates.property_name?.trim() ?? cur.property_name,
         updates.address?.trim() ?? cur.address,
@@ -775,6 +815,13 @@ export async function updateSharedProperty(
           : cur.parking_information,
         updates.amenities ?? cur.amenities,
         updates.property_status ?? cur.property_status,
+        updates.verification_source !== undefined
+          ? updates.verification_source ?? null
+          : cur.verification_source ?? null,
+        updates.verified_at !== undefined
+          ? updates.verified_at?.trim() || null
+          : cur.verified_at ?? null,
+        nextFeeSchedule,
         propertyId,
       ]
     );

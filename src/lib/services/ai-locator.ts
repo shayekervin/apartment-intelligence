@@ -11,10 +11,17 @@ import {
   getFollowUpDraftSchema,
   matchExplanationSchema,
 } from "@/lib/validations/schemas";
+import {
+  computeSoftBudget,
+  SOFT_BUDGET_INFERRED_CONFIDENCE,
+} from "@/lib/config/budget";
 import type {
   ApartmentMatchResult,
   ClientRecord,
+  CriteriaFieldProvenance,
   ExtractedSearchCriteria,
+  FieldProvenanceEntry,
+  PetsRequired,
   PropertyWithIntelligence,
   SearchRecord,
 } from "@/types/domain";
@@ -116,6 +123,260 @@ function cleanNullableString(val: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+const MONTH_NAME_MAP: Record<string, number> = {
+  january: 1,
+  jan: 1,
+  february: 2,
+  feb: 2,
+  march: 3,
+  mar: 3,
+  april: 4,
+  apr: 4,
+  may: 5,
+  june: 6,
+  jun: 6,
+  july: 7,
+  jul: 7,
+  august: 8,
+  aug: 8,
+  september: 9,
+  sept: 9,
+  sep: 9,
+  october: 10,
+  oct: 10,
+  november: 11,
+  nov: 11,
+  december: 12,
+  dec: 12,
+};
+
+/**
+ * Parses free-text move-in expressions into structured month/year/flexible fields
+ * while leaving the original move_in_date free text intact.
+ */
+export function parseMoveInDateText(
+  text: string | null | undefined
+): { month: number | null; year: number | null; flexible: boolean } {
+  if (!text || typeof text !== "string") {
+    return { month: null, year: null, flexible: false };
+  }
+  const trimmed = text.trim();
+  if (!trimmed) {
+    return { month: null, year: null, flexible: false };
+  }
+
+  const flexible = /\b(?:flexible|anytime|open)\b/i.test(trimmed);
+
+  const isoMatch = trimmed.match(
+    /(?:^|[^0-9])(20[0-9]{2})-(0?[1-9]|1[0-2])-(0?[1-9]|[12][0-9]|3[01])(?:$|[^0-9])/
+  );
+  if (isoMatch) {
+    return {
+      month: Number(isoMatch[2]),
+      year: Number(isoMatch[1]),
+      flexible,
+    };
+  }
+
+  const slashMatch = trimmed.match(
+    /(?:^|[^0-9])(0?[1-9]|1[0-2])\/(?:(?:0?[1-9]|[12][0-9]|3[01])\/)?(20[0-9]{2})(?:$|[^0-9])/
+  );
+  if (slashMatch) {
+    return {
+      month: Number(slashMatch[1]),
+      year: Number(slashMatch[2]),
+      flexible,
+    };
+  }
+
+  const monthMatch = trimmed.match(
+    /\b(?:(?:early|mid|late)[-\s]+)?(january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec)\.?(?:[-\s]+\d{1,2})?(?:,?[-\s]+(20[0-9]{2}))?\b/i
+  );
+  const yearFallback = trimmed.match(/(?:^|[^0-9])(20[0-9]{2})(?:$|[^0-9])/);
+  const month = monthMatch ? MONTH_NAME_MAP[monthMatch[1].toLowerCase()] ?? null : null;
+  const year = monthMatch?.[2]
+    ? Number(monthMatch[2])
+    : yearFallback
+      ? Number(yearFallback[1])
+      : null;
+
+  return { month, year, flexible };
+}
+
+type DetectedBudget =
+  | {
+      kind: "range";
+      budgetMin: number;
+      budgetMax: number;
+      soft: false;
+      span: string;
+    }
+  | {
+      kind: "single";
+      budgetMax: number;
+      soft: boolean;
+      span: string;
+    }
+  | null;
+
+/**
+ * Detects budget statements and classifies firm vs. soft language per T1 rules:
+ * 1. Explicit ranges and firm phrases ("max", "under", "up to", "can't go over",
+ *    "ceiling", "budget of", or a bare number with no hedge) never expand.
+ * 2. Soft phrases ("around", "about", "roughly", "ideally", "budget is",
+ *    "somewhere near") expand via computeSoftBudget.
+ *
+ * Firm language is evaluated before soft language so phrases like
+ * "budget is $1,500 max", "budget is under $1,500", "max budget is $1,500",
+ * and "ideally under $1,500" stay firm.
+ */
+function detectBudgetLanguage(text: string): DetectedBudget {
+  const rangeMatch = text.match(
+    /(?:between|from)\s*\$?\s*(\d{1,2},?\d{3}|\d{3,5})\s*(?:and|to|-)\s*\$?\s*(\d{1,2},?\d{3}|\d{3,5})/i
+  );
+  if (rangeMatch) {
+    return {
+      kind: "range",
+      budgetMin: Number(rangeMatch[1].replace(/,/g, "")),
+      budgetMax: Number(rangeMatch[2].replace(/,/g, "")),
+      soft: false,
+      span: rangeMatch[0].trim(),
+    };
+  }
+
+  const firmTrailingMatch = text.match(
+    /\$?\s*(\d{1,2},?\d{3}|\d{3,5})\s*(?:\/mo|per\s+month|a\s+month)?\s*(?:max(?:imum)?|ceiling|hard\s+cap|or\s+less)\b/i
+  );
+  if (firmTrailingMatch) {
+    return {
+      kind: "single",
+      budgetMax: Number(firmTrailingMatch[1].replace(/,/g, "")),
+      soft: false,
+      span: firmTrailingMatch[0].trim(),
+    };
+  }
+
+  const firmPrefixMatch = text.match(
+    /\b(?:max(?:imum)?(?:\s+(?:budget|rent))?(?:\s+is|\s+of)?|under|below|up\s+to|at\s+most|less\s+than|no\s+more\s+than|can'?t\s+go\s+over|cannot\s+go\s+over|won'?t\s+go\s+over|ceiling(?:\s+is|\s+of)?|hard\s+cap(?:\s+is|\s+of)?|budget\s+of)\s*\$?\s*(\d{1,2},?\d{3}|\d{3,5})/i
+  );
+  if (firmPrefixMatch) {
+    return {
+      kind: "single",
+      budgetMax: Number(firmPrefixMatch[1].replace(/,/g, "")),
+      soft: false,
+      span: firmPrefixMatch[0].trim(),
+    };
+  }
+
+  const softMatch = text.match(
+    /\b(?:budget\s+is(?:\s+(?:around|about|roughly|ideally|somewhere\s+near))?|around|about|roughly|ideally|somewhere\s+near)(?:\s+(?:around|about|roughly|ideally|somewhere\s+near))?\s*\$?\s*(\d{1,2},?\d{3}|\d{3,5})/i
+  );
+  if (softMatch) {
+    const hasHardBudgetQualifier =
+      /\b(?:ceiling|hard\s+cap|can'?t\s+go\s+over|cannot\s+go\s+over|won'?t\s+go\s+over|or\s+less)\b/i.test(
+        text
+      );
+    return {
+      kind: "single",
+      budgetMax: Number(softMatch[1].replace(/,/g, "")),
+      soft: !hasHardBudgetQualifier,
+      span: softMatch[0].trim(),
+    };
+  }
+
+  const bareMatch = text.match(
+    /\$\s*(\d{1,2},?\d{3}|\d{3,5})(?:\s*(?:\/mo|per\s+month|a\s+month))?|\b(\d{1,2},?\d{3}|\d{3,5})\s*(?:\/mo|per\s+month|a\s+month)\b/i
+  );
+  if (bareMatch) {
+    const rawNum = bareMatch[1] ?? bareMatch[2];
+    return {
+      kind: "single",
+      budgetMax: Number(rawNum.replace(/,/g, "")),
+      soft: false,
+      span: bareMatch[0].trim(),
+    };
+  }
+
+  return null;
+}
+
+function classifyPetsRequired(petText: string | null | undefined): PetsRequired {
+  if (!petText) return "unknown";
+  if (/\b(?:no\s+pets?|none|pet[- ]?free|don'?t have (?:any )?pets?)\b/i.test(petText)) {
+    return "none";
+  }
+  if (/\b(?:dogs?|pupp(?:y|ies)|golden retrievers?|labradors?|hounds?|terriers?|husk(?:y|ies)|poodles?|bulldogs?)\b/i.test(petText)) {
+    return "dog";
+  }
+  if (/\b(?:cats?|kittens?)\b/i.test(petText)) {
+    return "cat";
+  }
+  if (/\b(?:pets?|animals?|other)\b/i.test(petText)) {
+    return "other";
+  }
+  return "unknown";
+}
+
+function cleanProvenanceMap(val: unknown): CriteriaFieldProvenance {
+  if (!val || typeof val !== "object" || Array.isArray(val)) return {};
+  const out: CriteriaFieldProvenance = {};
+  for (const [key, entry] of Object.entries(val as Record<string, unknown>)) {
+    if (!key || key.length > 64 || !entry || typeof entry !== "object") continue;
+    const e = entry as Record<string, unknown>;
+    const method =
+      e.method === "literal" || e.method === "inferred" || e.method === "default"
+        ? e.method
+        : null;
+    const confidence =
+      typeof e.confidence === "number" &&
+      Number.isFinite(e.confidence) &&
+      e.confidence >= 0 &&
+      e.confidence <= 1
+        ? e.confidence
+        : null;
+    const sourceSpan =
+      e.source_span === null
+        ? null
+        : typeof e.source_span === "string"
+          ? e.source_span.slice(0, 500)
+          : null;
+    if (method && confidence !== null) {
+      out[key] = { source_span: sourceSpan, confidence, method };
+    }
+  }
+  return out;
+}
+
+function parseNullableBool(val: unknown): boolean | null {
+  if (typeof val === "boolean") return val;
+  return null;
+}
+
+function normalizePetsRequired(val: unknown): PetsRequired | null {
+  if (
+    val === "none" ||
+    val === "dog" ||
+    val === "cat" ||
+    val === "other" ||
+    val === "unknown"
+  ) {
+    return val;
+  }
+  return null;
+}
+
+function setProvenance(
+  map: CriteriaFieldProvenance,
+  field: string,
+  entry: FieldProvenanceEntry
+): void {
+  map[field] = {
+    source_span: entry.source_span ? entry.source_span.slice(0, 500) : null,
+    confidence: entry.confidence,
+    method: entry.method,
+  };
+}
+
 function normalizeAndMergeCriteria(
   raw: unknown,
   existing?: Partial<ExtractedSearchCriteria>
@@ -124,6 +385,29 @@ function normalizeAndMergeCriteria(
   const r = raw as Record<string, unknown>;
 
   const rawMaxCommute = parseNullableInt(r.maximum_commute_minutes);
+  const rawMoveInDate =
+    cleanNullableString(r.move_in_date) ?? existing?.move_in_date ?? null;
+  const parsedMoveIn = parseMoveInDateText(rawMoveInDate);
+  const rawMoveInMonth = parseNullableInt(r.move_in_month);
+  const rawMoveInYear = parseNullableInt(r.move_in_year);
+  const rawBudgetSoft = parseNullableNumber(r.budget_soft);
+  const rawPetsEnum = normalizePetsRequired(r.pets_required);
+  const rawPetText =
+    cleanNullableString(r.pet_requirements) ??
+    existing?.pet_requirements ??
+    null;
+  const mergedPetsRequired: PetsRequired =
+    (rawPetsEnum && rawPetsEnum !== "unknown" ? rawPetsEnum : null) ??
+    (existing?.pets_required && existing.pets_required !== "unknown"
+      ? existing.pets_required
+      : null) ??
+    classifyPetsRequired(rawPetText);
+
+  const mergedProvenance: CriteriaFieldProvenance = {
+    ...cleanProvenanceMap(existing?.field_provenance),
+    ...cleanProvenanceMap(r.field_provenance),
+  };
+
   const candidate = {
     preferred_cities: unionStringLists(
       existing?.preferred_cities,
@@ -155,6 +439,10 @@ function normalizeAndMergeCriteria(
       })() ??
       existing?.budget_max ??
       null,
+    budget_soft:
+      (rawBudgetSoft !== null && rawBudgetSoft >= 0 ? rawBudgetSoft : null) ??
+      existing?.budget_soft ??
+      null,
     bedroom_count:
       (() => {
         const v = parseNullableNumber(r.bedroom_count);
@@ -170,24 +458,42 @@ function normalizeAndMergeCriteria(
       existing?.bathroom_count ??
       null,
     amenities: unionStringLists(existing?.amenities, normalizeStringList(r.amenities)),
-    pet_requirements:
-      cleanNullableString(r.pet_requirements) ??
-      existing?.pet_requirements ??
-      null,
+    pet_requirements: rawPetText,
+    pets_required: mergedPetsRequired,
     parking_requirements:
       cleanNullableString(r.parking_requirements) ??
       existing?.parking_requirements ??
+      null,
+    parking_required:
+      parseNullableBool(r.parking_required) ??
+      existing?.parking_required ??
       null,
     lifestyle_preferences:
       cleanNullableString(r.lifestyle_preferences) ??
       existing?.lifestyle_preferences ??
       null,
-    move_in_date:
-      cleanNullableString(r.move_in_date) ?? existing?.move_in_date ?? null,
+    move_in_date: rawMoveInDate,
+    move_in_month:
+      (rawMoveInMonth !== null && rawMoveInMonth >= 1 && rawMoveInMonth <= 12
+        ? rawMoveInMonth
+        : null) ??
+      existing?.move_in_month ??
+      parsedMoveIn.month,
+    move_in_year:
+      (rawMoveInYear !== null && rawMoveInYear >= 1900 && rawMoveInYear <= 2100
+        ? rawMoveInYear
+        : null) ??
+      existing?.move_in_year ??
+      parsedMoveIn.year,
+    move_in_flexible:
+      parseNullableBool(r.move_in_flexible) ??
+      existing?.move_in_flexible ??
+      parsedMoveIn.flexible,
     additional_requirements:
       cleanNullableString(r.additional_requirements) ??
       existing?.additional_requirements ??
       null,
+    field_provenance: mergedProvenance,
   };
 
   const validated = extractedPreferencesSchema.safeParse(candidate);
@@ -301,90 +607,279 @@ function deterministicExtractPreferences(
   history?: ChatHistoryItem[]
 ): ExtractedSearchCriteria {
   const lower = text.toLowerCase();
+  const provenance: CriteriaFieldProvenance = {
+    ...cleanProvenanceMap(existing?.field_provenance),
+  };
 
   const cities = new Set<string>(existing?.preferred_cities ?? []);
+  const matchedCities: string[] = [];
   for (const city of DFW_CITIES) {
-    if (new RegExp(`\\b${city.toLowerCase()}\\b`, "i").test(text)) {
+    const cityMatch = text.match(new RegExp(`\\b${city.toLowerCase()}\\b`, "i"));
+    if (cityMatch) {
       cities.add(city);
+      matchedCities.push(cityMatch[0]);
     }
+  }
+  if (matchedCities.length > 0) {
+    setProvenance(provenance, "preferred_cities", {
+      source_span: matchedCities.join(", "),
+      confidence: 1,
+      method: "literal",
+    });
   }
 
   const neighborhoods = new Set<string>(existing?.preferred_neighborhoods ?? []);
+  const matchedNeighborhoods: string[] = [];
   for (const n of DFW_NEIGHBORHOODS) {
-    if (lower.includes(n.toLowerCase())) {
+    const idx = lower.indexOf(n.toLowerCase());
+    if (idx !== -1) {
       neighborhoods.add(n);
+      matchedNeighborhoods.push(text.slice(idx, idx + n.length));
     }
   }
+  if (matchedNeighborhoods.length > 0) {
+    setProvenance(provenance, "preferred_neighborhoods", {
+      source_span: matchedNeighborhoods.join(", "),
+      confidence: 1,
+      method: "literal",
+    });
+  }
 
-  // Budget extraction (supports 3-5 digits e.g. $950, $1500, $1,500)
+  // Budget extraction with T1 soft-budget rules (firm checked before soft)
   let budgetMin = existing?.budget_min ?? null;
   let budgetMax = existing?.budget_max ?? null;
+  let budgetSoft = existing?.budget_soft ?? null;
 
-  const rangeMatch = text.match(
-    /(?:between|from)\s*\$?\s*(\d{1,2},?\d{3}|\d{3,5})\s*(?:and|to|-)\s*\$?\s*(\d{1,2},?\d{3}|\d{3,5})/i
-  );
-  if (rangeMatch) {
-    budgetMin = Number(rangeMatch[1].replace(/,/g, ""));
-    budgetMax = Number(rangeMatch[2].replace(/,/g, ""));
-  } else {
-    const maxMatch =
-      text.match(
-        /(?:under|below|max(?:imum)?|up to|at most|less than|budget(?:\s+is|\s+of)?)\s*\$?\s*(\d{1,2},?\d{3}|\d{3,5})/i
-      ) || text.match(/\$\s*(\d{1,2},?\d{3}|\d{3,5})\s*(?:max|or less|\/mo|per month|a month)?/i);
-    if (maxMatch) {
-      budgetMax = Number(maxMatch[1].replace(/,/g, ""));
+  const detectedBudget = detectBudgetLanguage(text);
+  if (detectedBudget) {
+    if (detectedBudget.kind === "range") {
+      budgetMin = detectedBudget.budgetMin;
+      budgetMax = detectedBudget.budgetMax;
+      budgetSoft = null;
+      setProvenance(provenance, "budget_min", {
+        source_span: detectedBudget.span,
+        confidence: 1,
+        method: "literal",
+      });
+      setProvenance(provenance, "budget_max", {
+        source_span: detectedBudget.span,
+        confidence: 1,
+        method: "literal",
+      });
+      delete provenance.budget_soft;
+    } else if (detectedBudget.soft) {
+      budgetMax = detectedBudget.budgetMax;
+      budgetSoft = computeSoftBudget(budgetMax);
+      setProvenance(provenance, "budget_max", {
+        source_span: detectedBudget.span,
+        confidence: 1,
+        method: "literal",
+      });
+      setProvenance(provenance, "budget_soft", {
+        source_span: detectedBudget.span,
+        confidence: SOFT_BUDGET_INFERRED_CONFIDENCE,
+        method: "inferred",
+      });
+    } else {
+      budgetMax = detectedBudget.budgetMax;
+      budgetSoft = null;
+      setProvenance(provenance, "budget_max", {
+        source_span: detectedBudget.span,
+        confidence: 1,
+        method: "literal",
+      });
+      delete provenance.budget_soft;
     }
   }
 
   // Bedrooms extraction (handles hyphenated forms like "1-bedroom", "2-br", etc.)
   let bedroomCount = existing?.bedroom_count ?? null;
-  if (/\bstudio\b/i.test(text)) {
+  const studioMatch = text.match(/\bstudio\b/i);
+  const oneBedMatch = text.match(
+    /\b(?:one[-\s]?bed(?:room)?s?|1[-\s]*(?:br|bed|bd|bedroom)s?)\b/i
+  );
+  const twoBedMatch = text.match(
+    /\b(?:two[-\s]?bed(?:room)?s?|2[-\s]*(?:br|bed|bd|bedroom)s?)\b/i
+  );
+  const threeBedMatch = text.match(
+    /\b(?:three[-\s]?bed(?:room)?s?|3[-\s]*(?:br|bed|bd|bedroom)s?)\b/i
+  );
+  if (studioMatch) {
     bedroomCount = 0;
-  } else if (/\b(?:one[-\s]?bed(?:room)?s?|1[-\s]*(?:br|bed|bd|bedroom)s?)\b/i.test(text)) {
+    setProvenance(provenance, "bedroom_count", {
+      source_span: studioMatch[0],
+      confidence: 1,
+      method: "literal",
+    });
+  } else if (oneBedMatch) {
     bedroomCount = 1;
-  } else if (/\b(?:two[-\s]?bed(?:room)?s?|2[-\s]*(?:br|bed|bd|bedroom)s?)\b/i.test(text)) {
+    setProvenance(provenance, "bedroom_count", {
+      source_span: oneBedMatch[0],
+      confidence: 1,
+      method: "literal",
+    });
+  } else if (twoBedMatch) {
     bedroomCount = 2;
-  } else if (/\b(?:three[-\s]?bed(?:room)?s?|3[-\s]*(?:br|bed|bd|bedroom)s?)\b/i.test(text)) {
+    setProvenance(provenance, "bedroom_count", {
+      source_span: twoBedMatch[0],
+      confidence: 1,
+      method: "literal",
+    });
+  } else if (threeBedMatch) {
     bedroomCount = 3;
+    setProvenance(provenance, "bedroom_count", {
+      source_span: threeBedMatch[0],
+      confidence: 1,
+      method: "literal",
+    });
   }
 
   // Bathrooms extraction (handles hyphenated forms like "1.5-bath")
   let bathroomCount = existing?.bathroom_count ?? null;
   const bathMatch = text.match(/\b(\d(?:\.5)?)[-\s]*(?:ba|bath|bathroom)s?\b/i);
+  const twoBathMatch = text.match(/\btwo[-\s]?bath/i);
+  const oneBathMatch = text.match(/\bone[-\s]?bath/i);
   if (bathMatch) {
     bathroomCount = Number(bathMatch[1]);
-  } else if (/\btwo[-\s]?bath/i.test(text)) {
+    setProvenance(provenance, "bathroom_count", {
+      source_span: bathMatch[0],
+      confidence: 1,
+      method: "literal",
+    });
+  } else if (twoBathMatch) {
     bathroomCount = 2;
-  } else if (/\bone[-\s]?bath/i.test(text)) {
+    setProvenance(provenance, "bathroom_count", {
+      source_span: twoBathMatch[0],
+      confidence: 1,
+      method: "literal",
+    });
+  } else if (oneBathMatch) {
     bathroomCount = 1;
+    setProvenance(provenance, "bathroom_count", {
+      source_span: oneBathMatch[0],
+      confidence: 1,
+      method: "literal",
+    });
   }
 
-  // Move-in date extraction
+  // Move-in date extraction (keeps existing free-text move_in_date unchanged)
   let moveInDate = existing?.move_in_date ?? null;
+  let moveInSpan: string | null = null;
   const monthMatch = text.match(
     /\b((?:early|mid|late)\s+)?(January|February|March|April|May|June|July|August|September|October|November|December)(?:\s+\d{1,2})?(?:,?\s+20\d{2})?\b/i
   );
   const isoMatch = text.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
+  const asapMatch = text.match(/\b(?:asap|immediately|right away)\b/i);
   if (isoMatch) {
     moveInDate = isoMatch[1];
+    moveInSpan = isoMatch[1];
   } else if (monthMatch) {
     moveInDate = monthMatch[0].trim();
-  } else if (/\b(?:asap|immediately|right away)\b/i.test(text)) {
+    moveInSpan = monthMatch[0].trim();
+  } else if (asapMatch) {
     moveInDate = "Immediate / ASAP";
+    moveInSpan = asapMatch[0].trim();
+  }
+  const parsedMoveIn = parseMoveInDateText(moveInDate);
+  let moveInMonth = parsedMoveIn.month ?? existing?.move_in_month ?? null;
+  let moveInYear = parsedMoveIn.year ?? existing?.move_in_year ?? null;
+  let moveInFlexible =
+    parsedMoveIn.flexible || Boolean(existing?.move_in_flexible);
+  if (moveInSpan) {
+    setProvenance(provenance, "move_in_date", {
+      source_span: moveInSpan,
+      confidence: 1,
+      method: "literal",
+    });
+    if (parsedMoveIn.month !== null) {
+      setProvenance(provenance, "move_in_month", {
+        source_span: moveInSpan,
+        confidence: 1,
+        method: "literal",
+      });
+    }
+    if (parsedMoveIn.year !== null) {
+      setProvenance(provenance, "move_in_year", {
+        source_span: moveInSpan,
+        confidence: 1,
+        method: "literal",
+      });
+    }
+  }
+  const textFlexMatch = text.match(/\b(?:flexible|anytime|open)\b/i);
+  if (textFlexMatch && /\b(?:move|moving|date|timing|when)\b/i.test(text)) {
+    moveInFlexible = true;
+    setProvenance(provenance, "move_in_flexible", {
+      source_span: textFlexMatch[0],
+      confidence: 1,
+      method: "literal",
+    });
   }
 
   // Parking extraction
   let parking = existing?.parking_requirements ?? null;
-  if (/\bcovered\s+(?:parking|garage|carport|spot)\b/i.test(text) || (/\bcovered\b/i.test(text) && /\bpark/i.test(text))) {
+  let parkingRequired = existing?.parking_required ?? null;
+  const coveredMatch =
+    text.match(/\bcovered\s+(?:parking|garage|carport|spot)\b/i) ??
+    (/\bcovered\b/i.test(text) && /\bpark/i.test(text)
+      ? text.match(/\bcovered\b/i)
+      : null);
+  const garageMatch = text.match(/\bgarage\b/i);
+  const carportMatch = text.match(/\bcarport\b/i);
+  const requireParkingMatch = text.match(
+    /\b(?:need|needs|require|required|must\s+have)\s+(?:a\s+)?parking\b/i
+  );
+  if (coveredMatch) {
     parking = "Covered";
-  } else if (/\bgarage\b/i.test(text)) {
+    parkingRequired = true;
+    setProvenance(provenance, "parking_requirements", {
+      source_span: coveredMatch[0],
+      confidence: 1,
+      method: "literal",
+    });
+    setProvenance(provenance, "parking_required", {
+      source_span: coveredMatch[0],
+      confidence: 1,
+      method: "literal",
+    });
+  } else if (garageMatch) {
     parking = "Garage";
-  } else if (/\bcarport\b/i.test(text)) {
+    parkingRequired = true;
+    setProvenance(provenance, "parking_requirements", {
+      source_span: garageMatch[0],
+      confidence: 1,
+      method: "literal",
+    });
+    setProvenance(provenance, "parking_required", {
+      source_span: garageMatch[0],
+      confidence: 1,
+      method: "literal",
+    });
+  } else if (carportMatch) {
     parking = "Carport";
+    parkingRequired = true;
+    setProvenance(provenance, "parking_requirements", {
+      source_span: carportMatch[0],
+      confidence: 1,
+      method: "literal",
+    });
+    setProvenance(provenance, "parking_required", {
+      source_span: carportMatch[0],
+      confidence: 1,
+      method: "literal",
+    });
+  } else if (requireParkingMatch) {
+    parkingRequired = true;
+    setProvenance(provenance, "parking_required", {
+      source_span: requireParkingMatch[0],
+      confidence: 1,
+      method: "literal",
+    });
   }
 
   // Amenities extraction
   const amenities = new Set<string>(existing?.amenities ?? []);
+  const matchedAmenities: string[] = [];
   const amenityPatterns: Array<[RegExp, string]> = [
     [/\b(?:gym|fitness(?:\s+center)?|workout)\b/i, "Gym"],
     [/\bpool\b/i, "Pool"],
@@ -396,9 +891,18 @@ function deterministicExtractPreferences(
     [/\b(?:trail|katy\s+trail)\b/i, "Trail Access"],
   ];
   for (const [regex, label] of amenityPatterns) {
-    if (regex.test(text)) {
+    const match = text.match(regex);
+    if (match) {
       amenities.add(label);
+      matchedAmenities.push(match[0]);
     }
+  }
+  if (matchedAmenities.length > 0) {
+    setProvenance(provenance, "amenities", {
+      source_span: matchedAmenities.join(", "),
+      confidence: 1,
+      method: "literal",
+    });
   }
 
   // Commute destination & max minutes
@@ -415,25 +919,65 @@ function deterministicExtractPreferences(
     } else {
       commuteDestination = rawDest.replace(/\b\w/g, (c) => c.toUpperCase());
     }
+    setProvenance(provenance, "commute_destination", {
+      source_span: commuteMatch[0],
+      confidence: 1,
+      method: "literal",
+    });
   }
 
   let maxCommute = existing?.maximum_commute_minutes ?? null;
-  const minMatch = text.match(/\b(\d{1,2})\s*(?:-|\s)?(?:min|minute)s?\s+commute\b/i) ||
+  const minMatch =
+    text.match(/\b(\d{1,2})\s*(?:-|\s)?(?:min|minute)s?\s+commute\b/i) ||
     text.match(/\bwithin\s+(\d{1,2})\s*(?:min|minute)s?\b/i);
   if (minMatch) {
     maxCommute = Number(minMatch[1]);
+    setProvenance(provenance, "maximum_commute_minutes", {
+      source_span: minMatch[0],
+      confidence: 1,
+      method: "literal",
+    });
   }
 
   // Pet extraction (strict word boundaries so words like "labeled" never match)
   let petRequirements = existing?.pet_requirements ?? null;
-  if (/\bno\s+pets?\b/i.test(text) || /\bdon'?t have (?:any )?pets?\b/i.test(text)) {
+  let petsRequired: PetsRequired =
+    existing?.pets_required && existing.pets_required !== "unknown"
+      ? existing.pets_required
+      : classifyPetsRequired(petRequirements);
+  const noPetMatch = text.match(
+    /\bno\s+pets?\b|\bdon'?t have (?:any )?pets?\b/i
+  );
+  if (noPetMatch) {
     petRequirements = "No pets";
+    petsRequired = "none";
+    setProvenance(provenance, "pet_requirements", {
+      source_span: noPetMatch[0],
+      confidence: 1,
+      method: "literal",
+    });
+    setProvenance(provenance, "pets_required", {
+      source_span: noPetMatch[0],
+      confidence: 1,
+      method: "literal",
+    });
   } else {
     const petMatch = text.match(
       /\b(?:\d+\s+)?(?:dogs?|cats?|pupp(?:y|ies)|golden retrievers?|labradors?|pets?)\b(?:\s*\([^)]+\)|\s+\d+\s*(?:lbs?|pounds?))?/i
     );
     if (petMatch) {
       petRequirements = petMatch[0].trim();
+      petsRequired = classifyPetsRequired(petRequirements);
+      setProvenance(provenance, "pet_requirements", {
+        source_span: petRequirements,
+        confidence: 1,
+        method: "literal",
+      });
+      setProvenance(provenance, "pets_required", {
+        source_span: petRequirements,
+        confidence: 1,
+        method: "literal",
+      });
     }
   }
 
@@ -448,9 +992,31 @@ function deterministicExtractPreferences(
       );
     if (/\bpets?|dog|cat|breed\b/i.test(lastAssistantMsg) && isShortNegative && !petRequirements) {
       petRequirements = "No pets";
+      petsRequired = "none";
+      setProvenance(provenance, "pet_requirements", {
+        source_span: text.trim(),
+        confidence: 1,
+        method: "inferred",
+      });
+      setProvenance(provenance, "pets_required", {
+        source_span: text.trim(),
+        confidence: 1,
+        method: "inferred",
+      });
     }
     if (/\bparking|garage|covered\b/i.test(lastAssistantMsg) && isShortNegative && !parking) {
       parking = "No preference";
+      parkingRequired = false;
+      setProvenance(provenance, "parking_requirements", {
+        source_span: text.trim(),
+        confidence: 1,
+        method: "inferred",
+      });
+      setProvenance(provenance, "parking_required", {
+        source_span: text.trim(),
+        confidence: 1,
+        method: "inferred",
+      });
     }
     if (
       /\bmove[-\s]?in|when\b/i.test(lastAssistantMsg) &&
@@ -458,6 +1024,19 @@ function deterministicExtractPreferences(
       !moveInDate
     ) {
       moveInDate = "Flexible";
+      moveInFlexible = true;
+      moveInMonth = null;
+      moveInYear = null;
+      setProvenance(provenance, "move_in_date", {
+        source_span: text.trim(),
+        confidence: 1,
+        method: "inferred",
+      });
+      setProvenance(provenance, "move_in_flexible", {
+        source_span: text.trim(),
+        confidence: 1,
+        method: "inferred",
+      });
     }
     if (/\b(?:studio|bedroom|layout)\b/i.test(lastAssistantMsg) && bedroomCount === null) {
       const trimmed = text.trim().toLowerCase();
@@ -465,7 +1044,22 @@ function deterministicExtractPreferences(
       else if (trimmed === "2" || /\b2\b/.test(trimmed)) bedroomCount = 2;
       else if (trimmed === "3" || /\b3\b/.test(trimmed)) bedroomCount = 3;
       else if (trimmed === "0" || trimmed === "studio") bedroomCount = 0;
+      if (bedroomCount !== null) {
+        setProvenance(provenance, "bedroom_count", {
+          source_span: text.trim(),
+          confidence: 1,
+          method: "inferred",
+        });
+      }
     }
+  }
+
+  if (petsRequired === "unknown" && !provenance.pets_required) {
+    setProvenance(provenance, "pets_required", {
+      source_span: null,
+      confidence: 0,
+      method: "default",
+    });
   }
 
   return extractedPreferencesSchema.parse({
@@ -475,14 +1069,21 @@ function deterministicExtractPreferences(
     maximum_commute_minutes: maxCommute,
     budget_min: budgetMin,
     budget_max: budgetMax,
+    budget_soft: budgetSoft,
     bedroom_count: bedroomCount,
     bathroom_count: bathroomCount,
     amenities: Array.from(amenities),
     pet_requirements: petRequirements,
+    pets_required: petsRequired,
     parking_requirements: parking,
+    parking_required: parkingRequired,
     lifestyle_preferences: existing?.lifestyle_preferences ?? null,
     move_in_date: moveInDate,
+    move_in_month: moveInMonth,
+    move_in_year: moveInYear,
+    move_in_flexible: moveInFlexible,
     additional_requirements: existing?.additional_requirements ?? null,
+    field_provenance: provenance,
   });
 }
 
@@ -519,11 +1120,13 @@ export async function extractRenterPreferences(
         {
           role: "system",
           content: `You extract structured Dallas–Fort Worth apartment search preferences into strict JSON matching these keys:
-preferred_cities (string[]), preferred_neighborhoods (string[]), commute_destination (string|null), maximum_commute_minutes (int|null), budget_min (int|null), budget_max (int|null), bedroom_count (number|null; 0 for studio), bathroom_count (number|null), amenities (string[]), pet_requirements (string|null), parking_requirements (string|null), lifestyle_preferences (string|null), move_in_date (string|null), additional_requirements (string|null).
+preferred_cities (string[]), preferred_neighborhoods (string[]), commute_destination (string|null), maximum_commute_minutes (int|null), budget_min (int|null), budget_max (int|null), budget_soft (number|null), bedroom_count (number|null; 0 for studio), bathroom_count (number|null), amenities (string[]), pet_requirements (string|null), pets_required ("none"|"dog"|"cat"|"other"|"unknown"), parking_requirements (string|null), parking_required (boolean|null), lifestyle_preferences (string|null), move_in_date (string|null), move_in_month (int 1-12|null), move_in_year (int|null), move_in_flexible (boolean), additional_requirements (string|null), field_provenance (object keyed by field name with {source_span: string|null, confidence: 0..1, method: "literal"|"inferred"|"default"}).
 Rules:
-- Interpret short contextual replies (like "no", "yes", "1", "flexible") against the immediately preceding assistant question in recent_history (for example, "no" after a pets question -> pet_requirements: "No pets").
+- Interpret short contextual replies (like "no", "yes", "1", "flexible") against the immediately preceding assistant question in recent_history (for example, "no" after a pets question -> pet_requirements: "No pets", pets_required: "none").
+- Keep move_in_date as the free-text phrasing while extracting move_in_month, move_in_year, and move_in_flexible where stated.
 - Preserve all already-confirmed values from existing_criteria unless the renter explicitly updates them.
 - Always return JSON arrays ([] when empty, never null) for preferred_cities, preferred_neighborhoods, and amenities, and plain numbers (not currency strings) for numeric fields.
+- Never expand budget_soft on firm budget language ("max", "under", "up to", "can't go over", "ceiling", or bare numbers); soft language only is expanded server-side.
 - Fair Housing compliance: NEVER extract or infer protected characteristics (race, religion, national origin, sex, familial status, disability). Never invent requirements not stated by the renter.`,
         },
         {
@@ -548,7 +1151,39 @@ Rules:
       logOpenAiFallback("extractRenterPreferences", "Schema normalization failed");
       return { preferences: baseline, provider: "deterministic-fallback" };
     }
-    return { preferences: merged, provider: "openai" };
+
+    // Deterministic soft-budget guard: model output may never expand firm language
+    // or invent a soft budget ceiling outside T1 rules.
+    const detectedBudget = detectBudgetLanguage(conversationInput);
+    const guardProvenance: CriteriaFieldProvenance = {
+      ...(merged.field_provenance ?? {}),
+    };
+    let guardedBudgetSoft: number | null;
+    if (detectedBudget) {
+      if (detectedBudget.soft && merged.budget_max !== null) {
+        guardedBudgetSoft = computeSoftBudget(merged.budget_max);
+        setProvenance(guardProvenance, "budget_soft", {
+          source_span: detectedBudget.span,
+          confidence: SOFT_BUDGET_INFERRED_CONFIDENCE,
+          method: "inferred",
+        });
+      } else {
+        guardedBudgetSoft = null;
+        delete guardProvenance.budget_soft;
+      }
+    } else {
+      guardedBudgetSoft = existingCriteria?.budget_soft ?? null;
+      if (guardedBudgetSoft === null) {
+        delete guardProvenance.budget_soft;
+      }
+    }
+
+    const guarded = extractedPreferencesSchema.parse({
+      ...merged,
+      budget_soft: guardedBudgetSoft,
+      field_provenance: guardProvenance,
+    });
+    return { preferences: guarded, provider: "openai" };
   } catch (err) {
     logOpenAiFallback("extractRenterPreferences", err);
     return { preferences: baseline, provider: "deterministic-fallback" };
@@ -698,11 +1333,12 @@ export async function searchProperties(
   return properties.flatMap(p=>{
     if(p.is_demo_seed) return process.env.PAI_TEST_DB_URI ? [p] : [];
     // Keep cost, layout and availability on the same checked floor plan.
+    const effectiveBudgetCap = criteria.budget_soft ?? criteria.budget_max;
     const plans=p.floor_plans.filter(f=>allowed[f.id]===p.id &&
       f.availability_status==="AVAILABLE" && f.pricing_min!=null &&
       (criteria.bedroom_count==null || f.bedrooms===criteria.bedroom_count) &&
       (criteria.bathroom_count==null || f.bathrooms>=criteria.bathroom_count) &&
-      (criteria.budget_max==null || f.pricing_min<=criteria.budget_max));
+      (effectiveBudgetCap==null || f.pricing_min<=effectiveBudgetCap));
     if(!plans.length || p.effective_verification_status!=="VERIFIED") return [];
     return [{...p,floor_plans:plans,min_rent:Math.min(...plans.map(f=>f.pricing_min!)),
       max_rent:Math.max(...plans.map(f=>f.pricing_max??f.pricing_min!)),
@@ -1489,6 +2125,11 @@ export async function executeAndPersistAgentSearch(
         provider: "deterministic-fallback" as AiProviderMode,
       };
 
+  const locatorOverrodeBudgetMax =
+    input.criteriaOverrides?.budget_max !== undefined &&
+    input.criteriaOverrides?.budget_soft === undefined &&
+    input.criteriaOverrides.budget_max !== extracted.preferences.budget_max;
+
   const mergedCriteria = extractedPreferencesSchema.parse({
     ...extracted.preferences,
     ...Object.fromEntries(
@@ -1496,6 +2137,7 @@ export async function executeAndPersistAgentSearch(
         ([, v]) => v !== undefined
       )
     ),
+    ...(locatorOverrodeBudgetMax ? { budget_soft: null } : {}),
   });
 
   const followUps = await generateFollowUpQuestions(mergedCriteria);

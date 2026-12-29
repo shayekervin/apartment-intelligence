@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SOFT_BUDGET_CAP } from "@/lib/config/budget";
 import { CLIENT_STATUSES } from "@/types/domain";
 
 const httpUrl = (message: string) =>
@@ -155,6 +156,76 @@ export const clientUpdateSchema = clientCreateSchema.partial().extend({
   renewal_reminder_sent: z.boolean().optional(),
 });
 
+export const petsRequiredSchema = z.enum([
+  "none",
+  "dog",
+  "cat",
+  "other",
+  "unknown",
+]);
+
+export const provenanceMethodSchema = z.enum([
+  "literal",
+  "inferred",
+  "default",
+]);
+
+export const fieldProvenanceEntrySchema = z.object({
+  source_span: z.string().max(500).nullable(),
+  confidence: z.number().min(0).max(1),
+  method: provenanceMethodSchema,
+});
+
+export const criteriaFieldProvenanceSchema = z
+  .record(z.string().min(1).max(64), fieldProvenanceEntrySchema)
+  .refine(
+    (o) => Object.keys(o).length <= 30,
+    "Too many provenance entries"
+  );
+
+export const verificationSourceSchema = z.enum([
+  "leasing_office",
+  "mls",
+  "website",
+  "manual",
+]);
+
+const feeScheduleItemSchema = z.object({
+  label: z.string().trim().min(1).max(120),
+  amount: z.number().min(0).max(50000),
+  frequency: z.enum(["one_time", "monthly", "conditional"]),
+  notes: z.string().trim().max(300).optional().nullable(),
+});
+
+const feeAmountSchema = z.number().min(0).max(50000).optional().nullable();
+
+export const feeScheduleSchema = z
+  .object({
+    application_fee: feeAmountSchema,
+    admin_fee: feeAmountSchema,
+    security_deposit: feeAmountSchema,
+    pet_fee: feeAmountSchema,
+    pet_deposit: feeAmountSchema,
+    pet_rent: feeAmountSchema,
+    parking_fee: feeAmountSchema,
+    trash_fee: feeAmountSchema,
+    amenity_fee: feeAmountSchema,
+    other_fees: z.array(feeScheduleItemSchema).max(20).optional(),
+    notes: z.string().trim().max(1000).optional().nullable(),
+  })
+  .catchall(
+    z.union([
+      z.number().min(0).max(50000),
+      z.string().trim().max(300),
+      z.boolean(),
+      z.null(),
+    ])
+  )
+  .refine(
+    (o) => Object.keys(o).length <= 30,
+    "Too many fee schedule entries"
+  );
+
 export const extractedPreferencesSchema = z.object({
   preferred_cities: z.array(z.string().max(80)).max(20).default([]),
   preferred_neighborhoods: z.array(z.string().max(80)).max(20).default([]),
@@ -162,14 +233,21 @@ export const extractedPreferencesSchema = z.object({
   maximum_commute_minutes: z.number().int().positive().max(180).nullable().default(null),
   budget_min: z.number().int().min(0).max(50000).nullable().default(null),
   budget_max: z.number().int().min(0).max(50000).nullable().default(null),
+  budget_soft: z.number().min(0).max(50000 + SOFT_BUDGET_CAP).nullable().default(null),
   bedroom_count: z.number().min(0).max(10).nullable().default(null),
   bathroom_count: z.number().min(0).max(10).nullable().default(null),
   amenities: z.array(z.string().max(80)).max(30).default([]),
   pet_requirements: z.string().max(500).nullable().default(null),
+  pets_required: petsRequiredSchema.default("unknown"),
   parking_requirements: z.string().max(500).nullable().default(null),
+  parking_required: z.boolean().nullable().default(null),
   lifestyle_preferences: z.string().max(500).nullable().default(null),
   move_in_date: z.string().max(80).nullable().default(null),
+  move_in_month: z.number().int().min(1).max(12).nullable().default(null),
+  move_in_year: z.number().int().min(1900).max(2100).nullable().default(null),
+  move_in_flexible: z.boolean().default(false),
   additional_requirements: z.string().max(1500).nullable().default(null),
+  field_provenance: criteriaFieldProvenanceSchema.default({}),
 });
 
 export const followUpQuestionsSchema = z.object({
@@ -242,6 +320,15 @@ export const propertyCreateSchema = z.object({
     .enum(["VERIFIED", "NEEDS_CONFIRMATION", "OUTDATED"])
     .default("NEEDS_CONFIRMATION"),
   verification_notes: z.string().trim().max(1000).optional().nullable(),
+  verification_source: verificationSourceSchema.optional().nullable(),
+  verified_at: z
+    .string()
+    .trim()
+    .datetime({ offset: true })
+    .optional()
+    .nullable()
+    .or(z.literal("")),
+  fee_schedule: feeScheduleSchema.optional().nullable(),
 });
 
 export const floorPlanCreateSchema = z.object({
