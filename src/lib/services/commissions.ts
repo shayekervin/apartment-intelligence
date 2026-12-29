@@ -368,16 +368,22 @@ export async function updateCommissionRecord(
       nextStatus === "PAID" ? cur.paid_at || nowIso : null;
 
     const res = await tx.query<Record<string, unknown>>(
-      `UPDATE public.commissions
-       SET status = $1,
-           invoice_sent_at = $2,
-           paid_at = $3,
-           guest_card_confirmed = $4,
-           unit_number = $5,
-           property_accounting_email = $6,
-           notes = $7
-       WHERE id = $8
-       RETURNING *`,
+      `WITH updated AS (
+         UPDATE public.commissions
+         SET status = $1,
+             invoice_sent_at = $2,
+             paid_at = $3,
+             guest_card_confirmed = $4,
+             unit_number = $5,
+             property_accounting_email = $6,
+             notes = $7
+         WHERE id = $8
+         RETURNING *
+       )
+       SELECT cm.*, c.full_name AS client_name, p.property_name
+       FROM updated cm
+       LEFT JOIN public.clients c ON c.id = cm.client_id
+       LEFT JOIN public.properties p ON p.id = cm.property_id`,
       [
         nextStatus,
         nextInvoiceSentAt,

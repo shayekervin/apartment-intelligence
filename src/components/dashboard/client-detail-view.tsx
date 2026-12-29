@@ -239,7 +239,7 @@ export function ClientDetailView({
             .filter(Boolean),
           parking_requirements: parking || null,
           pet_requirements: pets || null,
-          lifestyle_preferences: null,
+          lifestyle_preferences: pref?.lifestyle_preferences ?? null,
           move_in_date: moveIn || null,
           additional_requirements: additional || null,
         }),

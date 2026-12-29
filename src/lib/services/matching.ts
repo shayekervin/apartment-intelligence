@@ -113,10 +113,11 @@ export function evaluateDeterministicMatches(
 
     // 2. Bathroom requirements (0..10)
     if (criteria.bathroom_count !== null && criteria.bathroom_count !== undefined) {
-      const meetsBath = candidatePlans.some(
+      const matchingBaths = candidatePlans.filter(
         (fp) => fp.bathrooms >= criteria.bathroom_count!
       );
-      if (meetsBath) {
+      if (matchingBaths.length > 0) {
+        candidatePlans = matchingBaths;
         breakdown.bathrooms = 10;
       } else {
         hardPassed = false;
@@ -166,19 +167,21 @@ export function evaluateDeterministicMatches(
     }
 
     // 4. Geographic & Commute fit (0..20)
-    const propCityLower = property.city.toLowerCase();
-    const propNeighLower = (property.neighborhood || "").toLowerCase();
+    const propCityLower = (property.city || "").trim().toLowerCase();
+    const propNeighLower = (property.neighborhood || "").trim().toLowerCase();
 
     let geoPoints = 0;
     let geoEvaluated = false;
 
     if (criteria.preferred_cities.length > 0) {
       geoEvaluated = true;
-      const cityMatch = criteria.preferred_cities.some(
-        (c) =>
-          propCityLower.includes(c.toLowerCase()) ||
-          c.toLowerCase().includes(propCityLower)
-      );
+      const cityMatch = criteria.preferred_cities.some((c) => {
+        const target = c.trim().toLowerCase();
+        if (!target || propCityLower.length === 0) return false;
+        return (
+          propCityLower.includes(target) || target.includes(propCityLower)
+        );
+      });
       if (cityMatch) {
         geoPoints += 12;
       } else {
@@ -191,12 +194,16 @@ export function evaluateDeterministicMatches(
 
     if (criteria.preferred_neighborhoods.length > 0) {
       geoEvaluated = true;
-      const neighMatch = criteria.preferred_neighborhoods.some(
-        (n) =>
-          propNeighLower.includes(n.toLowerCase()) ||
-          n.toLowerCase().includes(propNeighLower) ||
-          propCityLower.includes(n.toLowerCase())
-      );
+      const neighMatch = criteria.preferred_neighborhoods.some((n) => {
+        const target = n.trim().toLowerCase();
+        if (!target) return false;
+        return (
+          (propNeighLower.length > 0 &&
+            (propNeighLower.includes(target) ||
+              target.includes(propNeighLower))) ||
+          (propCityLower.length > 0 && propCityLower.includes(target))
+        );
+      });
       geoPoints += neighMatch ? 8 : 2;
     }
 
