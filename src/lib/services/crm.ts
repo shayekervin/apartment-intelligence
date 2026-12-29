@@ -277,6 +277,43 @@ export interface ClientProfileBundle {
   >;
 }
 
+function normalizeRenterPreferencesRow(
+  row: RenterPreferencesRecord | null | undefined
+): RenterPreferencesRecord | null {
+  if (!row) return null;
+  const rawSoft = row.budget_soft as unknown;
+  const budgetSoft =
+    rawSoft === null || rawSoft === undefined || rawSoft === ""
+      ? null
+      : Number.isFinite(Number(rawSoft))
+        ? Number(rawSoft)
+        : null;
+  const rawProv = row.field_provenance as unknown;
+  const fieldProvenance =
+    rawProv && typeof rawProv === "object" && !Array.isArray(rawProv)
+      ? (rawProv as RenterPreferencesRecord["field_provenance"])
+      : {};
+  return {
+    ...row,
+    budget_soft: budgetSoft,
+    move_in_month:
+      row.move_in_month !== null && row.move_in_month !== undefined
+        ? Number(row.move_in_month)
+        : null,
+    move_in_year:
+      row.move_in_year !== null && row.move_in_year !== undefined
+        ? Number(row.move_in_year)
+        : null,
+    move_in_flexible: Boolean(row.move_in_flexible),
+    pets_required: row.pets_required ?? "unknown",
+    parking_required:
+      row.parking_required === null || row.parking_required === undefined
+        ? null
+        : Boolean(row.parking_required),
+    field_provenance: fieldProvenance,
+  };
+}
+
 export async function getClientProfileBundle(
   authUserId: string,
   clientId: string
@@ -369,7 +406,9 @@ export async function getClientProfileBundle(
         bathroom_count:
           client.bathroom_count !== null ? Number(client.bathroom_count) : null,
       },
-      preferences: (prefRes.data as RenterPreferencesRecord) ?? null,
+      preferences: normalizeRenterPreferencesRow(
+        prefRes.data as RenterPreferencesRecord | null
+      ),
       searches: searchesWithMatches,
       interactions: (interactionsRes.data ?? []) as InteractionRecord[],
       tasks: (tasksRes.data ?? []) as TaskRecord[],
@@ -469,7 +508,7 @@ export async function getClientProfileBundle(
         bathroom_count:
           client.bathroom_count !== null ? Number(client.bathroom_count) : null,
       },
-      preferences: prefRes.rows[0] ?? null,
+      preferences: normalizeRenterPreferencesRow(prefRes.rows[0]),
       searches: searchesWithMatches,
       interactions: interactionsRes.rows,
       tasks: tasksRes.rows,
@@ -812,14 +851,21 @@ export async function upsertRenterPreferences(
           maximum_commute_minutes: criteria.maximum_commute_minutes,
           budget_min: criteria.budget_min,
           budget_max: criteria.budget_max,
+          budget_soft: criteria.budget_soft ?? null,
           bedroom_count: criteria.bedroom_count,
           bathroom_count: criteria.bathroom_count,
           amenities: criteria.amenities,
           pet_requirements: criteria.pet_requirements,
+          pets_required: criteria.pets_required ?? "unknown",
           parking_requirements: criteria.parking_requirements,
+          parking_required: criteria.parking_required ?? null,
           lifestyle_preferences: criteria.lifestyle_preferences,
           move_in_date: criteria.move_in_date,
+          move_in_month: criteria.move_in_month ?? null,
+          move_in_year: criteria.move_in_year ?? null,
+          move_in_flexible: criteria.move_in_flexible ?? false,
           additional_requirements: criteria.additional_requirements,
+          field_provenance: criteria.field_provenance ?? {},
         },
         { onConflict: "client_id" }
       )
@@ -849,7 +895,7 @@ export async function upsertRenterPreferences(
       assertSupabaseUpdateMatched(await supabase.from("clients").update(clientSync).eq("id", clientId).select("id"), "clients");
     }
 
-    return data as RenterPreferencesRecord;
+    return normalizeRenterPreferencesRow(data as RenterPreferencesRecord)!;
   }
 
   return withTenantDb(authUserId, async (tx) => {
@@ -865,9 +911,14 @@ export async function upsertRenterPreferences(
       `INSERT INTO public.renter_preferences (
          client_id, agent_id, preferred_cities, preferred_neighborhoods,
          commute_destination, maximum_commute_minutes, budget_min, budget_max,
-         bedroom_count, bathroom_count, amenities, pet_requirements,
-         parking_requirements, lifestyle_preferences, move_in_date, additional_requirements
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+         budget_soft, bedroom_count, bathroom_count, amenities, pet_requirements,
+         pets_required, parking_requirements, parking_required,
+         lifestyle_preferences, move_in_date, move_in_month, move_in_year,
+         move_in_flexible, additional_requirements, field_provenance
+       ) VALUES (
+         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::public.pets_required,
+         $15,$16,$17,$18,$19,$20,$21,$22,$23::jsonb
+       )
        ON CONFLICT (client_id) DO UPDATE SET
          preferred_cities = EXCLUDED.preferred_cities,
          preferred_neighborhoods = EXCLUDED.preferred_neighborhoods,
@@ -875,14 +926,21 @@ export async function upsertRenterPreferences(
          maximum_commute_minutes = EXCLUDED.maximum_commute_minutes,
          budget_min = EXCLUDED.budget_min,
          budget_max = EXCLUDED.budget_max,
+         budget_soft = EXCLUDED.budget_soft,
          bedroom_count = EXCLUDED.bedroom_count,
          bathroom_count = EXCLUDED.bathroom_count,
          amenities = EXCLUDED.amenities,
          pet_requirements = EXCLUDED.pet_requirements,
+         pets_required = EXCLUDED.pets_required,
          parking_requirements = EXCLUDED.parking_requirements,
+         parking_required = EXCLUDED.parking_required,
          lifestyle_preferences = EXCLUDED.lifestyle_preferences,
          move_in_date = EXCLUDED.move_in_date,
-         additional_requirements = EXCLUDED.additional_requirements
+         move_in_month = EXCLUDED.move_in_month,
+         move_in_year = EXCLUDED.move_in_year,
+         move_in_flexible = EXCLUDED.move_in_flexible,
+         additional_requirements = EXCLUDED.additional_requirements,
+         field_provenance = EXCLUDED.field_provenance
        RETURNING *`,
       [
         clientId,
@@ -893,14 +951,21 @@ export async function upsertRenterPreferences(
         criteria.maximum_commute_minutes,
         criteria.budget_min,
         criteria.budget_max,
+        criteria.budget_soft ?? null,
         criteria.bedroom_count,
         criteria.bathroom_count,
         criteria.amenities,
         criteria.pet_requirements,
+        criteria.pets_required ?? "unknown",
         criteria.parking_requirements,
+        criteria.parking_required ?? null,
         criteria.lifestyle_preferences,
         criteria.move_in_date,
+        criteria.move_in_month ?? null,
+        criteria.move_in_year ?? null,
+        criteria.move_in_flexible ?? false,
         criteria.additional_requirements,
+        JSON.stringify(criteria.field_provenance ?? {}),
       ]
     );
 
@@ -927,7 +992,7 @@ export async function upsertRenterPreferences(
       ]
     );
 
-    return res.rows[0];
+    return normalizeRenterPreferencesRow(res.rows[0])!;
   });
 }
 

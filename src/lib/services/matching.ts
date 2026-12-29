@@ -1,3 +1,4 @@
+import { computeStretchDelta } from "@/lib/config/budget";
 import type {
   ApartmentMatchResult,
   ExtractedSearchCriteria,
@@ -130,20 +131,27 @@ export function evaluateDeterministicMatches(
       breakdown.bathrooms = 10;
     }
 
-    // 3. Budget fit (0..25)
+    // 3. Budget fit (0..25) — weights unchanged; filters on budget_soft when non-null else budget_max.
     const planMins = candidatePlans
       .map((fp) => fp.pricing_min)
       .filter((n): n is number => typeof n === "number");
     const relevantMinRent =
       planMins.length > 0 ? Math.min(...planMins) : property.min_rent;
+    const effectiveBudgetCap = criteria.budget_soft ?? criteria.budget_max;
+    const stretchOverBy = computeStretchDelta(
+      relevantMinRent,
+      criteria.budget_max,
+      criteria.budget_soft
+    );
+    const isStretch = stretchOverBy !== null;
 
-    if (criteria.budget_max !== null && criteria.budget_max !== undefined) {
+    if (effectiveBudgetCap !== null && effectiveBudgetCap !== undefined) {
       if (relevantMinRent === null) {
         breakdown.budget = 12;
         mismatchReasons.push(
           "Pricing is missing on record — must call leasing office before quoting"
         );
-      } else if (relevantMinRent <= criteria.budget_max) {
+      } else if (relevantMinRent <= effectiveBudgetCap) {
         // Reward comfortable margin while honoring min budget if specified
         if (
           criteria.budget_min !== null &&
@@ -156,9 +164,9 @@ export function evaluateDeterministicMatches(
         }
       } else {
         hardPassed = false;
-        const overBy = relevantMinRent - criteria.budget_max;
+        const overBy = relevantMinRent - effectiveBudgetCap;
         mismatchReasons.push(
-          `Starting rate ($${relevantMinRent.toLocaleString()}/mo) exceeds $${criteria.budget_max.toLocaleString()}/mo max budget by $${overBy.toLocaleString()}/mo`
+          `Starting rate ($${relevantMinRent.toLocaleString()}/mo) exceeds $${effectiveBudgetCap.toLocaleString()}/mo max budget by $${overBy.toLocaleString()}/mo`
         );
         breakdown.budget = overBy <= 150 ? 10 : 2;
       }
@@ -417,6 +425,8 @@ export function evaluateDeterministicMatches(
       match_explanation: explanationParts.join(" "),
       mismatch_reasons: mismatchReasons,
       hard_requirement_passed: hardPassed,
+      is_stretch: isStretch,
+      stretch_over_by: stretchOverBy,
       score_breakdown: breakdown,
       verification_status: property.effective_verification_status,
       ai_provider: "deterministic-fallback",
@@ -426,6 +436,9 @@ export function evaluateDeterministicMatches(
   return results.sort((a, b) => {
     if (a.hard_requirement_passed !== b.hard_requirement_passed) {
       return a.hard_requirement_passed ? -1 : 1;
+    }
+    if (Boolean(a.is_stretch) !== Boolean(b.is_stretch)) {
+      return a.is_stretch ? 1 : -1;
     }
     return b.match_score - a.match_score;
   });

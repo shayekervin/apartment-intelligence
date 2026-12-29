@@ -70,6 +70,8 @@ export async function PATCH(
       ...parsed.data,
       website_url:
         parsed.data.website_url === "" ? null : parsed.data.website_url,
+      verified_at:
+        parsed.data.verified_at === "" ? null : parsed.data.verified_at,
     }, guard.db);
     if (!updated) {
       return NextResponse.json({ error: "Property not found." }, { status: 404 });

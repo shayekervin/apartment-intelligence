@@ -74,6 +74,52 @@ export type PayoutSpeedRating =
   | "SLOW_60_90D"
   | "DIFFICULT";
 
+export type PetsRequired = "none" | "dog" | "cat" | "other" | "unknown";
+
+export type ProvenanceMethod = "literal" | "inferred" | "default";
+
+export interface FieldProvenanceEntry {
+  source_span: string | null;
+  confidence: number;
+  method: ProvenanceMethod;
+}
+
+export type CriteriaFieldProvenance = Record<string, FieldProvenanceEntry>;
+
+export type VerificationSource =
+  | "leasing_office"
+  | "mls"
+  | "website"
+  | "manual";
+
+export interface FeeScheduleItem {
+  label: string;
+  amount: number;
+  frequency: "one_time" | "monthly" | "conditional";
+  notes?: string | null;
+}
+
+export interface FeeSchedule {
+  application_fee?: number | null;
+  admin_fee?: number | null;
+  security_deposit?: number | null;
+  pet_fee?: number | null;
+  pet_deposit?: number | null;
+  pet_rent?: number | null;
+  parking_fee?: number | null;
+  trash_fee?: number | null;
+  amenity_fee?: number | null;
+  other_fees?: FeeScheduleItem[];
+  notes?: string | null;
+  [key: string]:
+    | number
+    | string
+    | boolean
+    | null
+    | undefined
+    | FeeScheduleItem[];
+}
+
 export interface AgentProfile {
   id: string;
   auth_user_id: string;
@@ -166,14 +212,21 @@ export interface RenterPreferencesRecord {
   maximum_commute_minutes: number | null;
   budget_min: number | null;
   budget_max: number | null;
+  budget_soft?: number | null;
   bedroom_count: number | null;
   bathroom_count: number | null;
   amenities: string[];
   pet_requirements: string | null;
+  pets_required?: PetsRequired;
   parking_requirements: string | null;
+  parking_required?: boolean | null;
   lifestyle_preferences: string | null;
   move_in_date: string | null;
+  move_in_month?: number | null;
+  move_in_year?: number | null;
+  move_in_flexible?: boolean;
   additional_requirements: string | null;
+  field_provenance?: CriteriaFieldProvenance;
   created_at: string;
   updated_at: string;
 }
@@ -185,14 +238,21 @@ export interface ExtractedSearchCriteria {
   maximum_commute_minutes: number | null;
   budget_min: number | null;
   budget_max: number | null;
+  budget_soft?: number | null;
   bedroom_count: number | null;
   bathroom_count: number | null;
   amenities: string[];
   pet_requirements: string | null;
+  pets_required?: PetsRequired;
   parking_requirements: string | null;
+  parking_required?: boolean | null;
   lifestyle_preferences: string | null;
   move_in_date: string | null;
+  move_in_month?: number | null;
+  move_in_year?: number | null;
+  move_in_flexible?: boolean;
   additional_requirements: string | null;
+  field_provenance?: CriteriaFieldProvenance;
 }
 
 export interface FloorPlanRecord {
@@ -269,6 +329,9 @@ export interface PropertyWithIntelligence {
   max_rent: number | null;
   active_special: string | null;
   verified_fee_notes: string | null;
+  verification_source?: VerificationSource | null;
+  verified_at?: string | null;
+  fee_schedule?: FeeSchedule | null;
   locator_notes?: PropertyLocatorNotesRecord | null;
 }
 
@@ -293,6 +356,8 @@ export interface ApartmentMatchResult {
   match_explanation: string;
   mismatch_reasons: string[];
   hard_requirement_passed: boolean;
+  is_stretch?: boolean;
+  stretch_over_by?: number | null;
   score_breakdown: MatchScoreBreakdown;
   verification_status: VerificationStatus;
   ai_provider?: "openai" | "deterministic-fallback";

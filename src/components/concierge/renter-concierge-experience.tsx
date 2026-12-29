@@ -17,6 +17,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
+  Badge,
   Checkbox,
   Input,
   Label,
@@ -25,6 +26,11 @@ import {
 } from "@/components/ui/primitives";
 import { SkipToContentLink } from "@/components/ui/workspace-primitives";
 import { TrecComplianceFooter } from "@/components/public/trec-compliance-footer";
+import {
+  computeSoftBudget,
+  defaultShowStretch,
+  formatStretchChipLabel,
+} from "@/lib/config/budget";
 import { formatCurrency } from "@/lib/utils";
 import { summarizeLeadIntake } from "@/lib/services/lead-intake";
 import type {
@@ -47,14 +53,21 @@ const emptyCriteria: ExtractedSearchCriteria = {
   maximum_commute_minutes: null,
   budget_min: null,
   budget_max: null,
+  budget_soft: null,
   bedroom_count: null,
   bathroom_count: null,
   amenities: [],
   pet_requirements: null,
+  pets_required: "unknown",
   parking_requirements: null,
+  parking_required: null,
   lifestyle_preferences: null,
   move_in_date: null,
+  move_in_month: null,
+  move_in_year: null,
+  move_in_flexible: false,
   additional_requirements: null,
+  field_provenance: {},
 };
 
 function Preferences({
@@ -78,6 +91,7 @@ function Preferences({
       ...criteria,
       preferred_cities: list("cities"),
       budget_max: num("budget"),
+      budget_soft: null,
       bedroom_count: num("beds"),
       bathroom_count: num("baths"),
       move_in_date: field("move") || null,
@@ -302,6 +316,147 @@ function Compare({ picks }: { picks: RenterChoice[] }) {
   );
 }
 
+export function RenterStretchToggle({
+  showStretch,
+  budgetSoft,
+  onToggle,
+  disabled,
+}: {
+  showStretch: boolean;
+  budgetSoft: number | null | undefined;
+  onToggle: (next: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Label className="mb-0 inline-flex cursor-pointer items-center gap-2 font-medium text-brand-charcoal">
+      <Checkbox
+        checked={showStretch}
+        disabled={disabled}
+        onChange={(e) => onToggle(e.currentTarget.checked)}
+      />
+      <span>
+        Show stretch
+        {budgetSoft != null ? (
+          <span className="ml-1 font-normal text-brand-slate">
+            (up to {formatCurrency(budgetSoft)}/mo)
+          </span>
+        ) : null}
+      </span>
+    </Label>
+  );
+}
+
+export function RenterChoiceCard({
+  choice: p,
+  showStretch,
+  saved,
+  disablePick,
+  tourSelected,
+  onTogglePick,
+  onToggleTour,
+}: {
+  choice: RenterChoice;
+  showStretch: boolean;
+  saved: boolean;
+  disablePick: boolean;
+  tourSelected: boolean;
+  onTogglePick: () => void;
+  onToggleTour: () => void;
+}) {
+  const visiblePlans = showStretch
+    ? p.plans
+    : p.plans.filter((plan) => !plan.is_stretch);
+  const hasPlanChip = visiblePlans.some(
+    (plan) => plan.is_stretch && plan.stretch_over_by != null,
+  );
+
+  return (
+    <article
+      className={
+        "space-y-3 rounded-xl border p-4 " +
+        (saved ? "border-brand-blue bg-blue-50/40" : "")
+      }
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="text-lg font-bold">
+            {p.name} {p.demo && "· Demo"}
+          </h2>
+          <p className="text-xs text-brand-slate">
+            {p.address}, {p.city}
+          </p>
+        </div>
+        {showStretch && p.is_stretch && p.stretch_over_by != null && !hasPlanChip && (
+          <Badge variant="amber">
+            {formatStretchChipLabel(p.stretch_over_by)}
+          </Badge>
+        )}
+      </div>
+      {visiblePlans.map((plan, index) => (
+        <div
+          key={index}
+          className="flex flex-wrap justify-between gap-2 border-t pt-3"
+        >
+          <div>
+            <strong>{plan.name}</strong>
+            <p className="text-xs text-brand-slate">{layout(plan)}</p>
+          </div>
+          <div className="flex flex-col items-end gap-1">
+            <strong>
+              {plan.rent
+                ? "From " + formatCurrency(plan.rent) + "/mo"
+                : "Check rent"}
+            </strong>
+            {showStretch && plan.is_stretch && plan.stretch_over_by != null && (
+              <Badge variant="amber">
+                {formatStretchChipLabel(plan.stretch_over_by)}
+              </Badge>
+            )}
+          </div>
+        </div>
+      ))}
+      {p.amenities.length > 0 && (
+        <p className="text-xs text-brand-slate">
+          {p.amenities.slice(0, 5).join(" · ")}
+        </p>
+      )}
+      {(p.warnings.length > 0 || p.pets || p.parking) && (
+        <details className="text-xs leading-5">
+          <summary className="cursor-pointer font-medium">
+            Details to confirm
+          </summary>
+          {p.pets && <p>Pets · {p.pets}</p>}
+          {p.parking && <p>Parking · {p.parking}</p>}
+          {p.warnings.map((w) => (
+            <p key={w}>{w}</p>
+          ))}
+        </details>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          variant={saved ? "default" : "outline"}
+          aria-pressed={saved}
+          disabled={disablePick}
+          onClick={onTogglePick}
+        >
+          <Heart size={15} fill={saved ? "currentColor" : "none"} />
+          {saved ? "Picked" : "Pick home"}
+        </Button>
+        <Button
+          size="sm"
+          variant={tourSelected ? "dark" : "outline"}
+          aria-pressed={tourSelected}
+          onClick={onToggleTour}
+        >
+          <CalendarDays size={15} />
+          {tourSelected ? "Remove tour" : "Request tour"}
+        </Button>
+      </div>
+    </article>
+  );
+}
+
 export function RenterConciergeExperience({
   agent,
 }: {
@@ -312,6 +467,9 @@ export function RenterConciergeExperience({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [message, setMessage] = useState("");
   const [criteria, setCriteria] = useState(emptyCriteria);
+  const [showStretch, setShowStretch] = useState(() =>
+    defaultShowStretch(emptyCriteria.budget_soft),
+  );
   const [matches, setMatches] = useState<RenterChoice[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [tour, setTour] = useState("");
@@ -331,6 +489,9 @@ export function RenterConciergeExperience({
       ? " I also agree to share this chat with my locator."
       : "");
   const first = agent.full_name.split(" ")[0];
+  const visibleMatches = showStretch
+    ? matches
+    : matches.filter((p) => !p.is_stretch);
   const picks = selected.flatMap((id) => matches.filter((p) => p.id === id));
   const requested = matches.find((p) => p.id === tour);
   const summary = summarizeLeadIntake({}, criteria);
@@ -400,12 +561,38 @@ export function RenterConciergeExperience({
         setMessage("");
       }
       setCriteria(data.criteria);
+      setShowStretch(defaultShowStretch(data.criteria.budget_soft));
       setMatches(data.matches);
       const ids = data.matches.map((p: RenterChoice) => p.id);
       setSelected(selected.filter((id) => ids.includes(id)));
       if (!ids.includes(tour)) requestTour("");
       go(1);
     });
+  }
+  function handleStretchToggle(next: boolean) {
+    if (!next) {
+      setShowStretch(false);
+      const hiddenStretchIds = new Set(
+        matches.filter((m) => m.is_stretch).map((m) => m.id),
+      );
+      if (hiddenStretchIds.size > 0) {
+        setSelected((prev) => prev.filter((id) => !hiddenStretchIds.has(id)));
+        if (tour && hiddenStretchIds.has(tour)) {
+          requestTour("");
+        }
+      }
+      return;
+    }
+    if (criteria.budget_soft !== null && criteria.budget_soft !== undefined) {
+      setShowStretch(true);
+    } else if (criteria.budget_max !== null && criteria.budget_max !== undefined) {
+      search({
+        ...criteria,
+        budget_soft: computeSoftBudget(criteria.budget_max),
+      });
+    } else {
+      setShowStretch(true);
+    }
   }
   function send(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -601,104 +788,50 @@ export function RenterConciergeExperience({
                   )}
                   <div>
                     <h1 className="text-2xl font-bold tracking-tight">
-                      {matches.length
+                      {visibleMatches.length
                         ? "Which homes stand out?"
                         : "No verified matches yet"}
                     </h1>
                     <p className="mt-2 text-brand-slate">
-                      {matches.length
+                      {visibleMatches.length
                         ? "Pick up to three to compare and share. Rent shown excludes fees. Your locator can confirm pricing and availability."
                         : "We don’t have a current floor plan that fits this search. Send your preferences to " +
                           first +
                           " for a personal search."}
                     </p>
+                    {(criteria.budget_max !== null ||
+                      criteria.budget_soft !== null) && (
+                      <div className="mt-3">
+                        <RenterStretchToggle
+                          showStretch={showStretch}
+                          budgetSoft={criteria.budget_soft}
+                          disabled={busy}
+                          onToggle={handleStretchToggle}
+                        />
+                      </div>
+                    )}
                   </div>
-                  {matches.map((p) => {
+                  {visibleMatches.map((p) => {
                     const saved = selected.includes(p.id);
                     return (
-                      <article
+                      <RenterChoiceCard
                         key={p.id}
-                        className={
-                          "space-y-3 rounded-xl border p-4 " +
-                          (saved ? "border-brand-blue bg-blue-50/40" : "")
+                        choice={p}
+                        showStretch={showStretch}
+                        saved={saved}
+                        disablePick={!saved && picks.length === 3}
+                        tourSelected={tour === p.id}
+                        onTogglePick={() =>
+                          setSelected(
+                            saved
+                              ? selected.filter((id) => id !== p.id)
+                              : [...selected, p.id],
+                          )
                         }
-                      >
-                        <div>
-                          <h2 className="text-lg font-bold">
-                            {p.name} {p.demo && "· Demo"}
-                          </h2>
-                          <p className="text-xs text-brand-slate">
-                            {p.address}, {p.city}
-                          </p>
-                        </div>
-                        {p.plans.map((plan, index) => (
-                          <div
-                            key={index}
-                            className="flex flex-wrap justify-between gap-2 border-t pt-3"
-                          >
-                            <div>
-                              <strong>{plan.name}</strong>
-                              <p className="text-xs text-brand-slate">
-                                {layout(plan)}
-                              </p>
-                            </div>
-                            <strong>
-                              {plan.rent
-                                ? "From " + formatCurrency(plan.rent) + "/mo"
-                                : "Check rent"}
-                            </strong>
-                          </div>
-                        ))}
-                        {p.amenities.length > 0 && (
-                          <p className="text-xs text-brand-slate">
-                            {p.amenities.slice(0, 5).join(" · ")}
-                          </p>
-                        )}
-                        {(p.warnings.length > 0 || p.pets || p.parking) && (
-                          <details className="text-xs leading-5">
-                            <summary className="cursor-pointer font-medium">
-                              Details to confirm
-                            </summary>
-                            {p.pets && <p>Pets · {p.pets}</p>}
-                            {p.parking && <p>Parking · {p.parking}</p>}
-                            {p.warnings.map((w) => (
-                              <p key={w}>{w}</p>
-                            ))}
-                          </details>
-                        )}
-                        <div className="flex flex-wrap gap-2">
-                          <Button
-                            size="sm"
-                            variant={saved ? "default" : "outline"}
-                            aria-pressed={saved}
-                            disabled={!saved && picks.length === 3}
-                            onClick={() =>
-                              setSelected(
-                                saved
-                                  ? selected.filter((id) => id !== p.id)
-                                  : [...selected, p.id],
-                              )
-                            }
-                          >
-                            <Heart
-                              size={15}
-                              fill={saved ? "currentColor" : "none"}
-                            />
-                            {saved ? "Picked" : "Pick home"}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant={tour === p.id ? "dark" : "outline"}
-                            aria-pressed={tour === p.id}
-                            onClick={() =>
-                              requestTour(tour === p.id ? "" : p.id)
-                            }
-                          >
-                            <CalendarDays size={15} />
-                            {tour === p.id ? "Remove tour" : "Request tour"}
-                          </Button>
-                        </div>
-                      </article>
+                        onToggleTour={() =>
+                          requestTour(tour === p.id ? "" : p.id)
+                        }
+                      />
                     );
                   })}
                   {picks.length > 1 && <Compare picks={picks} />}

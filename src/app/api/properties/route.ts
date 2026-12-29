@@ -56,6 +56,7 @@ export async function POST(request: Request) {
       ...parsed.data,
       website_url: parsed.data.website_url || null,
       source_url: parsed.data.source_url || null,
+      verified_at: parsed.data.verified_at || null,
     }, guard.db);
     return NextResponse.json({ property }, { status: 201 });
   } catch (err) {

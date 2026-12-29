@@ -1,3 +1,4 @@
+import { computeStretchDelta } from "@/lib/config/budget";
 import type {
   ApartmentMatchResult,
   ExtractedSearchCriteria,
@@ -20,8 +21,15 @@ export async function renterMatches(criteria: ExtractedSearchCriteria) {
 
 // Explicit projection prevents contact, evidence and internal scoring fields from
 // leaking to the browser as the underlying inventory model grows.
-export function renterChoice(m: ApartmentMatchResult) {
+export function renterChoice(
+  m: ApartmentMatchResult,
+  criteria?: Pick<ExtractedSearchCriteria, "budget_max" | "budget_soft">,
+) {
   const p = m.property;
+  const planMins = m.matching_floor_plans
+    .map((f) => f.pricing_min)
+    .filter((n): n is number => typeof n === "number");
+  const minPlanRent = planMins.length > 0 ? Math.min(...planMins) : null;
   return {
     id: m.property_id,
     name: p.property_name,
@@ -32,14 +40,29 @@ export function renterChoice(m: ApartmentMatchResult) {
     pets: p.pet_policy,
     demo: p.is_demo_seed,
     warnings: m.mismatch_reasons,
+    is_stretch: Boolean(m.is_stretch),
+    stretch_over_by: m.stretch_over_by ?? null,
     plans: m.matching_floor_plans
-      .map((f) => ({
-        name: f.floor_plan_name,
-        beds: Number(f.bedrooms),
-        baths: Number(f.bathrooms),
-        rent: f.pricing_min,
-        sqft: f.square_feet,
-      }))
+      .map((f) => {
+        const planDelta = criteria
+          ? computeStretchDelta(
+              f.pricing_min,
+              criteria.budget_max,
+              criteria.budget_soft,
+            )
+          : m.is_stretch && f.pricing_min !== null && f.pricing_min === minPlanRent
+            ? (m.stretch_over_by ?? null)
+            : null;
+        return {
+          name: f.floor_plan_name,
+          beds: Number(f.bedrooms),
+          baths: Number(f.bathrooms),
+          rent: f.pricing_min,
+          sqft: f.square_feet,
+          is_stretch: planDelta !== null,
+          stretch_over_by: planDelta,
+        };
+      })
       .sort((a, b) => (a.rent ?? Infinity) - (b.rent ?? Infinity)),
   };
 }

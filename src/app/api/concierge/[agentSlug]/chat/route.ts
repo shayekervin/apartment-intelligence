@@ -54,7 +54,7 @@ export async function POST(
       const matches = await renterMatches(parsed.data);
       return NextResponse.json({
         criteria: parsed.data,
-        matches: matches.map(renterChoice),
+        matches: matches.map((m) => renterChoice(m, parsed.data)),
       });
     }
     const parsed = conciergeChatSchema.safeParse(body);
@@ -73,7 +73,7 @@ export async function POST(
     });
     return NextResponse.json({
       ...result,
-      matches: result.matches.map(renterChoice),
+      matches: result.matches.map((m) => renterChoice(m, result.criteria)),
     });
   } catch (err) {
     const message = toSafeErrorMessage(
