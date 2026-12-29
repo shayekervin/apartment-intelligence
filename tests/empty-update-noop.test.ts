@@ -44,6 +44,8 @@ let calls: Call[] = [];
 let missing = false;
 let failTarget: string | null = null;
 let failReadTarget: string | null = null;
+let failReadSelected: string | null = null;
+let writeConflict = false;
 
 const existing = {
   id: ID,
@@ -85,7 +87,11 @@ holder.client = {
     wrapper.then = (resolve: (r: MockResult) => unknown, reject?: (e: unknown) => unknown) => {
       calls.push({ ...call });
       let result: MockResult;
-      if (call.operation !== "select" && failTarget === call.table) {
+      if (call.operation !== "select" && writeConflict) {
+        result = { data: null, error: injectedError(" commissions_one_per_tour") };
+      } else if (call.operation !== "select" && failTarget === call.table) {
+        result = { data: null, error: injectedError() };
+      } else if (call.operation === "select" && failReadSelected !== null && table === "commissions" && call.selected === failReadSelected) {
         result = { data: null, error: injectedError() };
       } else if (call.operation === "select" && failReadTarget === call.table) {
         result = { data: null, error: injectedError() };
@@ -197,6 +203,8 @@ beforeEach(() => {
   missing = false;
   failTarget = null;
   failReadTarget = null;
+  failReadSelected = null;
+  writeConflict = false;
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -305,6 +313,52 @@ describe("empty Supabase update patches", () => {
       const text = await response.text();
       expect(JSON.parse(text)).toEqual({ error: "Unable to save changes. Please try again." });
       expect(text).not.toContain(MARKER);
+    });
+  });
+
+  describe("commission read failures", () => {
+    const commission = () => cases.find((c) => c.table === "commissions")!;
+    const failures = [
+      { name: "initial read, empty patch", selected: "invoice_sent_at, paid_at", updates: {} },
+      { name: "initial read, non-empty patch", selected: "invoice_sent_at, paid_at", updates: { notes: "Updated" } },
+      { name: "existing-record read, empty patch", selected: "*, clients(full_name), properties(property_name)", updates: {} },
+    ];
+
+    it.each(failures)("throws with the original cause: $name", async (f) => {
+      failReadSelected = f.selected;
+      const error = await commissions.updateCommissionRecord(ID, ID, f.updates).then(() => undefined, (e) => e);
+      expect(error).toBeInstanceOf(Error);
+      expect(error.cause).toEqual(injectedError());
+      expect(error.message).not.toContain(MARKER);
+      expect(writes()).toEqual([]);
+    });
+
+    it.each(failures)("route returns the generic 500: $name", async (f) => {
+      failReadSelected = f.selected;
+      const response = await send(commission(), { id: ID, ...f.updates });
+      const text = await response.text();
+      expect(response.status).toBe(500);
+      expect(JSON.parse(text)).toEqual({ error: "Unable to save changes. Please try again." });
+      expect(text).not.toContain(MARKER);
+      expect(text).not.toContain("Supabase");
+      expect(console.error).toHaveBeenCalled();
+      const logged = JSON.stringify(vi.mocked(console.error).mock.calls);
+      expect(logged).toContain(MARKER);
+      expect(writes()).toEqual([]);
+    });
+
+    it("route still returns 404 for a missing commission", async () => {
+      missing = true;
+      const response = await send(commission(), { id: ID, notes: "Updated" });
+      expect(response.status).toBe(404);
+      expect(writes()).toEqual([]);
+    });
+
+    it("route still returns 409 for a commission conflict", async () => {
+      writeConflict = true;
+      const response = await send(commission(), { id: ID, notes: "Updated" });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({ error: "This tour already has a commission. Refresh the ledger." });
     });
   });
 

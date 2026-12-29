@@ -41,6 +41,16 @@ export class SupabaseWriteError extends Error {
   }
 }
 
+export class SupabaseReadError extends Error {
+  readonly table: string;
+
+  constructor(table: string, options: { cause: unknown }) {
+    super(`Supabase read failed on ${table}`, { cause: options.cause });
+    this.name = "SupabaseReadError";
+    this.table = table;
+  }
+}
+
 export function assertSupabaseWrite<T extends { error: unknown }>(
   result: T,
   operation: SupabaseWriteOperation,
