@@ -11,6 +11,7 @@ import {
   requireIntakeAdmin,
 } from "@/lib/auth/intake-admin";
 import { PRIVATE_NO_STORE_HEADERS } from "@/lib/security/headers";
+import { toSafeErrorMessage } from "@/lib/security/api-errors";
 
 export async function GET(request: Request) {
   const session = await getCurrentAgentSession();
@@ -61,8 +62,7 @@ export async function POST(request: Request) {
     const writeErrorResponse = supabaseWriteErrorResponse(err);
     if (writeErrorResponse) return writeErrorResponse;
 
-    const message =
-      err instanceof Error ? err.message : "Failed to create property.";
+    const message = toSafeErrorMessage(err, "Failed to create property.");
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

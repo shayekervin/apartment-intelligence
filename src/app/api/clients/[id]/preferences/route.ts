@@ -3,6 +3,9 @@ import { getCurrentAgentSession } from "@/lib/auth/service";
 import { upsertRenterPreferences } from "@/lib/services/crm";
 import { extractedPreferencesSchema } from "@/lib/validations/schemas";
 import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
+import { toSafeErrorMessage } from "@/lib/security/api-errors";
+
+const PREFERENCES_KNOWN_ERRORS = ["Client not found or access denied."] as const;
 
 export async function PUT(
   request: Request,
@@ -38,8 +41,11 @@ export async function PUT(
     const writeErrorResponse = supabaseWriteErrorResponse(err);
     if (writeErrorResponse) return writeErrorResponse;
 
-    const message =
-      err instanceof Error ? err.message : "Failed to save preferences.";
+    const message = toSafeErrorMessage(
+      err,
+      "Failed to save preferences.",
+      PREFERENCES_KNOWN_ERRORS
+    );
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

@@ -9,6 +9,12 @@ import {
 import { taskCreateSchema } from "@/lib/validations/schemas";
 import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
 import { PRIVATE_NO_STORE_HEADERS } from "@/lib/security/headers";
+import { toSafeErrorMessage } from "@/lib/security/api-errors";
+
+const TASK_POST_KNOWN_ERRORS = ["Client not found."] as const;
+const TASK_PATCH_KNOWN_ERRORS = [
+  "Unable to read the existing record. Please try again.",
+] as const;
 
 const taskPatchSchema = z.object({
   id: z.string().uuid(),
@@ -51,8 +57,11 @@ export async function POST(request: Request) {
     const writeErrorResponse = supabaseWriteErrorResponse(err);
     if (writeErrorResponse) return writeErrorResponse;
 
-    const message =
-      err instanceof Error ? err.message : "Failed to create task.";
+    const message = toSafeErrorMessage(
+      err,
+      "Failed to create task.",
+      TASK_POST_KNOWN_ERRORS
+    );
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }
@@ -84,8 +93,11 @@ export async function PATCH(request: Request) {
     const writeErrorResponse = supabaseWriteErrorResponse(err);
     if (writeErrorResponse) return writeErrorResponse;
 
-    const message =
-      err instanceof Error ? err.message : "Failed to update task.";
+    const message = toSafeErrorMessage(
+      err,
+      "Failed to update task.",
+      TASK_PATCH_KNOWN_ERRORS
+    );
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

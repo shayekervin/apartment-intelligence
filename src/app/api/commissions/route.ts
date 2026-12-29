@@ -12,6 +12,9 @@ import {
 import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
 import { SupabaseWriteError } from "@/lib/supabase/write-error";
 import { PRIVATE_NO_STORE_HEADERS } from "@/lib/security/headers";
+import { toSafeErrorMessage } from "@/lib/security/api-errors";
+
+const COMMISSION_POST_KNOWN_ERRORS = ["Client not found."] as const;
 
 export async function GET() {
   const session = await getCurrentAgentSession();
@@ -53,8 +56,11 @@ export async function POST(request: Request) {
     const writeErrorResponse = supabaseWriteErrorResponse(err);
     if (writeErrorResponse) return writeErrorResponse;
 
-    const message =
-      err instanceof Error ? err.message : "Failed to save commission.";
+    const message = toSafeErrorMessage(
+      err,
+      "Failed to save commission.",
+      COMMISSION_POST_KNOWN_ERRORS
+    );
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }
@@ -91,8 +97,7 @@ export async function PATCH(request: Request) {
     const writeErrorResponse = supabaseWriteErrorResponse(err);
     if (writeErrorResponse) return writeErrorResponse;
 
-    const message =
-      err instanceof Error ? err.message : "Failed to update commission.";
+    const message = toSafeErrorMessage(err, "Failed to update commission.");
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

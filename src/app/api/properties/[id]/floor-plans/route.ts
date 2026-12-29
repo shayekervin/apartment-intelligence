@@ -7,6 +7,7 @@ import {
   intakeAdminDeniedResponse,
   requireIntakeAdmin,
 } from "@/lib/auth/intake-admin";
+import { toSafeErrorMessage } from "@/lib/security/api-errors";
 
 export async function POST(
   request: Request,
@@ -40,8 +41,7 @@ export async function POST(
     const writeErrorResponse = supabaseWriteErrorResponse(err);
     if (writeErrorResponse) return writeErrorResponse;
 
-    const message =
-      err instanceof Error ? err.message : "Failed to add floor plan.";
+    const message = toSafeErrorMessage(err, "Failed to add floor plan.");
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

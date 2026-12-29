@@ -1,7 +1,15 @@
 import { NextResponse } from "next/server";
+import { toSafeErrorMessage } from "@/lib/security/api-errors";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { submitPublicTourPassportUpdate } from "@/lib/services/crm";
 import { tourPassportUpdateSchema } from "@/lib/validations/schemas";
+
+const TOUR_PASSPORT_KNOWN_ERRORS = [
+  "Invalid tour passport token.",
+  "Rating must be between 1 and 5.",
+  "Tour passport not found.",
+  "Cancelled tours cannot be updated.",
+] as const;
 
 export async function POST(
   request: Request,
@@ -36,8 +44,11 @@ export async function POST(
     );
     return NextResponse.json({ passport });
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Unable to update Tour Passport.";
+    const message = toSafeErrorMessage(
+      err,
+      "Unable to update Tour Passport.",
+      TOUR_PASSPORT_KNOWN_ERRORS
+    );
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

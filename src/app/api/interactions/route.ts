@@ -3,6 +3,9 @@ import { getCurrentAgentSession } from "@/lib/auth/service";
 import { addInteractionRecord } from "@/lib/services/crm";
 import { interactionCreateSchema } from "@/lib/validations/schemas";
 import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
+import { toSafeErrorMessage } from "@/lib/security/api-errors";
+
+const INTERACTION_KNOWN_ERRORS = ["Client not found."] as const;
 
 export async function POST(request: Request) {
   const session = await getCurrentAgentSession();
@@ -30,8 +33,11 @@ export async function POST(request: Request) {
     const writeErrorResponse = supabaseWriteErrorResponse(err);
     if (writeErrorResponse) return writeErrorResponse;
 
-    const message =
-      err instanceof Error ? err.message : "Failed to save interaction.";
+    const message = toSafeErrorMessage(
+      err,
+      "Failed to save interaction.",
+      INTERACTION_KNOWN_ERRORS
+    );
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

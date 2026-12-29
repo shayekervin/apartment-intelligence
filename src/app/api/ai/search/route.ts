@@ -9,6 +9,12 @@ import {
 } from "@/lib/services/ai-locator";
 import { extractedPreferencesSchema } from "@/lib/validations/schemas";
 import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
+import { toSafeErrorMessage } from "@/lib/security/api-errors";
+
+const AI_SEARCH_KNOWN_ERRORS = [
+  "Client not found or access denied.",
+  { match: "Could not verify inventory", message: "Could not verify inventory." },
+] as const;
 
 const searchPostSchema = z.object({
   mode: z.enum(["extract_only", "execute_search"]).default("execute_search"),
@@ -73,8 +79,11 @@ export async function POST(request: Request) {
     const writeErrorResponse = supabaseWriteErrorResponse(err);
     if (writeErrorResponse) return writeErrorResponse;
 
-    const message =
-      err instanceof Error ? err.message : "Failed to run AI apartment search.";
+    const message = toSafeErrorMessage(
+      err,
+      "Failed to run AI apartment search.",
+      AI_SEARCH_KNOWN_ERRORS
+    );
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

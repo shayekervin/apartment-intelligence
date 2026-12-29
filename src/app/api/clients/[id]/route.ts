@@ -9,6 +9,16 @@ import { clientUpdateSchema } from "@/lib/validations/schemas";
 import type { ClientStatus } from "@/types/domain";
 import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
 import { PRIVATE_NO_STORE_HEADERS } from "@/lib/security/headers";
+import { toSafeErrorMessage } from "@/lib/security/api-errors";
+
+const CLIENT_PATCH_KNOWN_ERRORS = [
+  "Unable to read the existing record. Please try again.",
+] as const;
+
+const CLIENT_DELETE_KNOWN_REASONS = [
+  "Client not found.",
+  "Archive the client before permanently deleting to prevent accidental data loss.",
+] as const;
 
 export async function GET(
   _request: Request,
@@ -64,8 +74,11 @@ export async function PATCH(
     const writeErrorResponse = supabaseWriteErrorResponse(err);
     if (writeErrorResponse) return writeErrorResponse;
 
-    const message =
-      err instanceof Error ? err.message : "Failed to update client.";
+    const message = toSafeErrorMessage(
+      err,
+      "Failed to update client.",
+      CLIENT_PATCH_KNOWN_ERRORS
+    );
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }
@@ -88,10 +101,12 @@ export async function DELETE(
     throw err;
   }
   if (!result.deleted) {
-    return NextResponse.json(
-      { error: result.reason || "Unable to delete client." },
-      { status: 400 }
-    );
+    const safeReason =
+      result.reason &&
+      (CLIENT_DELETE_KNOWN_REASONS as readonly string[]).includes(result.reason)
+        ? result.reason
+        : "Unable to delete client.";
+    return NextResponse.json({ error: safeReason }, { status: 400 });
   }
   return NextResponse.json({ deleted: true });
 }

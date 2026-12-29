@@ -5,6 +5,12 @@ import {
 } from "@/lib/auth/service";
 import { profileUpdateSchema } from "@/lib/validations/schemas";
 import { PRIVATE_NO_STORE_HEADERS } from "@/lib/security/headers";
+import { toSafeErrorMessage } from "@/lib/security/api-errors";
+
+const PROFILE_PATCH_KNOWN_ERRORS = [
+  "Agent slug cannot be empty.",
+  "That concierge URL slug is already claimed by another locator.",
+] as const;
 
 export async function GET() {
   const session = await getCurrentAgentSession();
@@ -39,8 +45,11 @@ export async function PATCH(request: Request) {
     const profile = await updateAgentProfile(session.authUserId, parsed.data);
     return NextResponse.json({ profile });
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to update profile.";
+    const message = toSafeErrorMessage(
+      err,
+      "Failed to update profile.",
+      PROFILE_PATCH_KNOWN_ERRORS
+    );
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

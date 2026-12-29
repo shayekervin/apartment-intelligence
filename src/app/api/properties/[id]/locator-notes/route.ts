@@ -10,6 +10,7 @@ import {
   intakeAdminDeniedResponse,
   requireIntakeAdmin,
 } from "@/lib/auth/intake-admin";
+import { toSafeErrorMessage } from "@/lib/security/api-errors";
 
 export async function PUT(
   request: Request,
@@ -45,10 +46,10 @@ export async function PUT(
     const writeErrorResponse = supabaseWriteErrorResponse(err);
     if (writeErrorResponse) return writeErrorResponse;
 
-    const message =
-      err instanceof Error
-        ? err.message
-        : "Failed to update locator commission notes.";
+    const message = toSafeErrorMessage(
+      err,
+      "Failed to update locator commission notes."
+    );
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

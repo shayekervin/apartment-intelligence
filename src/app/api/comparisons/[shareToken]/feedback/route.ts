@@ -1,7 +1,15 @@
 import { NextResponse } from "next/server";
+import { toSafeErrorMessage } from "@/lib/security/api-errors";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { submitPublicComparisonFeedback } from "@/lib/services/comparisons";
 import { comparisonFeedbackSchema } from "@/lib/validations/schemas";
+
+const COMPARISON_FEEDBACK_KNOWN_ERRORS = [
+  "Invalid share token.",
+  "Invalid reaction value.",
+  "Comparison report not found or not shared.",
+  "Property entry not found in this comparison report.",
+] as const;
 
 export async function POST(
   request: Request,
@@ -36,8 +44,11 @@ export async function POST(
 
     return NextResponse.json({ feedback: updated });
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Unable to save feedback.";
+    const message = toSafeErrorMessage(
+      err,
+      "Unable to save feedback.",
+      COMPARISON_FEEDBACK_KNOWN_ERRORS
+    );
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }
