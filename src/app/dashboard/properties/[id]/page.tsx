@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { requireAgentSession } from "@/lib/auth/service";
 import { getPropertyByIdForAgent } from "@/lib/services/properties";
 import { PropertyDetailStudio } from "@/components/dashboard/property-detail-studio";
+import { uuidParamSchema } from "@/lib/validations/schemas";
 
 export default async function PropertyDetailPage({
   params,
@@ -11,6 +12,9 @@ export default async function PropertyDetailPage({
 }) {
   const { authUserId } = await requireAgentSession();
   const { id } = await params;
+  if (!uuidParamSchema.safeParse(id).success) {
+    notFound();
+  }
   const property = await getPropertyByIdForAgent(authUserId, id);
   if (!property) {
     notFound();

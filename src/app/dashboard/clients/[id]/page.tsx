@@ -4,6 +4,7 @@ import { requireAgentSession } from "@/lib/auth/service";
 import { getClientProfileBundle } from "@/lib/services/crm";
 import { listSharedPropertiesForAgent } from "@/lib/services/properties";
 import { ClientDetailView } from "@/components/dashboard/client-detail-view";
+import { uuidParamSchema } from "@/lib/validations/schemas";
 
 export default async function ClientDetailPage({
   params,
@@ -12,6 +13,9 @@ export default async function ClientDetailPage({
 }) {
   const { authUserId } = await requireAgentSession();
   const { id } = await params;
+  if (!uuidParamSchema.safeParse(id).success) {
+    notFound();
+  }
   const [bundle, properties] = await Promise.all([
     getClientProfileBundle(authUserId, id),
     listSharedPropertiesForAgent(authUserId),
