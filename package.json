@@ -9,7 +9,6 @@
     "start": "next start",
     "lint": "tsc --noEmit",
     "db:migrate": "tsx scripts/migrate.ts",
-    "db:seed": "tsx scripts/seed-demo.ts",
     "test": "vitest run tests && node --test scripts/enrichment/*.test.mjs"
   },
   "dependencies": {
