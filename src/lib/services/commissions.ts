@@ -323,6 +323,19 @@ export async function updateCommissionRecord(
       patch.notes = updates.notes?.trim() || null;
     }
 
+    if (Object.keys(patch).length === 0) {
+      const { data: existing, error: readError } = await supabase
+        .from("commissions")
+        .select("*, clients(full_name), properties(property_name)")
+        .eq("id", commissionId)
+        .maybeSingle();
+      if (readError) {
+        console.error("Supabase read failed on commissions", readError);
+        throw new Error("Unable to read the existing record. Please try again.");
+      }
+      return existing ? normalizeCommissionRow(existing as Record<string, unknown>) : null;
+    }
+
     const { data } = assertSupabaseWrite(await supabase
       .from("commissions")
       .update(patch)

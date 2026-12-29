@@ -680,6 +680,10 @@ export async function updateSharedProperty(
     if (updates.property_status !== undefined)
       patch.property_status = updates.property_status;
 
+    if (Object.keys(patch).length === 0) {
+      return getPropertyByIdForAgent(authUserId, propertyId);
+    }
+
     assertSupabaseUpdateMatched(await supabase.from("properties").update(patch).eq("id", propertyId).select("id"), "properties");
     return getPropertyByIdForAgent(authUserId, propertyId);
   }
