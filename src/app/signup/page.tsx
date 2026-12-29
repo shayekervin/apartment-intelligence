@@ -57,9 +57,7 @@ export default function SignupPage() {
       }
       if (data.requiresEmailConfirmation) {
         setConfirmationNotice(
-          `Account created! Your public Renter Concierge page (/search/${
-            data.profile?.agent_slug || agentSlug
-          }) is already live. Check ${email} for your Supabase confirmation link, then sign in.`
+          `Account created! Your Renter Concierge link will be available after email confirmation. Check ${email} for your Supabase confirmation link, then sign in.`
         );
         setLoading(false);
         return;
