@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
 import { toSafeErrorMessage } from "@/lib/security/api-errors";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import { getMissingRequiredFields } from "@/lib/config/completeness";
+import { inferMoveInWindow } from "@/lib/config/move-in";
+import {
+  classifyPetsRequired,
+  generateFollowUpQuestions,
+} from "@/lib/services/ai-locator";
 import { runPublicConciergeTurn } from "@/lib/services/concierge";
 import { renterMatches, renterChoice } from "@/lib/services/renter-choices";
 import { getPublicAgentBySlug } from "@/lib/auth/service";
@@ -51,10 +57,62 @@ export async function POST(
           { status: 404 },
         );
       }
-      const matches = await renterMatches(parsed.data);
+
+      let criteria = parsed.data;
+      if (
+        criteria.move_in_date &&
+        (criteria.move_in_month === null || criteria.move_in_year === null)
+      ) {
+        const inferred = inferMoveInWindow(criteria.move_in_date);
+        const provenance = { ...(criteria.field_provenance ?? {}) };
+        if (inferred.month !== null && inferred.monthProvenance) {
+          provenance.move_in_month = inferred.monthProvenance;
+        }
+        if (inferred.year !== null && inferred.yearProvenance) {
+          provenance.move_in_year = inferred.yearProvenance;
+        }
+        if (inferred.flexible && inferred.flexibleProvenance) {
+          provenance.move_in_flexible = inferred.flexibleProvenance;
+        }
+        criteria = extractedPreferencesSchema.parse({
+          ...criteria,
+          move_in_month: criteria.move_in_month ?? inferred.month,
+          move_in_year: criteria.move_in_year ?? inferred.year,
+          move_in_flexible: criteria.move_in_flexible || inferred.flexible,
+          field_provenance: provenance,
+        });
+      }
+      if (
+        criteria.pets_required === "unknown" &&
+        criteria.pet_requirements
+      ) {
+        criteria = extractedPreferencesSchema.parse({
+          ...criteria,
+          pets_required: classifyPetsRequired(criteria.pet_requirements),
+        });
+      }
+
+      const missingRequiredFields = getMissingRequiredFields(criteria);
+      if (missingRequiredFields.length > 0) {
+        const followUps = await generateFollowUpQuestions(criteria);
+        return NextResponse.json({
+          criteria,
+          matches: [],
+          gated: true,
+          provisional: false,
+          missingRequiredFields,
+          followUpQuestions: followUps.questions,
+        });
+      }
+
+      const matches = await renterMatches(criteria);
       return NextResponse.json({
-        criteria: parsed.data,
-        matches: matches.map((m) => renterChoice(m, parsed.data)),
+        criteria,
+        matches: matches.map((m) => renterChoice(m, criteria)),
+        gated: false,
+        provisional: false,
+        missingRequiredFields: [],
+        followUpQuestions: [],
       });
     }
     const parsed = conciergeChatSchema.safeParse(body);

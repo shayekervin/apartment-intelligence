@@ -33,6 +33,11 @@ import {
 } from "@/components/ui/primitives";
 import { PageHeader, StatusBanner } from "@/components/ui/workspace-primitives";
 import { formatStretchChipLabel } from "@/lib/config/budget";
+import {
+  formatProvisionalBanner,
+  type RequiredMatchField,
+} from "@/lib/config/completeness";
+import { inferMoveInWindow } from "@/lib/config/move-in";
 import { cn, formatCurrency, formatDateShort } from "@/lib/utils";
 import type {
   ApartmentMatchResult,
@@ -45,6 +50,16 @@ import type {
 
 const SAMPLE_PROMPT =
   "I’m moving to Dallas in February. I work downtown and want a one-bedroom under $1,500. I need covered parking and a gym.";
+
+export function ProvisionalMatchBanner({
+  missingFields,
+}: {
+  missingFields: readonly RequiredMatchField[];
+}) {
+  const message = formatProvisionalBanner(missingFields);
+  if (!message) return null;
+  return <StatusBanner variant="warning">{message}</StatusBanner>;
+}
 
 export function AiSearchWorkspace({
   clients,
@@ -127,6 +142,11 @@ export function AiSearchWorkspace({
   const [searching, setSearching] = useState(false);
   const [followUps, setFollowUps] = useState<string[]>([]);
   const [matches, setMatches] = useState<ApartmentMatchResult[]>([]);
+  const [gated, setGated] = useState(false);
+  const [provisional, setProvisional] = useState(false);
+  const [missingRequiredFields, setMissingRequiredFields] = useState<
+    RequiredMatchField[]
+  >([]);
   const [providerMode, setProviderMode] = useState<string | null>(null);
   const [selectedPropertyIds, setSelectedPropertyIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -183,9 +203,7 @@ export function AiSearchWorkspace({
     if (
       c.commute_destination ||
       c.bathroom_count !== null ||
-      c.parking_requirements ||
-      c.amenities.length > 0 ||
-      c.pet_requirements
+      c.amenities.length > 0
     ) {
       setShowAdvanced(true);
     }
@@ -210,6 +228,9 @@ export function AiSearchWorkspace({
       } else {
         applyExtractedToInputs(data.criteria);
         setFollowUps(data.followUpQuestions || []);
+        setMissingRequiredFields(data.missingRequiredFields || []);
+        setGated(false);
+        setProvisional(false);
         setProviderMode(data.provider);
       }
     } finally {
@@ -217,8 +238,7 @@ export function AiSearchWorkspace({
     }
   }
 
-  async function handleExecuteSearch(e: React.FormEvent) {
-    e.preventDefault();
+  async function runSearch(forceMatch: boolean) {
     setError(null);
     setSearching(true);
     try {
@@ -231,6 +251,7 @@ export function AiSearchWorkspace({
           rawConversation: rawText || null,
           criteriaOverrides: buildCriteriaPayload(),
           syncClientPreferences: Boolean(clientId),
+          forceMatch,
         }),
       });
       const data = await res.json();
@@ -239,6 +260,9 @@ export function AiSearchWorkspace({
       } else {
         applyExtractedToInputs(data.criteria);
         setFollowUps(data.followUpQuestions || []);
+        setGated(Boolean(data.gated));
+        setProvisional(Boolean(data.provisional));
+        setMissingRequiredFields(data.missingRequiredFields || []);
         setMatches(data.matches || []);
         setProviderMode(data.provider);
         setSelectedPropertyIds(
@@ -247,11 +271,18 @@ export function AiSearchWorkspace({
             .slice(0, 3)
             .map((m: ApartmentMatchResult) => m.property_id)
         );
-        router.refresh();
+        if (!data.gated) {
+          router.refresh();
+        }
       }
     } finally {
       setSearching(false);
     }
+  }
+
+  async function handleExecuteSearch(e: React.FormEvent) {
+    e.preventDefault();
+    await runSearch(false);
   }
 
   function toggleSelection(propId: string) {
@@ -383,6 +414,40 @@ export function AiSearchWorkspace({
           <CardContent className="space-y-4">
             {error ? <StatusBanner variant="error">{error}</StatusBanner> : null}
 
+            {gated && missingRequiredFields.length > 0 ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-2.5 text-sm text-amber-950"
+              >
+                <div className="space-y-1">
+                  <p className="font-semibold flex items-center gap-1.5">
+                    <AlertTriangle className="h-4 w-4 text-amber-700" />
+                    Required details needed before matching
+                  </p>
+                  <p className="text-amber-900">
+                    {followUps[0] ||
+                      "Share the missing required fields before running matches."}
+                  </p>
+                  <p className="text-xs text-amber-800">
+                    {formatProvisionalBanner(missingRequiredFields)?.replace(
+                      "Provisional — ",
+                      ""
+                    )}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={searching}
+                  onClick={() => runSearch(true)}
+                >
+                  Run Provisional Match Anyway
+                </Button>
+              </div>
+            ) : null}
+
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <Label htmlFor="ai_cities">Cities</Label>
@@ -438,8 +503,64 @@ export function AiSearchWorkspace({
                   id="ai_movein"
                   placeholder="February"
                   value={moveIn}
-                  onChange={(e) => setMoveIn(e.target.value)}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setMoveIn(value);
+                    const inferred = inferMoveInWindow(value);
+                    setMoveInMonth(inferred.month);
+                    setMoveInYear(inferred.year);
+                    setMoveInFlexible(inferred.flexible);
+                  }}
                 />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="ai_parking">Parking Requirement</Label>
+                <Input
+                  id="ai_parking"
+                  placeholder="Covered"
+                  value={parking}
+                  onChange={(e) => setParking(e.target.value)}
+                />
+                <label className="flex items-center gap-2 text-xs text-brand-slate cursor-pointer">
+                  <Checkbox
+                    id="ai_parking_required"
+                    checked={parkingRequired === true}
+                    onChange={(e) =>
+                      setParkingRequired(e.target.checked ? true : null)
+                    }
+                  />
+                  <span>Parking required (hard filter)</span>
+                </label>
+              </div>
+              <div className="space-y-2">
+                <div>
+                  <Label htmlFor="ai_pets_required">Pets</Label>
+                  <Select
+                    id="ai_pets_required"
+                    value={petsRequired}
+                    onChange={(e) =>
+                      setPetsRequired(e.target.value as PetsRequired)
+                    }
+                  >
+                    <option value="unknown">Not confirmed yet</option>
+                    <option value="none">No pets</option>
+                    <option value="dog">Dog</option>
+                    <option value="cat">Cat</option>
+                    <option value="other">Other pet</option>
+                  </Select>
+                </div>
+                <div>
+                  <Label htmlFor="ai_pets">Pet Details</Label>
+                  <Input
+                    id="ai_pets"
+                    placeholder="Cat or 40 lb dog"
+                    value={pets}
+                    onChange={(e) => setPets(e.target.value)}
+                  />
+                </div>
               </div>
             </div>
 
@@ -454,19 +575,19 @@ export function AiSearchWorkspace({
                 {showAdvanced ? (
                   <>
                     <ChevronUp className="h-3.5 w-3.5" />
-                    Hide commute, baths, parking, amenities &amp; pet filters
+                    Hide commute, baths &amp; amenity filters
                   </>
                 ) : (
                   <>
                     <ChevronDown className="h-3.5 w-3.5" />
-                    Show commute, baths, parking, amenities &amp; pet filters
+                    Show commute, baths &amp; amenity filters
                   </>
                 )}
               </button>
 
               {showAdvanced ? (
                 <div className="mt-4 space-y-4">
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                     <div>
                       <Label htmlFor="ai_commute">Commute Destination</Label>
                       <Input
@@ -487,18 +608,6 @@ export function AiSearchWorkspace({
                         onChange={(e) => setBathrooms(e.target.value)}
                       />
                     </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                    <div>
-                      <Label htmlFor="ai_parking">Parking Requirement</Label>
-                      <Input
-                        id="ai_parking"
-                        placeholder="Covered"
-                        value={parking}
-                        onChange={(e) => setParking(e.target.value)}
-                      />
-                    </div>
                     <div>
                       <Label htmlFor="ai_amenities">
                         Amenities (comma-separated)
@@ -508,15 +617,6 @@ export function AiSearchWorkspace({
                         placeholder="Gym, Pool, In-Unit Washer/Dryer"
                         value={amenities}
                         onChange={(e) => setAmenities(e.target.value)}
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="ai_pets">Pets</Label>
-                      <Input
-                        id="ai_pets"
-                        placeholder="Cat or 40 lb dog"
-                        value={pets}
-                        onChange={(e) => setPets(e.target.value)}
                       />
                     </div>
                   </div>
@@ -542,6 +642,9 @@ export function AiSearchWorkspace({
       {/* Matched Apartment Results */}
       {matches.length > 0 ? (
         <div className="space-y-4">
+          {provisional && missingRequiredFields.length > 0 ? (
+            <ProvisionalMatchBanner missingFields={missingRequiredFields} />
+          ) : null}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-brand-blue-border bg-brand-blue-subtle/80 p-4">
             <div>
               <h2 className="text-base font-semibold text-brand-charcoal">

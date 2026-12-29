@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentAgentSession } from "@/lib/auth/service";
+import { getMissingRequiredFields } from "@/lib/config/completeness";
 import { upsertRenterPreferences } from "@/lib/services/crm";
 import {
   executeAndPersistAgentSearch,
@@ -23,6 +24,7 @@ const searchPostSchema = z.object({
   rawConversation: z.string().max(8000).optional().nullable(),
   criteriaOverrides: extractedPreferencesSchema.partial().optional(),
   syncClientPreferences: z.boolean().default(true),
+  forceMatch: z.boolean().default(false),
 });
 
 export async function POST(request: Request) {
@@ -50,6 +52,7 @@ export async function POST(request: Request) {
       return NextResponse.json({
         criteria: preferences,
         followUpQuestions: followUps.questions,
+        missingRequiredFields: getMissingRequiredFields(preferences),
         provider,
       });
     }
@@ -62,10 +65,15 @@ export async function POST(request: Request) {
         searchName: parsed.data.searchName,
         rawConversation: parsed.data.rawConversation || null,
         criteriaOverrides: parsed.data.criteriaOverrides,
+        forceMatch: parsed.data.forceMatch,
       }
     );
 
-    if (parsed.data.clientId && parsed.data.syncClientPreferences) {
+    if (
+      parsed.data.clientId &&
+      parsed.data.syncClientPreferences &&
+      !result.gated
+    ) {
       await upsertRenterPreferences(
         session.authUserId,
         session.profile.id,

@@ -26,12 +26,14 @@ import {
   VerificationBadge,
 } from "@/components/ui/primitives";
 import { StatusBanner } from "@/components/ui/workspace-primitives";
+import type { RequiredMatchField } from "@/lib/config/completeness";
 import { cn, formatCurrency } from "@/lib/utils";
 import type {
   ApartmentMatchResult,
   ClientRecord,
   ExtractedSearchCriteria,
 } from "@/types/domain";
+import { ProvisionalMatchBanner } from "./ai-search-workspace";
 
 type AssistantTab = "intake" | "followup";
 
@@ -58,6 +60,11 @@ export function LocatorAiAssistant({
   const [criteria, setCriteria] = useState<ExtractedSearchCriteria | null>(null);
   const [followUps, setFollowUps] = useState<string[]>([]);
   const [matches, setMatches] = useState<ApartmentMatchResult[]>([]);
+  const [gated, setGated] = useState(false);
+  const [provisional, setProvisional] = useState(false);
+  const [missingRequiredFields, setMissingRequiredFields] = useState<
+    RequiredMatchField[]
+  >([]);
   const [providerMode, setProviderMode] = useState<string | null>(null);
 
   // Follow-up Drafter state
@@ -98,7 +105,10 @@ export function LocatorAiAssistant({
 
   if (!open) return null;
 
-  async function runAssistantSearch(mode: "extract_only" | "execute_search") {
+  async function runAssistantSearch(
+    mode: "extract_only" | "execute_search",
+    forceMatch = false
+  ) {
     if (!rawText.trim()) return;
     setIntakeError(null);
     setRunningIntake(true);
@@ -111,6 +121,7 @@ export function LocatorAiAssistant({
           clientId: clientId || null,
           rawConversation: rawText,
           syncClientPreferences: Boolean(clientId) && syncClientPrefs,
+          forceMatch,
         }),
       });
       const data = await res.json();
@@ -119,9 +130,12 @@ export function LocatorAiAssistant({
       } else {
         setCriteria(data.criteria || null);
         setFollowUps(data.followUpQuestions || []);
+        setGated(Boolean(data.gated));
+        setProvisional(Boolean(data.provisional));
+        setMissingRequiredFields(data.missingRequiredFields || []);
         setMatches(data.matches || []);
         setProviderMode(data.provider || null);
-        if (mode === "execute_search") {
+        if (mode === "execute_search" && !data.gated) {
           router.refresh();
         }
       }
@@ -416,16 +430,37 @@ export function LocatorAiAssistant({
                   </dl>
 
                   {followUps.length > 0 ? (
-                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 space-y-1">
-                      <p className="font-semibold flex items-center gap-1.5">
-                        <HelpCircle className="h-3.5 w-3.5 text-amber-700" />
-                        Recommended Clarifying Questions
-                      </p>
-                      <ul className="list-disc pl-4 space-y-0.5">
-                        {followUps.map((q, idx) => (
-                          <li key={idx}>{q}</li>
-                        ))}
-                      </ul>
+                    <div
+                      role={gated ? "status" : undefined}
+                      aria-live={gated ? "polite" : undefined}
+                      className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 space-y-2"
+                    >
+                      <div className="space-y-1">
+                        <p className="font-semibold flex items-center gap-1.5">
+                          <HelpCircle className="h-3.5 w-3.5 text-amber-700" />
+                          {gated
+                            ? "Required Details Needed Before Matching"
+                            : "Recommended Clarifying Questions"}
+                        </p>
+                        <ul className="list-disc pl-4 space-y-0.5">
+                          {followUps.map((q, idx) => (
+                            <li key={idx}>{q}</li>
+                          ))}
+                        </ul>
+                      </div>
+                      {gated && missingRequiredFields.length > 0 ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          disabled={runningIntake}
+                          onClick={() =>
+                            runAssistantSearch("execute_search", true)
+                          }
+                        >
+                          Run Provisional Match Anyway
+                        </Button>
+                      ) : null}
                     </div>
                   ) : null}
                 </div>
@@ -433,6 +468,11 @@ export function LocatorAiAssistant({
 
               {matches.length > 0 ? (
                 <div className="space-y-3">
+                  {provisional && missingRequiredFields.length > 0 ? (
+                    <ProvisionalMatchBanner
+                      missingFields={missingRequiredFields}
+                    />
+                  ) : null}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="type-subheading">
                       Top Grounded Matches ({matches.length})
