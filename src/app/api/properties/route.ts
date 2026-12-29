@@ -6,6 +6,10 @@ import {
 } from "@/lib/services/properties";
 import { propertyCreateSchema } from "@/lib/validations/schemas";
 import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
+import {
+  intakeAdminDeniedResponse,
+  requireIntakeAdmin,
+} from "@/lib/auth/intake-admin";
 
 export async function GET(request: Request) {
   const session = await getCurrentAgentSession();
@@ -26,6 +30,9 @@ export async function POST(request: Request) {
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  // Shared catalog writes go through the server-side intake-admin boundary.
+  const guard = await requireIntakeAdmin();
+  if (!guard.ok) return intakeAdminDeniedResponse(guard.status);
 
   try {
     const body = await request.json();
@@ -41,7 +48,7 @@ export async function POST(request: Request) {
       ...parsed.data,
       website_url: parsed.data.website_url || null,
       source_url: parsed.data.source_url || null,
-    });
+    }, guard.db);
     return NextResponse.json({ property }, { status: 201 });
   } catch (err) {
     const writeErrorResponse = supabaseWriteErrorResponse(err);

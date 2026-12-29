@@ -3,6 +3,10 @@ import { getCurrentAgentSession } from "@/lib/auth/service";
 import { recordPropertyVerificationAndPricing } from "@/lib/services/properties";
 import { pricingCreateSchema } from "@/lib/validations/schemas";
 import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
+import {
+  intakeAdminDeniedResponse,
+  requireIntakeAdmin,
+} from "@/lib/auth/intake-admin";
 
 export async function POST(
   request: Request,
@@ -12,6 +16,9 @@ export async function POST(
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  // Shared catalog writes go through the server-side intake-admin boundary.
+  const guard = await requireIntakeAdmin();
+  if (!guard.ok) return intakeAdminDeniedResponse(guard.status);
   const { id } = await context.params;
 
   try {
@@ -34,7 +41,8 @@ export async function POST(
         ...parsed.data,
         floor_plan_id: parsed.data.floor_plan_id || null,
         source_url: parsed.data.source_url || null,
-      }
+      },
+      guard.db
     );
     if (!property) {
       return NextResponse.json({ error: "Property not found." }, { status: 404 });

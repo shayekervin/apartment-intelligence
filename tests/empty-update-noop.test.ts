@@ -9,6 +9,19 @@ vi.mock("@/lib/db", () => ({
   withTenantDb: vi.fn(() => { throw new Error("Unexpected local database call"); }),
   withAnonDb: vi.fn(() => { throw new Error("Unexpected local database call"); }),
 }));
+// Admin boundary setup only: the signed-in session is an intake admin and the
+// admin client is the same Supabase mock. Assertions below are unchanged.
+vi.mock("@/lib/auth/intake-admin", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/auth/intake-admin")>("@/lib/auth/intake-admin");
+  return {
+    ...actual,
+    requireIntakeAdmin: async () => ({
+      ok: true,
+      authUserId: "11111111-1111-4111-8111-111111111111",
+      db: holder.client,
+    }),
+  };
+});
 vi.mock("@/lib/auth/service", () => ({
   getCurrentAgentSession: async () => ({
     authUserId: "11111111-1111-4111-8111-111111111111",
