@@ -288,11 +288,16 @@ export async function updateCommissionRecord(
     const supabase = await createSupabaseServerClient();
     if (!supabase) return null;
 
-    const { data: current } = await supabase
+    const { data: current, error: currentError } = await supabase
       .from("commissions")
       .select("invoice_sent_at, paid_at")
       .eq("id", commissionId)
       .maybeSingle();
+
+    if (currentError) {
+      console.error("Supabase read failed on commissions", currentError);
+      throw new Error("Unable to read the existing record. Please try again.");
+    }
 
     if (!current) return null;
 
@@ -321,6 +326,19 @@ export async function updateCommissionRecord(
     }
     if (updates.notes !== undefined) {
       patch.notes = updates.notes?.trim() || null;
+    }
+
+    if (Object.keys(patch).length === 0) {
+      const { data: existing, error: readError } = await supabase
+        .from("commissions")
+        .select("*, clients(full_name), properties(property_name)")
+        .eq("id", commissionId)
+        .maybeSingle();
+      if (readError) {
+        console.error("Supabase read failed on commissions", readError);
+        throw new Error("Unable to read the existing record. Please try again.");
+      }
+      return existing ? normalizeCommissionRow(existing as Record<string, unknown>) : null;
     }
 
     const { data } = assertSupabaseWrite(await supabase

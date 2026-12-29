@@ -627,6 +627,19 @@ export async function updateClientRecord(
     if (updates.renewal_reminder_sent !== undefined)
       patch.renewal_reminder_sent = updates.renewal_reminder_sent;
 
+    if (Object.keys(patch).length === 0) {
+      const { data: existing, error: readError } = await supabase
+        .from("clients")
+        .select("*")
+        .eq("id", clientId)
+        .maybeSingle();
+      if (readError) {
+        console.error("Supabase read failed on clients", readError);
+        throw new Error("Unable to read the existing record. Please try again.");
+      }
+      return (existing as ClientRecord) ?? null;
+    }
+
     const { data } = assertSupabaseWrite(await supabase
       .from("clients")
       .update(patch)
@@ -1088,6 +1101,19 @@ export async function updateLeadStatus(
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (!supabase) return null;
+    if (status === undefined) {
+      const { data: existing, error: readError } = await supabase
+        .from("leads")
+        .select("id,status")
+        .eq("id", leadId)
+        .maybeSingle();
+      if (readError) {
+        console.error("Supabase read failed on leads", readError);
+        throw new Error("Unable to read the existing record. Please try again.");
+      }
+      return existing as Pick<LeadRecord,"id"|"status"> | null;
+    }
+
     const { data } = assertSupabaseWrite(await supabase.from("leads").update({ status }).eq("id",leadId).select("id,status").maybeSingle(), "update", "leads");
     return data as Pick<LeadRecord,"id"|"status"> | null;
   }
@@ -1202,6 +1228,19 @@ export async function updateTaskStatus(
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (!supabase) return null;
+    if (status === undefined) {
+      const { data: existing, error: readError } = await supabase
+        .from("tasks")
+        .select("*")
+        .eq("id", taskId)
+        .maybeSingle();
+      if (readError) {
+        console.error("Supabase read failed on tasks", readError);
+        throw new Error("Unable to read the existing record. Please try again.");
+      }
+      return (existing as TaskRecord) ?? null;
+    }
+
     const { data } = assertSupabaseWrite(await supabase
       .from("tasks")
       .update({ status })
@@ -1378,6 +1417,19 @@ export async function updateTourRecord(
     if (updates.leasing_contact_phone !== undefined)
       patch.leasing_contact_phone = updates.leasing_contact_phone?.trim() || null;
     if (updates.notes !== undefined) patch.notes = updates.notes?.trim() || null;
+
+    if (Object.keys(patch).length === 0) {
+      const { data: existing, error: readError } = await supabase
+        .from("tours")
+        .select("*")
+        .eq("id", tourId)
+        .maybeSingle();
+      if (readError) {
+        console.error("Supabase read failed on tours", readError);
+        throw new Error("Unable to read the existing record. Please try again.");
+      }
+      return (existing as TourRecord) ?? null;
+    }
 
     const { data } = assertSupabaseWrite(await supabase
       .from("tours")
