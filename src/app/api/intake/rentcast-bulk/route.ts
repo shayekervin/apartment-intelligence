@@ -9,6 +9,8 @@ export async function POST(req: Request) {
     process.env.VERCEL_ENV !== "production"
   )
     return new Response(null, { status: 403 });
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!url) return new Response(null, { status: 503 });
   try {
     const city = req.headers.get("x-city") ?? "";
     const offset = Number(req.headers.get("x-offset") ?? "-1");
@@ -26,7 +28,7 @@ export async function POST(req: Request) {
       async (city, offset) =>
         bulkPage(process.env.FEED_RENTCAST, city, offset, async (op, arg) => {
           const r = await fetch(
-            "https://iyfsfnsmsqtktiihnvet.supabase.co/functions/v1/rentcast-bulk",
+            url + "/functions/v1/rentcast-bulk",
             {
               method: "POST",
               headers: {

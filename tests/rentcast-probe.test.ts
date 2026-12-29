@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { probe } from "@/lib/intake/rentcast-probe";
+import { configuration } from "@/lib/intake/rentcast-probe";
 import { getPgDatabase, resetPgDatabaseForTests } from "@/lib/db";
 const raw = JSON.stringify({
   url: "https://api.rentcast.io/v1/listings/rental/long-term?limit=10",
@@ -10,60 +10,21 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   await resetPgDatabaseForTests();
 });
-it("requires a committed reservation before the only request and emits only aggregate counts", async () => {
-  const gate = vi.fn().mockResolvedValue(true);
-  const api = vi.fn().mockImplementation(async () => {
-    expect(gate).toHaveBeenCalledWith("reserve");
-    return Response.json([
-      {
-        id: "private",
-        bedrooms: 0,
-        listingAgent: { name: "private" },
-        history: {},
-      },
-      { id: "private", bedrooms: null, other: "private" },
-    ]);
-  });
-  vi.stubGlobal("fetch", api);
-  const result = await probe(raw, gate);
-  expect(api).toHaveBeenCalledTimes(1);
-  expect(api.mock.calls[0][0]).toContain(
-    "city=Dallas&state=TX&propertyType=Apartment&status=Active&limit=10",
-  );
-  expect(api.mock.calls[0][1].redirect).toBe("manual");
-  expect(result?.summary.fields).toEqual({
-    id: 2,
-    bedrooms: 1,
-    listingAgent: 1,
-    "listingAgent.name": 1,
-  });
-  expect(JSON.stringify(result)).not.toMatch(/private|fixture/);
+it("preserves valid configuration for the live bulk importer", () => {
+  expect(configuration(raw)).toEqual({ secret: "fixture-only-000", limit: 10 });
+  expect(configuration(raw.replace("?limit=10", ""))).toEqual({ secret: "fixture-only-000", limit: 5 });
 });
-it("never retries an error or stores its body", async () => {
-  const api = vi
-    .fn()
-    .mockResolvedValue(new Response("private", { status: 429 }));
-  vi.stubGlobal("fetch", api);
-  const answer = await probe(raw, async () => true);
-  expect(answer?.summary).toEqual({
-    status: 429,
-    outcome: "http_error",
-    count: null,
-    fields: {},
-  });
-  expect(api).toHaveBeenCalledTimes(1);
-});
-it("fails closed for invalid configuration and denied reservations", async () => {
-  const api = vi.fn();
-  vi.stubGlobal("fetch", api);
-  expect(
-    await probe(
-      raw.replace("api.rentcast.io", "example.invalid"),
-      async () => true,
-    ),
-  ).toBeNull();
-  expect(await probe(raw, async () => false)).toBeNull();
-  expect(api).not.toHaveBeenCalled();
+it.each([
+  undefined,
+  "not json",
+  raw.replace("api.rentcast.io", "example.invalid"),
+  raw.replace("https://", "http://"),
+  raw.replace("long-term", "other"),
+  raw.replace("https://", "https://user:password@"),
+  raw.replace("X-Api-Key", "Authorization"),
+  raw.replace("fixture-only-000", "short"),
+])("rejects invalid shared configuration: %s", value => {
+  expect(configuration(value)).toBeUndefined();
 });
 it("checks window and cap, blocks replays and never touches property or intake observations", async () => {
   process.env.PAI_TEST_DB_URI = "memory://";
