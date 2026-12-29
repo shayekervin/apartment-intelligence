@@ -11,6 +11,10 @@ const LOGIN_KNOWN_ERRORS = [
     match: /email not confirmed/i,
     message: "Please confirm your email address before signing in.",
   },
+  {
+    match: /too many requests|rate limit/i,
+    message: "Too many sign-in attempts. Please wait a minute and try again.",
+  },
 ] as const;
 
 export async function POST(request: Request) {

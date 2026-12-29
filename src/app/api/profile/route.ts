@@ -10,6 +10,10 @@ import { toSafeErrorMessage } from "@/lib/security/api-errors";
 const PROFILE_PATCH_KNOWN_ERRORS = [
   "Agent slug cannot be empty.",
   "That concierge URL slug is already claimed by another locator.",
+  {
+    match: /profiles_agent_slug_key/i,
+    message: "That concierge URL slug is already claimed by another locator.",
+  },
 ] as const;
 
 export async function GET() {

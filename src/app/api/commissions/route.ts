@@ -14,8 +14,6 @@ import { SupabaseWriteError } from "@/lib/supabase/write-error";
 import { PRIVATE_NO_STORE_HEADERS } from "@/lib/security/headers";
 import { toSafeErrorMessage } from "@/lib/security/api-errors";
 
-const COMMISSION_POST_KNOWN_ERRORS = ["Client not found."] as const;
-
 export async function GET() {
   const session = await getCurrentAgentSession();
   if (!session) {
@@ -56,11 +54,7 @@ export async function POST(request: Request) {
     const writeErrorResponse = supabaseWriteErrorResponse(err);
     if (writeErrorResponse) return writeErrorResponse;
 
-    const message = toSafeErrorMessage(
-      err,
-      "Failed to save commission.",
-      COMMISSION_POST_KNOWN_ERRORS
-    );
+    const message = toSafeErrorMessage(err, "Failed to save commission.");
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

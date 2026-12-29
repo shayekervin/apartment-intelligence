@@ -7,10 +7,26 @@ import { signupSchema } from "@/lib/validations/schemas";
 const SIGNUP_KNOWN_ERRORS = [
   "An account with this email address already exists.",
   {
-    match: /already registered/i,
+    match: /already registered|already exists/i,
     message: "An account with this email address already exists.",
   },
   "Unable to reserve an agent slug. Please try again.",
+  {
+    match: /rate limit|only request this after|too many requests/i,
+    message: "Too many signup attempts. Please wait a minute and try again.",
+  },
+  {
+    match: /weak.*password|password.*weak|password.*character|password.*policy|password should be/i,
+    message: "Choose a stronger password and try again.",
+  },
+  {
+    match: /unable to validate email|invalid.*email/i,
+    message: "Enter a valid email address.",
+  },
+  {
+    match: /signups not allowed/i,
+    message: "New account signups are currently disabled.",
+  },
 ] as const;
 
 export async function POST(request: Request) {
