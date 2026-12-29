@@ -145,17 +145,34 @@ export const matchExplanationSchema = z.object({
   explanation: z.string().min(10).max(1200),
 });
 
+export const FOLLOW_UP_DRAFT_MAX_LENGTH = {
+  sms: 600,
+  email: 2000,
+} as const;
+
+export function getFollowUpDraftSchema(channel: "sms" | "email") {
+  return z
+    .string()
+    .trim()
+    .min(10, "Draft is too short")
+    .max(FOLLOW_UP_DRAFT_MAX_LENGTH[channel]);
+}
+
+export const followUpDraftSchema = getFollowUpDraftSchema("email");
+
 export const comparisonSynthesisSchema = z.object({
-  summary_note: z.string().max(1000),
-  items: z.array(
-    z.object({
-      property_id: z.string(),
-      pros: z.array(z.string()).max(5),
-      cons: z.array(z.string()).max(5),
-      estimated_monthly_note: z.string().max(400),
-      verified_move_in_fees_note: z.string().max(400),
-    })
-  ),
+  summary_note: z.string().trim().min(1).max(1000),
+  items: z
+    .array(
+      z.object({
+        property_id: z.string().trim().min(1),
+        pros: z.array(z.string().max(600)).max(5),
+        cons: z.array(z.string().max(600)).max(5),
+        estimated_monthly_note: z.string().max(400),
+        verified_move_in_fees_note: z.string().max(400),
+      })
+    )
+    .max(20),
 });
 
 export const propertyCreateSchema = z.object({
