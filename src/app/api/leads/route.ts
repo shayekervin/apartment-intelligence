@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getCurrentAgentSession } from "@/lib/auth/service";
 import { listLeads, updateLeadStatus } from "@/lib/services/crm";
 import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
+import { PRIVATE_NO_STORE_HEADERS } from "@/lib/security/headers";
 
 const leadPatchSchema = z.object({
   id: z.string().uuid(),
@@ -12,10 +13,13 @@ const leadPatchSchema = z.object({
 export async function GET() {
   const session = await getCurrentAgentSession();
   if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401, headers: PRIVATE_NO_STORE_HEADERS }
+    );
   }
   const leads = await listLeads(session.authUserId);
-  return NextResponse.json({ leads }, { headers: { "Cache-Control": "private, no-store" } });
+  return NextResponse.json({ leads }, { headers: PRIVATE_NO_STORE_HEADERS });
 }
 
 export async function PATCH(request: Request) {

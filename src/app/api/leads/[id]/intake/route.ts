@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentAgentSession } from "@/lib/auth/service";
 import { getLeadIntakeDetails } from "@/lib/services/crm";
+import { PRIVATE_NO_STORE_HEADERS as headers } from "@/lib/security/headers";
 
-const headers = { "Cache-Control": "private, no-store" };
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await getCurrentAgentSession();
   if (!session) return NextResponse.json({ error:"Unauthorized" }, { status:401, headers });

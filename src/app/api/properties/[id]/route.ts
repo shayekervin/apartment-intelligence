@@ -10,6 +10,7 @@ import {
   intakeAdminDeniedResponse,
   requireIntakeAdmin,
 } from "@/lib/auth/intake-admin";
+import { PRIVATE_NO_STORE_HEADERS } from "@/lib/security/headers";
 
 export async function GET(
   _request: Request,
@@ -17,14 +18,20 @@ export async function GET(
 ) {
   const session = await getCurrentAgentSession();
   if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401, headers: PRIVATE_NO_STORE_HEADERS }
+    );
   }
   const { id } = await context.params;
   const property = await getPropertyByIdForAgent(session.authUserId, id);
   if (!property) {
-    return NextResponse.json({ error: "Property not found." }, { status: 404 });
+    return NextResponse.json(
+      { error: "Property not found." },
+      { status: 404, headers: PRIVATE_NO_STORE_HEADERS }
+    );
   }
-  return NextResponse.json({ property });
+  return NextResponse.json({ property }, { headers: PRIVATE_NO_STORE_HEADERS });
 }
 
 export async function PATCH(

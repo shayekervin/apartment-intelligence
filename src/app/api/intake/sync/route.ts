@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
 import { fetchBatch } from "@/lib/intake/feed";
+import { PRIVATE_NO_STORE_HEADERS } from "@/lib/security/headers";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 export async function GET(request: Request) {
@@ -13,10 +14,11 @@ export async function GET(request: Request) {
     provided.length !== expected.length ||
     !timingSafeEqual(provided, expected)
   )
-    return new Response(null, { status: 401 });
+    return new Response(null, { status: 401, headers: PRIVATE_NO_STORE_HEADERS });
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL,
     key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) return new Response(null, { status: 503 });
+  if (!url || !key)
+    return new Response(null, { status: 503, headers: PRIVATE_NO_STORE_HEADERS });
   const db = createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
@@ -46,9 +48,9 @@ export async function GET(request: Request) {
     ).length;
     return Response.json(
       { scheduled: codes.length, failed },
-      { status: failed ? 502 : 200 },
+      { status: failed ? 502 : 200, headers: PRIVATE_NO_STORE_HEADERS },
     );
   } catch {
-    return new Response(null, { status: 503 });
+    return new Response(null, { status: 503, headers: PRIVATE_NO_STORE_HEADERS });
   }
 }

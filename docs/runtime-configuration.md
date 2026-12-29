@@ -6,9 +6,11 @@ Next.js checks these settings while loading its configuration (including builds)
 and at server registration, and reports the missing
 variable by name. Blank or whitespace-only values count as missing.
 
-- Set `LOCAL_AUTH_JWT_SECRET` to a private, randomly generated value in every
-  environment. The example file deliberately leaves it empty. Generate at least
-  32 random bytes; never commit the value or reuse it between environments.
+- Set `LOCAL_AUTH_JWT_SECRET` to a private, randomly generated value of at least
+  32 characters when running in local database mode (including isolated
+  previews). It is not required when Supabase cloud mode is configured. The
+  example file deliberately leaves it empty. Generate at least 32 random bytes;
+  never commit the value or reuse it between environments.
 - For Supabase, set both `NEXT_PUBLIC_SUPABASE_URL` and
   `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Partial cloud configuration is an error.
 - For embedded PostgreSQL, explicitly set `PAI_DB_URI=./.data/pglite` (or another
