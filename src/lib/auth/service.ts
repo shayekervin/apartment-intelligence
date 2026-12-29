@@ -1,3 +1,5 @@
+import { createClient } from "@supabase/supabase-js";
+import { sendPasswordResetEmail } from "./password-reset-email";
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { redirect } from "next/navigation";
@@ -284,35 +286,46 @@ export async function authenticateAgent(
   return { authUserId: userRow.id, profile };
 }
 
-export async function requestPasswordReset(
-  email: string
-): Promise<{ requested: boolean; mode: "supabase" | "local" }> {
+export async function requestPasswordReset(email: string): Promise<void> {
   const normalizedEmail = email.trim().toLowerCase();
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (!appUrl) throw new Error("Password reset app URL is unconfigured");
+  const redirectTo = `${appUrl.replace(/\/$/, "")}/reset-password`;
   if (isSupabaseServerConfigured()) {
-    const supabase = await createSupabaseServerClient();
-    if (supabase) {
-      await supabase.auth.resetPasswordForEmail(normalizedEmail, {
-        redirectTo: `${
-          process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
-        }/login`,
-      });
-    }
-    return { requested: true, mode: "supabase" };
+    // Runs after the response: no response cookies can be written here.
+    // Implicit recovery links require no PKCE verifier cookie.
+    const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, flowType: "implicit" },
+    });
+    const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, { redirectTo });
+    if (error) throw new Error("Password reset delivery failed");
+    return;
   }
-
-  const token = crypto.randomBytes(24).toString("hex");
-  await withSystemAuthDb(async (tx) => {
-    await tx.query(
-      `UPDATE auth.users
-       SET reset_token = $1,
-           reset_token_expires_at = NOW() + INTERVAL '1 hour',
-           updated_at = NOW()
-       WHERE email = $2`,
-      [token, normalizedEmail]
-    );
+  const token = crypto.randomBytes(32).toString("hex");
+  const digest = crypto.createHash("sha256").update(token).digest("hex");
+  const found = await withSystemAuthDb(async tx => {
+    const result = await tx.query<{ id: string }>(
+      `UPDATE auth.users SET reset_token=$1,
+       reset_token_expires_at=NOW() + INTERVAL '1 hour', updated_at=NOW()
+       WHERE email=$2 RETURNING id`, [digest, normalizedEmail]);
+    return result.rows.length > 0;
   });
+  if (found) await sendPasswordResetEmail(normalizedEmail, `${redirectTo}#token=${token}`);
+}
 
-  return { requested: true, mode: "local" };
+export async function resetLocalPassword(token: string, password: string): Promise<boolean> {
+  if (isSupabaseServerConfigured()) return false;
+  const digest = crypto.createHash("sha256").update(token).digest("hex");
+  const passwordHash = await bcrypt.hash(password, 10);
+  return withSystemAuthDb(async tx => {
+    // One conditional UPDATE both checks and consumes the capability.
+    const result = await tx.query<{ id: string }>(
+      `UPDATE auth.users SET encrypted_password=$1, reset_token=NULL,
+       reset_token_expires_at=NULL, updated_at=NOW()
+       WHERE reset_token=$2 AND reset_token_expires_at > NOW() RETURNING id`,
+      [passwordHash, digest]);
+    return result.rows.length === 1;
+  });
 }
 
 export async function signOutAgent(): Promise<void> {
