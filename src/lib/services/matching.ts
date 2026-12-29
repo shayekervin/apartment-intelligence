@@ -286,18 +286,32 @@ export function evaluateDeterministicMatches(
       breakdown.amenities = 10;
     }
 
-    // 6. Parking fit (0..5)
-    if (criteria.parking_requirements) {
-      const reqPark = criteria.parking_requirements.toLowerCase();
-      const parkHay = `${property.parking_information || ""} ${property.amenities.join(" ")}`.toLowerCase();
-      const wantsCovered =
-        reqPark.includes("cover") || reqPark.includes("garage");
-      const hasCovered =
-        parkHay.includes("cover") ||
+    // 6. Parking fit (0..5) — weights unchanged; hard filter when parking_required = true.
+    const parkHay = `${property.parking_information || ""} ${(property.amenities ?? []).join(" ")}`
+      .toLowerCase()
+      .trim();
+    const explicitNoParking =
+      /\b(?:no\s+(?:on[- ]?site\s+)?parking|street\s+parking\s+only|no\s+parking\s+available)\b/i.test(
+        parkHay
+      );
+    const hasAnyParking =
+      !explicitNoParking &&
+      /\b(?:parking|garage|carport|lot|spot|space|reserved|valet|covered)\b/i.test(
+        parkHay
+      );
+    const hasCovered =
+      !explicitNoParking &&
+      (parkHay.includes("cover") ||
         parkHay.includes("garage") ||
-        parkHay.includes("carport");
+        parkHay.includes("carport"));
+    const reqPark = (criteria.parking_requirements || "").trim().toLowerCase();
+    const isNoPrefText =
+      !reqPark || /\b(?:no\s+pref|none|not\s+needed)\b/i.test(reqPark);
+    const wantsCovered =
+      !isNoPrefText && (reqPark.includes("cover") || reqPark.includes("garage"));
 
-      if (!wantsCovered || hasCovered) {
+    if (wantsCovered) {
+      if (hasCovered) {
         breakdown.parking = 5;
       } else {
         hardPassed = false;
@@ -306,13 +320,30 @@ export function evaluateDeterministicMatches(
         );
         breakdown.parking = 1;
       }
+    } else if (criteria.parking_required === true) {
+      if (hasAnyParking) {
+        breakdown.parking = 5;
+      } else {
+        hardPassed = false;
+        mismatchReasons.push("Required parking is not confirmed on record");
+        breakdown.parking = 0;
+      }
     } else {
       breakdown.parking = 5;
     }
 
-    // 7. Pet requirements (0..5)
-    if (criteria.pet_requirements && !/\b(no\s+pets?|none|pet[- ]?free)\b/i.test(criteria.pet_requirements)) {
-      const petReq = criteria.pet_requirements.toLowerCase();
+    // 7. Pet requirements (0..5) — weights unchanged; honors pets_required enum.
+    const petsNoneByEnum = criteria.pets_required === "none";
+    const petsActiveByEnum =
+      criteria.pets_required !== undefined &&
+      criteria.pets_required !== null &&
+      criteria.pets_required !== "none" &&
+      criteria.pets_required !== "unknown";
+    const petsActiveByText =
+      Boolean(criteria.pet_requirements) &&
+      !/\b(no\s+pets?|none|pet[- ]?free)\b/i.test(criteria.pet_requirements!);
+    if (!petsNoneByEnum && (petsActiveByEnum || petsActiveByText)) {
+      const petReq = (criteria.pet_requirements || "").toLowerCase();
       const petPolicy = (property.pet_policy || "").toLowerCase();
       if (!petPolicy) {
         breakdown.pets = 2;

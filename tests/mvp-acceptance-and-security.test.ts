@@ -110,18 +110,35 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
     // 5 & 6. Renter completes conversational intake & system extracts structured preferences
     const intakeText =
       "I’m moving to Dallas in February. I work downtown and want a one-bedroom under $1,500. I need covered parking and a gym.";
-    const conciergeTurn = await runPublicConciergeTurn({
+    const conciergeTurn1 = await runPublicConciergeTurn({
       agentSlug: "hannah-brooks",
       message: intakeText,
     });
 
-    expect(conciergeTurn.criteria.preferred_cities).toContain("Dallas");
-    expect(conciergeTurn.criteria.move_in_date).toBe("February");
-    expect(conciergeTurn.criteria.bedroom_count).toBe(1);
-    expect(conciergeTurn.criteria.budget_max).toBe(1500);
-    expect(conciergeTurn.criteria.parking_requirements).toBe("Covered");
-    expect(conciergeTurn.criteria.amenities).toContain("Gym");
-    expect(conciergeTurn.criteria.commute_destination).toBe("Downtown Dallas");
+    expect(conciergeTurn1.criteria.preferred_cities).toContain("Dallas");
+    expect(conciergeTurn1.criteria.move_in_date).toBe("February");
+    expect(conciergeTurn1.criteria.bedroom_count).toBe(1);
+    expect(conciergeTurn1.criteria.budget_max).toBe(1500);
+    expect(conciergeTurn1.criteria.parking_requirements).toBe("Covered");
+    expect(conciergeTurn1.criteria.amenities).toContain("Gym");
+    expect(conciergeTurn1.criteria.commute_destination).toBe("Downtown Dallas");
+    expect(conciergeTurn1.gated).toBe(true);
+    expect(conciergeTurn1.matches).toEqual([]);
+    expect(conciergeTurn1.followUpQuestions).toHaveLength(1);
+    expect(conciergeTurn1.followUpQuestions[0].toLowerCase()).toContain("pets");
+
+    const conciergeTurn = await runPublicConciergeTurn({
+      agentSlug: "hannah-brooks",
+      message: "no pets",
+      currentCriteria: conciergeTurn1.criteria,
+      history: [
+        { role: "renter", content: intakeText },
+        { role: "assistant", content: conciergeTurn1.assistantReply },
+      ],
+    });
+    expect(conciergeTurn.gated).toBe(false);
+    expect(conciergeTurn.provisional).toBe(false);
+    expect(conciergeTurn.followUpQuestions).toEqual([]);
     expect(conciergeTurn.matches.length).toBeGreaterThan(0);
 
     const topMatchId = conciergeTurn.matches[0].property_id;
@@ -439,12 +456,15 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
       agent.authUserId,
       agent.profile.id,
       {
+        forceMatch: true,
         criteriaOverrides: {
           budget_max: 1500,
           amenities: ["Gym"],
         },
       }
     );
+    expect(searchRes.gated).toBe(false);
+    expect(searchRes.provisional).toBe(true);
 
     // Verify Addison Circle (>45 days stale) is explicitly flagged OUTDATED
     const outdatedMatch = searchRes.matches.find((m) =>
@@ -546,7 +566,7 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
         "Hi! I'm the AI Apartment Concierge for Lane Apartment Locating (Dallas–Fort Worth, TX). Tell me when you're moving, where you work or want to live, your bedroom & budget target, and must-have amenities — no account required to start.",
     };
 
-    // Turn 1: Renter gives hyphenated "1-bedroom" plus full DFW criteria
+    // Turn 1: Renter gives hyphenated "1-bedroom" plus criteria omitting pets -> gated
     const turn1Msg =
       "Moving to Dallas in February, I work downtown, 1-bedroom under $1,500 with covered parking and a gym";
     const turn1 = await runPublicConciergeTurn({
@@ -562,15 +582,13 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
     expect(turn1.criteria.parking_requirements).toBe("Covered");
     expect(turn1.criteria.amenities).toContain("Gym");
     expect(turn1.criteria.move_in_date).toBe("February");
-    expect(turn1.matches.length).toBeGreaterThan(0);
-    // Names at least one real matched community
-    expect(
-      turn1.matches.some((m) =>
-        turn1.assistantReply.includes(m.property.property_name)
-      )
-    ).toBe(true);
+    expect(turn1.gated).toBe(true);
+    expect(turn1.provisional).toBe(false);
+    expect(turn1.matches).toEqual([]);
+    expect(turn1.followUpQuestions).toHaveLength(1);
+    expect(turn1.followUpQuestions[0].toLowerCase()).toContain("pets");
 
-    // Turn 2: Renter replies "no" to the pet follow-up question
+    // Turn 2: Renter replies "no" to the pet follow-up question -> unlocks matches
     const historyAfterTurn1 = [
       greeting,
       { role: "renter" as const, content: turn1Msg },
@@ -584,13 +602,20 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
       currentCriteria: turn1.criteria,
     });
 
+    expect(turn2.gated).toBe(false);
+    expect(turn2.provisional).toBe(false);
     expect(turn2.criteria.pet_requirements).toBe("No pets");
+    expect(turn2.criteria.pets_required).toBe("none");
     expect(turn2.criteria.bedroom_count).toBe(1);
     expect(turn2.criteria.budget_max).toBe(1500);
+    expect(turn2.matches.length).toBeGreaterThan(0);
+    expect(
+      turn2.matches.some((m) =>
+        turn2.assistantReply.includes(m.property.property_name)
+      )
+    ).toBe(true);
     expect(turn2.assistantReply).not.toBe(turn1.assistantReply);
-    expect(turn2.followUpQuestions.join(" ").toLowerCase()).not.toContain(
-      "pets"
-    );
+    expect(turn2.followUpQuestions).toEqual([]);
 
     // Turn 3: Renter asks a specific question about parking/specials
     const turn3Msg = "Which of these has covered parking or specials?";

@@ -4,6 +4,10 @@ import {
   createSupabaseServerClient,
   isSupabaseServerConfigured,
 } from "@/lib/supabase/server";
+import {
+  getMissingRequiredFields,
+  type RequiredMatchField,
+} from "@/lib/config/completeness";
 import type {
   ApartmentMatchResult,
   ExtractedSearchCriteria,
@@ -22,11 +26,15 @@ export async function runPublicConciergeTurn(input: {
   message: string;
   history?: ChatHistoryItem[];
   currentCriteria?: Partial<ExtractedSearchCriteria>;
+  now?: Date;
 }): Promise<{
   assistantReply: string;
   criteria: ExtractedSearchCriteria;
   followUpQuestions: string[];
   matches: ApartmentMatchResult[];
+  gated: boolean;
+  provisional: boolean;
+  missingRequiredFields: RequiredMatchField[];
   provider: string;
 }> {
   const agent = await getPublicAgentBySlug(input.agentSlug);
@@ -47,9 +55,12 @@ export async function runPublicConciergeTurn(input: {
       input.message,
       input.currentCriteria,
       priorHistory,
+      { now: input.now },
     );
+  const missingRequiredFields = getMissingRequiredFields(preferences);
+  const gated = missingRequiredFields.length > 0;
   const followUps = await generateFollowUpQuestions(preferences, priorHistory);
-  const matches = await renterMatches(preferences);
+  const matches = gated ? [] : await renterMatches(preferences);
 
   const replyResult = await generateConciergeReply({
     agent: {
@@ -63,6 +74,7 @@ export async function runPublicConciergeTurn(input: {
     criteria: preferences,
     matches,
     followUpQuestions: followUps.questions,
+    gated,
   });
 
   const usedOpenAi =
@@ -75,6 +87,9 @@ export async function runPublicConciergeTurn(input: {
     criteria: preferences,
     followUpQuestions: followUps.questions,
     matches,
+    gated,
+    provisional: false,
+    missingRequiredFields,
     provider: usedOpenAi ? "openai" : "deterministic-fallback",
   };
 }

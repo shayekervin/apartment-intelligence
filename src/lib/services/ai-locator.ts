@@ -15,6 +15,12 @@ import {
   computeSoftBudget,
   SOFT_BUDGET_INFERRED_CONFIDENCE,
 } from "@/lib/config/budget";
+import {
+  getMissingRequiredFields,
+  getNextRequiredQuestion,
+  type RequiredMatchField,
+} from "@/lib/config/completeness";
+import { inferMoveInWindow } from "@/lib/config/move-in";
 import type {
   ApartmentMatchResult,
   ClientRecord,
@@ -300,7 +306,7 @@ function detectBudgetLanguage(text: string): DetectedBudget {
   return null;
 }
 
-function classifyPetsRequired(petText: string | null | undefined): PetsRequired {
+export function classifyPetsRequired(petText: string | null | undefined): PetsRequired {
   if (!petText) return "unknown";
   if (/\b(?:no\s+pets?|none|pet[- ]?free|don'?t have (?:any )?pets?)\b/i.test(petText)) {
     return "none";
@@ -604,7 +610,8 @@ const DFW_NEIGHBORHOODS = [
 function deterministicExtractPreferences(
   text: string,
   existing?: Partial<ExtractedSearchCriteria>,
-  history?: ChatHistoryItem[]
+  history?: ChatHistoryItem[],
+  options?: { now?: Date }
 ): ExtractedSearchCriteria {
   const lower = text.toLowerCase();
   const provenance: CriteriaFieldProvenance = {
@@ -762,63 +769,44 @@ function deterministicExtractPreferences(
     });
   }
 
-  // Move-in date extraction (keeps existing free-text move_in_date unchanged)
+  // Move-in date & window inference (America/Chicago; keeps free-text move_in_date intact)
   let moveInDate = existing?.move_in_date ?? null;
-  let moveInSpan: string | null = null;
-  const monthMatch = text.match(
-    /\b((?:early|mid|late)\s+)?(January|February|March|April|May|June|July|August|September|October|November|December)(?:\s+\d{1,2})?(?:,?\s+20\d{2})?\b/i
-  );
-  const isoMatch = text.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
-  const asapMatch = text.match(/\b(?:asap|immediately|right away)\b/i);
-  if (isoMatch) {
-    moveInDate = isoMatch[1];
-    moveInSpan = isoMatch[1];
-  } else if (monthMatch) {
-    moveInDate = monthMatch[0].trim();
-    moveInSpan = monthMatch[0].trim();
-  } else if (asapMatch) {
-    moveInDate = "Immediate / ASAP";
-    moveInSpan = asapMatch[0].trim();
-  }
-  const parsedMoveIn = parseMoveInDateText(moveInDate);
-  let moveInMonth = parsedMoveIn.month ?? existing?.move_in_month ?? null;
-  let moveInYear = parsedMoveIn.year ?? existing?.move_in_year ?? null;
-  let moveInFlexible =
-    parsedMoveIn.flexible || Boolean(existing?.move_in_flexible);
-  if (moveInSpan) {
+  let moveInMonth = existing?.move_in_month ?? null;
+  let moveInYear = existing?.move_in_year ?? null;
+  let moveInFlexible = Boolean(existing?.move_in_flexible);
+
+  const inferredMoveIn = inferMoveInWindow(text, { now: options?.now });
+  if (inferredMoveIn.moveInDateText) {
+    moveInDate = inferredMoveIn.moveInDateText;
     setProvenance(provenance, "move_in_date", {
-      source_span: moveInSpan,
+      source_span: inferredMoveIn.matchedSpan ?? inferredMoveIn.moveInDateText,
       confidence: 1,
       method: "literal",
     });
-    if (parsedMoveIn.month !== null) {
-      setProvenance(provenance, "move_in_month", {
-        source_span: moveInSpan,
-        confidence: 1,
-        method: "literal",
-      });
-    }
-    if (parsedMoveIn.year !== null) {
-      setProvenance(provenance, "move_in_year", {
-        source_span: moveInSpan,
-        confidence: 1,
-        method: "literal",
-      });
-    }
   }
-  const textFlexMatch = text.match(/\b(?:flexible|anytime|open)\b/i);
-  if (textFlexMatch && /\b(?:move|moving|date|timing|when)\b/i.test(text)) {
+  if (inferredMoveIn.month !== null && inferredMoveIn.monthProvenance) {
+    moveInMonth = inferredMoveIn.month;
+    setProvenance(provenance, "move_in_month", inferredMoveIn.monthProvenance);
+  }
+  if (inferredMoveIn.year !== null && inferredMoveIn.yearProvenance) {
+    moveInYear = inferredMoveIn.year;
+    setProvenance(provenance, "move_in_year", inferredMoveIn.yearProvenance);
+  }
+  if (inferredMoveIn.flexible && inferredMoveIn.flexibleProvenance) {
     moveInFlexible = true;
-    setProvenance(provenance, "move_in_flexible", {
-      source_span: textFlexMatch[0],
-      confidence: 1,
-      method: "literal",
-    });
+    setProvenance(
+      provenance,
+      "move_in_flexible",
+      inferredMoveIn.flexibleProvenance
+    );
   }
 
   // Parking extraction
   let parking = existing?.parking_requirements ?? null;
   let parkingRequired = existing?.parking_required ?? null;
+  const noParkingMatch = text.match(
+    /\bno\s+parking(?:\s+needed)?\b|\bdon'?t\s+need\s+parking\b|\bno\s+car\b/i
+  );
   const coveredMatch =
     text.match(/\bcovered\s+(?:parking|garage|carport|spot)\b/i) ??
     (/\bcovered\b/i.test(text) && /\bpark/i.test(text)
@@ -829,7 +817,20 @@ function deterministicExtractPreferences(
   const requireParkingMatch = text.match(
     /\b(?:need|needs|require|required|must\s+have)\s+(?:a\s+)?parking\b/i
   );
-  if (coveredMatch) {
+  if (noParkingMatch) {
+    parking = "No preference";
+    parkingRequired = false;
+    setProvenance(provenance, "parking_requirements", {
+      source_span: noParkingMatch[0],
+      confidence: 1,
+      method: "literal",
+    });
+    setProvenance(provenance, "parking_required", {
+      source_span: noParkingMatch[0],
+      confidence: 1,
+      method: "literal",
+    });
+  } else if (coveredMatch) {
     parking = "Covered";
     parkingRequired = true;
     setProvenance(provenance, "parking_requirements", {
@@ -1052,6 +1053,17 @@ function deterministicExtractPreferences(
         });
       }
     }
+    if (/\bwhich\s+year\b/i.test(lastAssistantMsg) && moveInYear === null) {
+      const yearMatch = text.match(/\b(20[0-9]{2})\b/);
+      if (yearMatch) {
+        moveInYear = Number(yearMatch[1]);
+        setProvenance(provenance, "move_in_year", {
+          source_span: yearMatch[1],
+          confidence: 1,
+          method: "literal",
+        });
+      }
+    }
   }
 
   if (petsRequired === "unknown" && !provenance.pets_required) {
@@ -1094,7 +1106,8 @@ function deterministicExtractPreferences(
 export async function extractRenterPreferences(
   conversationInput: string,
   existingCriteria?: Partial<ExtractedSearchCriteria>,
-  history?: ChatHistoryItem[]
+  history?: ChatHistoryItem[],
+  options?: { now?: Date }
 ): Promise<{
   preferences: ExtractedSearchCriteria;
   provider: AiProviderMode;
@@ -1102,7 +1115,8 @@ export async function extractRenterPreferences(
   const baseline = deterministicExtractPreferences(
     conversationInput,
     existingCriteria,
-    history
+    history,
+    options
   );
   const client = getOpenAiClient();
 
@@ -1178,9 +1192,96 @@ Rules:
       }
     }
 
+    // Deterministic move-in guard: enforce T3 America/Chicago year inference,
+    // never invent a missing month, and leave seasons/vague windows null.
+    const inferredMoveIn = inferMoveInWindow(conversationInput, {
+      now: options?.now,
+    });
+    let guardedMoveInMonth = merged.move_in_month;
+    let guardedMoveInYear = merged.move_in_year;
+    let guardedMoveInFlexible = merged.move_in_flexible;
+    if (inferredMoveIn.sawSeasonOrVague && inferredMoveIn.month === null) {
+      guardedMoveInMonth = existingCriteria?.move_in_month ?? null;
+      if (guardedMoveInMonth === null) {
+        delete guardProvenance.move_in_month;
+      }
+      if (inferredMoveIn.year !== null && inferredMoveIn.yearProvenance) {
+        guardedMoveInYear = inferredMoveIn.year;
+        setProvenance(guardProvenance, "move_in_year", inferredMoveIn.yearProvenance);
+      } else if (
+        existingCriteria?.move_in_year === null ||
+        existingCriteria?.move_in_year === undefined
+      ) {
+        guardedMoveInYear = null;
+        delete guardProvenance.move_in_year;
+      }
+    } else if (inferredMoveIn.month !== null && inferredMoveIn.year !== null) {
+      guardedMoveInMonth = inferredMoveIn.month;
+      guardedMoveInYear = inferredMoveIn.year;
+      if (inferredMoveIn.monthProvenance) {
+        setProvenance(
+          guardProvenance,
+          "move_in_month",
+          inferredMoveIn.monthProvenance
+        );
+      }
+      if (inferredMoveIn.yearProvenance) {
+        setProvenance(
+          guardProvenance,
+          "move_in_year",
+          inferredMoveIn.yearProvenance
+        );
+      }
+    } else if (
+      existingCriteria?.move_in_month === null ||
+      existingCriteria?.move_in_month === undefined
+    ) {
+      guardedMoveInMonth = null;
+      delete guardProvenance.move_in_month;
+      if (baseline.move_in_year !== null && baseline.field_provenance?.move_in_year) {
+        guardedMoveInYear = baseline.move_in_year;
+        setProvenance(
+          guardProvenance,
+          "move_in_year",
+          baseline.field_provenance.move_in_year
+        );
+      } else if (
+        existingCriteria?.move_in_year === null ||
+        existingCriteria?.move_in_year === undefined
+      ) {
+        guardedMoveInYear = null;
+        delete guardProvenance.move_in_year;
+      }
+    } else if (
+      baseline.move_in_year !== null &&
+      baseline.field_provenance?.move_in_year?.method === "literal" &&
+      guardedMoveInYear === null
+    ) {
+      guardedMoveInYear = baseline.move_in_year;
+      setProvenance(
+        guardProvenance,
+        "move_in_year",
+        baseline.field_provenance.move_in_year
+      );
+    }
+
+    if (inferredMoveIn.flexible) {
+      guardedMoveInFlexible = true;
+      if (inferredMoveIn.flexibleProvenance) {
+        setProvenance(
+          guardProvenance,
+          "move_in_flexible",
+          inferredMoveIn.flexibleProvenance
+        );
+      }
+    }
+
     const guarded = extractedPreferencesSchema.parse({
       ...merged,
       budget_soft: guardedBudgetSoft,
+      move_in_month: guardedMoveInMonth,
+      move_in_year: guardedMoveInYear,
+      move_in_flexible: guardedMoveInFlexible,
       field_provenance: guardProvenance,
     });
     return { preferences: guarded, provider: "openai" };
@@ -1192,7 +1293,8 @@ Rules:
 
 /**
  * 2. generateFollowUpQuestions
- * Generates at most 1-2 concise, non-repetitive follow-up questions for missing high-value criteria.
+ * Returns at most 1 required question in T3 completeness order (hard fields before soft).
+ * Complete intakes return no questions; missing required fields are never suppressed.
  */
 export async function generateFollowUpQuestions(
   preferences: ExtractedSearchCriteria,
@@ -1202,63 +1304,27 @@ export async function generateFollowUpQuestions(
   missing_critical_fields: string[];
   provider: AiProviderMode;
 }> {
+  const missingRequired = getMissingRequiredFields(preferences);
+  if (missingRequired.length === 0) {
+    return {
+      questions: [],
+      missing_critical_fields: [],
+      provider: "deterministic-fallback",
+    };
+  }
+
+  const nextField = missingRequired[0];
+  const nextQuestion = getNextRequiredQuestion(missingRequired)!;
+  const maxQuestions = 1;
   const alreadyAsked = detectTopicsAskedInHistory(history);
-  const missing: string[] = [];
-  const deterministicQuestions: string[] = [];
-
-  if (preferences.budget_max === null && !alreadyAsked.has("budget_max")) {
-    missing.push("budget_max");
-    deterministicQuestions.push(
-      "What monthly base-rent ceiling would you like to stay under?"
-    );
-  }
-  if (preferences.bedroom_count === null && !alreadyAsked.has("bedroom_count")) {
-    missing.push("bedroom_count");
-    deterministicQuestions.push(
-      "Are you looking for a studio, 1-bedroom, or 2+ bedroom layout?"
-    );
-  }
-  if (
-    preferences.preferred_cities.length === 0 &&
-    preferences.preferred_neighborhoods.length === 0 &&
-    !preferences.commute_destination &&
-    !alreadyAsked.has("location")
-  ) {
-    missing.push("location");
-    deterministicQuestions.push(
-      "Which part of Dallas–Fort Worth or work commute hub do you want to be near?"
-    );
-  }
-  if (!preferences.move_in_date && !alreadyAsked.has("move_in_date")) {
-    missing.push("move_in_date");
-    deterministicQuestions.push("When are you planning to move in?");
-  }
-  if (!preferences.pet_requirements && !alreadyAsked.has("pet_requirements")) {
-    missing.push("pet_requirements");
-    deterministicQuestions.push(
-      "Will you be moving with any pets so we can check breed and weight policies?"
-    );
-  }
-
-  const knownCoreCount = [
-    preferences.budget_max !== null,
-    preferences.bedroom_count !== null,
-    preferences.preferred_cities.length > 0 ||
-      preferences.preferred_neighborhoods.length > 0 ||
-      Boolean(preferences.commute_destination),
-    Boolean(preferences.move_in_date),
-    Boolean(preferences.pet_requirements),
-  ].filter(Boolean).length;
-
-  const maxQuestions = knownCoreCount >= 3 ? 1 : 2;
 
   const fallback = followUpQuestionsSchema.parse({
-    questions: deterministicQuestions.slice(0, maxQuestions),
-    missing_critical_fields: missing,
+    questions: [nextQuestion],
+    missing_critical_fields: [...missingRequired],
   });
 
   const client = getOpenAiClient();
-  if (!client || fallback.questions.length === 0) {
+  if (!client) {
     return { ...fallback, provider: "deterministic-fallback" };
   }
 
@@ -1271,14 +1337,14 @@ export async function generateFollowUpQuestions(
       messages: [
         {
           role: "system",
-          content: `You are a friendly Dallas–Fort Worth apartment concierge assistant. Given current extracted preferences, topics_already_asked, and missing_critical_fields, return JSON {"questions": string[], "missing_critical_fields": string[]} with at most ${maxQuestions} brief, conversational follow-up question(s). NEVER repeat any topic in topics_already_asked or ask about criteria already set in preferences.`,
+          content: `You are a friendly Dallas–Fort Worth apartment concierge assistant. Given current extracted preferences, topics_already_asked, and missing_critical_fields, return JSON {"questions": string[], "missing_critical_fields": string[]} with strictly 1 brief, conversational follow-up question asking ONLY about "${nextField}". Do NOT ask about soft preferences or fields already set in preferences.`,
         },
         {
           role: "user",
           content: JSON.stringify({
             preferences,
             topics_already_asked: Array.from(alreadyAsked),
-            missing_critical_fields: missing,
+            missing_critical_fields: missingRequired,
           }),
         },
       ],
@@ -1293,9 +1359,10 @@ export async function generateFollowUpQuestions(
       logOpenAiFallback("generateFollowUpQuestions", validated.error.message);
       return { ...fallback, provider: "deterministic-fallback" };
     }
+    const singleQuestion = validated.data.questions.slice(0, maxQuestions);
     return {
-      questions: validated.data.questions.slice(0, maxQuestions),
-      missing_critical_fields: validated.data.missing_critical_fields,
+      questions: singleQuestion.length > 0 ? singleQuestion : fallback.questions,
+      missing_critical_fields: [...missingRequired],
       provider: "openai",
     };
   } catch (err) {
@@ -2018,7 +2085,41 @@ export async function generateConciergeReply(input: {
   criteria: ExtractedSearchCriteria;
   matches: ApartmentMatchResult[];
   followUpQuestions: string[];
+  gated?: boolean;
 }): Promise<{ reply: string; provider: AiProviderMode }> {
+  if (input.gated) {
+    const acknowledged: string[] = [];
+    const prev = input.previousCriteria;
+    const curr = input.criteria;
+    if (curr.bedroom_count !== null && curr.bedroom_count !== prev?.bedroom_count) {
+      acknowledged.push(
+        curr.bedroom_count === 0 ? "studio" : `${curr.bedroom_count}-bedroom`
+      );
+    }
+    if (curr.budget_max !== null && curr.budget_max !== prev?.budget_max) {
+      acknowledged.push(`$${curr.budget_max.toLocaleString()}/mo budget`);
+    }
+    if (curr.move_in_date && curr.move_in_date !== prev?.move_in_date) {
+      acknowledged.push(`${curr.move_in_date} move-in`);
+    }
+    if (
+      curr.pet_requirements &&
+      curr.pet_requirements !== prev?.pet_requirements
+    ) {
+      acknowledged.push(curr.pet_requirements.toLowerCase());
+    }
+    const lead =
+      acknowledged.length > 0
+        ? `Got it — noted ${acknowledged.join(", ")}. `
+        : "";
+    const next =
+      input.followUpQuestions[0] ??
+      "Before I pull up matching communities, could you share a few missing details?";
+    return {
+      reply: `${lead}${next}`,
+      provider: "deterministic-fallback",
+    };
+  }
   if (input.matches.length === 0) {
     const next = input.followUpQuestions[0] ??
       `You can share your contact information so ${input.agent.full_name} can check with leasing offices.`;
@@ -2105,18 +2206,25 @@ export async function executeAndPersistAgentSearch(
     searchName?: string;
     rawConversation?: string | null;
     criteriaOverrides?: Partial<ExtractedSearchCriteria>;
+    forceMatch?: boolean;
+    now?: Date;
   }
 ): Promise<{
-  search: SearchRecord;
+  search: SearchRecord | null;
   criteria: ExtractedSearchCriteria;
   followUpQuestions: string[];
   matches: ApartmentMatchResult[];
+  gated: boolean;
+  provisional: boolean;
+  missingRequiredFields: RequiredMatchField[];
   provider: AiProviderMode;
 }> {
   const extracted = input.rawConversation
     ? await extractRenterPreferences(
         input.rawConversation,
-        input.criteriaOverrides
+        input.criteriaOverrides,
+        undefined,
+        { now: input.now }
       )
     : {
         preferences: extractedPreferencesSchema.parse(
@@ -2130,7 +2238,7 @@ export async function executeAndPersistAgentSearch(
     input.criteriaOverrides?.budget_soft === undefined &&
     input.criteriaOverrides.budget_max !== extracted.preferences.budget_max;
 
-  const mergedCriteria = extractedPreferencesSchema.parse({
+  const baseMerged = extractedPreferencesSchema.parse({
     ...extracted.preferences,
     ...Object.fromEntries(
       Object.entries(input.criteriaOverrides ?? {}).filter(
@@ -2140,7 +2248,84 @@ export async function executeAndPersistAgentSearch(
     ...(locatorOverrodeBudgetMax ? { budget_soft: null } : {}),
   });
 
+  const normalizedProvenance: CriteriaFieldProvenance = {
+    ...(baseMerged.field_provenance ?? {}),
+  };
+  let normalizedMoveInMonth = baseMerged.move_in_month;
+  let normalizedMoveInYear = baseMerged.move_in_year;
+  let normalizedMoveInFlexible = baseMerged.move_in_flexible;
+  if (
+    baseMerged.move_in_date &&
+    (normalizedMoveInMonth === null || normalizedMoveInYear === null)
+  ) {
+    const inferred = inferMoveInWindow(baseMerged.move_in_date, {
+      now: input.now,
+    });
+    if (normalizedMoveInMonth === null && inferred.month !== null) {
+      normalizedMoveInMonth = inferred.month;
+      if (inferred.monthProvenance) {
+        setProvenance(
+          normalizedProvenance,
+          "move_in_month",
+          inferred.monthProvenance
+        );
+      }
+    }
+    if (normalizedMoveInYear === null && inferred.year !== null) {
+      normalizedMoveInYear = inferred.year;
+      if (inferred.yearProvenance) {
+        setProvenance(
+          normalizedProvenance,
+          "move_in_year",
+          inferred.yearProvenance
+        );
+      }
+    }
+    if (inferred.flexible) {
+      normalizedMoveInFlexible = true;
+      if (inferred.flexibleProvenance) {
+        setProvenance(
+          normalizedProvenance,
+          "move_in_flexible",
+          inferred.flexibleProvenance
+        );
+      }
+    }
+  }
+
+  let normalizedPetsRequired = baseMerged.pets_required;
+  if (normalizedPetsRequired === "unknown" && baseMerged.pet_requirements) {
+    normalizedPetsRequired = classifyPetsRequired(baseMerged.pet_requirements);
+  }
+
+  const mergedCriteria = extractedPreferencesSchema.parse({
+    ...baseMerged,
+    move_in_month: normalizedMoveInMonth,
+    move_in_year: normalizedMoveInYear,
+    move_in_flexible: normalizedMoveInFlexible,
+    pets_required: normalizedPetsRequired,
+    field_provenance: normalizedProvenance,
+  });
+
+  const missingRequiredFields = getMissingRequiredFields(mergedCriteria);
   const followUps = await generateFollowUpQuestions(mergedCriteria);
+  const allowMatchWithGaps =
+    Boolean(input.forceMatch) || Boolean(input.clientId);
+
+  if (missingRequiredFields.length > 0 && !allowMatchWithGaps) {
+    return {
+      search: null,
+      criteria: mergedCriteria,
+      followUpQuestions: followUps.questions,
+      matches: [],
+      gated: true,
+      provisional: false,
+      missingRequiredFields,
+      provider: extracted.provider,
+    };
+  }
+
+  const provisional = missingRequiredFields.length > 0;
   const candidates = await searchProperties(mergedCriteria, { authUserId });
   const matched = await matchApartments(mergedCriteria, candidates, {
     limit: 8,
@@ -2228,6 +2413,9 @@ export async function executeAndPersistAgentSearch(
       criteria: mergedCriteria,
       followUpQuestions: followUps.questions,
       matches: matched.matches,
+      gated: false,
+      provisional,
+      missingRequiredFields,
       provider:
         extracted.provider === "openai" || matched.provider === "openai"
           ? "openai"
@@ -2288,6 +2476,9 @@ export async function executeAndPersistAgentSearch(
     criteria: mergedCriteria,
     followUpQuestions: followUps.questions,
     matches: matched.matches,
+    gated: false,
+    provisional,
+    missingRequiredFields,
     provider:
       extracted.provider === "openai" || matched.provider === "openai"
         ? "openai"

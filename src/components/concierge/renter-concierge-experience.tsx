@@ -31,10 +31,12 @@ import {
   defaultShowStretch,
   formatStretchChipLabel,
 } from "@/lib/config/budget";
+import { inferMoveInWindow } from "@/lib/config/move-in";
 import { formatCurrency } from "@/lib/utils";
 import { summarizeLeadIntake } from "@/lib/services/lead-intake";
 import type {
   ExtractedSearchCriteria,
+  PetsRequired,
   PublicAgentProfile,
 } from "@/types/domain";
 import type { RenterChoice } from "@/lib/services/renter-choices";
@@ -70,7 +72,7 @@ const emptyCriteria: ExtractedSearchCriteria = {
   field_provenance: {},
 };
 
-function Preferences({
+export function RenterPreferencesForm({
   criteria,
   onSearch,
 }: {
@@ -87,6 +89,44 @@ function Preferences({
         .split(",")
         .map((v) => v.trim())
         .filter(Boolean);
+    const moveText = field("move") || null;
+    const moveInChanged = moveText !== (criteria.move_in_date ?? null);
+    const inferredMove = inferMoveInWindow(moveText);
+    const rawPetsEnum = field("pets_required");
+    const petsRequired: PetsRequired =
+      rawPetsEnum === "none" ||
+      rawPetsEnum === "dog" ||
+      rawPetsEnum === "cat" ||
+      rawPetsEnum === "other"
+        ? rawPetsEnum
+        : "unknown";
+    const parkingChoice = field("parking_choice");
+    const parkingRequired =
+      parkingChoice === "required" || parkingChoice === "covered"
+        ? true
+        : parkingChoice === "none"
+          ? false
+          : null;
+    const parkingRequirements =
+      parkingChoice === "covered"
+        ? "Covered"
+        : field("parking") || null;
+
+    const provenance = { ...(criteria.field_provenance ?? {}) };
+    if (inferredMove.monthProvenance) {
+      provenance.move_in_month = inferredMove.monthProvenance;
+    } else if (moveInChanged) {
+      delete provenance.move_in_month;
+    }
+    if (inferredMove.yearProvenance) {
+      provenance.move_in_year = inferredMove.yearProvenance;
+    } else if (moveInChanged) {
+      delete provenance.move_in_year;
+    }
+    if (inferredMove.flexibleProvenance) {
+      provenance.move_in_flexible = inferredMove.flexibleProvenance;
+    }
+
     onSearch({
       ...criteria,
       preferred_cities: list("cities"),
@@ -94,16 +134,39 @@ function Preferences({
       budget_soft: null,
       bedroom_count: num("beds"),
       bathroom_count: num("baths"),
-      move_in_date: field("move") || null,
+      move_in_date: moveText,
+      move_in_month: moveText
+        ? inferredMove.month ?? (moveInChanged ? null : criteria.move_in_month ?? null)
+        : null,
+      move_in_year: moveText
+        ? inferredMove.year ?? (moveInChanged ? null : criteria.move_in_year ?? null)
+        : null,
+      move_in_flexible: moveText
+        ? inferredMove.flexible || (!moveInChanged && Boolean(criteria.move_in_flexible))
+        : false,
       preferred_neighborhoods: list("areas"),
       pet_requirements: field("pets") || null,
+      pets_required: petsRequired,
       amenities: list("amenities"),
-      parking_requirements: field("parking") || null,
+      parking_requirements: parkingRequirements,
+      parking_required: parkingRequired,
       additional_requirements: field("other") || null,
       commute_destination: field("destination") || null,
       maximum_commute_minutes: num("minutes"),
+      field_provenance: provenance,
     });
   }
+
+  const defaultParkingChoice =
+    criteria.parking_requirements &&
+    /cover|garage/i.test(criteria.parking_requirements)
+      ? "covered"
+      : criteria.parking_required === true
+        ? "required"
+        : criteria.parking_required === false
+          ? "none"
+          : "";
+
   return (
     <form onSubmit={submit} className="space-y-5">
       <div className="grid grid-cols-2 gap-x-3 gap-y-2 sm:gap-x-4 sm:gap-y-3">
@@ -165,7 +228,7 @@ function Preferences({
             name="move"
             className="mt-1.5 text-base sm:text-sm"
             maxLength={60}
-            placeholder="Mid-February"
+            placeholder="February 2027"
             defaultValue={criteria.move_in_date ?? ""}
           />
         </Label>
@@ -179,6 +242,33 @@ function Preferences({
             defaultValue={criteria.preferred_neighborhoods.join(", ")}
           />
         </Label>
+        <Label>
+          Pets
+          <Select
+            name="pets_required"
+            className="mt-1.5 text-base sm:text-sm"
+            defaultValue={criteria.pets_required ?? "unknown"}
+          >
+            <option value="unknown">Select pet status</option>
+            <option value="none">No pets</option>
+            <option value="dog">Dog</option>
+            <option value="cat">Cat</option>
+            <option value="other">Other pet</option>
+          </Select>
+        </Label>
+        <Label>
+          Parking
+          <Select
+            name="parking_choice"
+            className="mt-1.5 text-base sm:text-sm"
+            defaultValue={defaultParkingChoice}
+          >
+            <option value="">No preference</option>
+            <option value="required">Parking required</option>
+            <option value="covered">Covered / garage required</option>
+            <option value="none">No parking needed</option>
+          </Select>
+        </Label>
       </div>
       <details
         className="border-y py-4"
@@ -186,7 +276,6 @@ function Preferences({
           !!(
             criteria.pet_requirements ||
             criteria.amenities.length ||
-            criteria.parking_requirements ||
             criteria.commute_destination ||
             criteria.additional_requirements ||
             criteria.maximum_commute_minutes
@@ -194,11 +283,11 @@ function Preferences({
         }
       >
         <summary className="cursor-pointer font-medium text-brand-blue">
-          Pets, parking, commute and more
+          Commute, amenities and more
         </summary>
         <div className="grid gap-3 sm:grid-cols-2 mt-4">
           <Label>
-            Pets
+            Pet details (breed / weight)
             <Input
               name="pets"
               maxLength={150}
@@ -207,12 +296,12 @@ function Preferences({
             />
           </Label>
           <Label>
-            Parking
+            Parking notes
             <Input
               name="parking"
               maxLength={150}
               defaultValue={criteria.parking_requirements ?? ""}
-              placeholder="Covered parking"
+              placeholder="EV charger, carport"
             />
           </Label>
           <Label>
@@ -470,6 +559,7 @@ export function RenterConciergeExperience({
   const [showStretch, setShowStretch] = useState(() =>
     defaultShowStretch(emptyCriteria.budget_soft),
   );
+  const [gatePrompt, setGatePrompt] = useState<string | null>(null);
   const [matches, setMatches] = useState<RenterChoice[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [tour, setTour] = useState("");
@@ -562,6 +652,17 @@ export function RenterConciergeExperience({
       }
       setCriteria(data.criteria);
       setShowStretch(defaultShowStretch(data.criteria.budget_soft));
+      if (data.gated) {
+        setMatches([]);
+        setSelected([]);
+        requestTour("");
+        setGatePrompt(
+          data.followUpQuestions?.[0] ||
+            "Please share the missing required details before viewing matches.",
+        );
+        return;
+      }
+      setGatePrompt(null);
       setMatches(data.matches);
       const ids = data.matches.map((p: RenterChoice) => p.id);
       setSelected(selected.filter((id) => ids.includes(id)));
@@ -709,8 +810,17 @@ export function RenterConciergeExperience({
                       </button>
                     ))}
                   </div>
-                  <div hidden={chat}>
-                    <Preferences criteria={criteria} onSearch={search} />
+                  <div hidden={chat} className="space-y-4">
+                    {gatePrompt ? (
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-sm font-medium text-amber-950"
+                      >
+                        {gatePrompt}
+                      </div>
+                    ) : null}
+                    <RenterPreferencesForm criteria={criteria} onSearch={search} />
                   </div>
                   {chat && (
                     <form
@@ -739,6 +849,15 @@ export function RenterConciergeExperience({
                           ))}
                         </details>
                       )}
+                      {gatePrompt ? (
+                        <div
+                          role="status"
+                          aria-live="polite"
+                          className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-sm font-medium text-amber-950"
+                        >
+                          {gatePrompt}
+                        </div>
+                      ) : null}
                       <Label>
                         Tell the AI assistant what you need
                         <Textarea
