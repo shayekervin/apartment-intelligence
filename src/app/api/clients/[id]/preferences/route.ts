@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentAgentSession } from "@/lib/auth/service";
 import { upsertRenterPreferences } from "@/lib/services/crm";
 import { extractedPreferencesSchema } from "@/lib/validations/schemas";
+import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
 
 export async function PUT(
   request: Request,
@@ -34,6 +35,9 @@ export async function PUT(
     );
     return NextResponse.json({ preferences });
   } catch (err) {
+    const writeErrorResponse = supabaseWriteErrorResponse(err);
+    if (writeErrorResponse) return writeErrorResponse;
+
     const message =
       err instanceof Error ? err.message : "Failed to save preferences.";
     return NextResponse.json({ error: message }, { status: 400 });

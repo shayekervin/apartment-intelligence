@@ -7,6 +7,7 @@ import {
   updateTaskStatus,
 } from "@/lib/services/crm";
 import { taskCreateSchema } from "@/lib/validations/schemas";
+import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
 
 const taskPatchSchema = z.object({
   id: z.string().uuid(),
@@ -43,6 +44,9 @@ export async function POST(request: Request) {
     );
     return NextResponse.json({ task }, { status: 201 });
   } catch (err) {
+    const writeErrorResponse = supabaseWriteErrorResponse(err);
+    if (writeErrorResponse) return writeErrorResponse;
+
     const message =
       err instanceof Error ? err.message : "Failed to create task.";
     return NextResponse.json({ error: message }, { status: 400 });
@@ -73,6 +77,9 @@ export async function PATCH(request: Request) {
     }
     return NextResponse.json({ task });
   } catch (err) {
+    const writeErrorResponse = supabaseWriteErrorResponse(err);
+    if (writeErrorResponse) return writeErrorResponse;
+
     const message =
       err instanceof Error ? err.message : "Failed to update task.";
     return NextResponse.json({ error: message }, { status: 400 });

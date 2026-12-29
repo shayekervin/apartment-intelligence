@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentAgentSession } from "@/lib/auth/service";
 import { listLeads, updateLeadStatus } from "@/lib/services/crm";
+import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
 
 const leadPatchSchema = z.object({
   id: z.string().uuid(),
@@ -42,6 +43,9 @@ export async function PATCH(request: Request) {
     }
     return NextResponse.json({ lead });
   } catch (err) {
+    const writeErrorResponse = supabaseWriteErrorResponse(err);
+    if (writeErrorResponse) return writeErrorResponse;
+
     const message =
       err instanceof Error ? err.message : "Failed to update lead.";
     return NextResponse.json({ error: message }, { status: 400 });

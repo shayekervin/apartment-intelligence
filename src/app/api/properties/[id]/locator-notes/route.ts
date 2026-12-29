@@ -5,6 +5,7 @@ import {
   upsertPropertyLocatorNotes,
 } from "@/lib/services/properties";
 import { locatorNotesUpdateSchema } from "@/lib/validations/schemas";
+import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
 
 export async function PUT(
   request: Request,
@@ -34,6 +35,9 @@ export async function PUT(
     const property = await getPropertyByIdForAgent(session.authUserId, id);
     return NextResponse.json({ property });
   } catch (err) {
+    const writeErrorResponse = supabaseWriteErrorResponse(err);
+    if (writeErrorResponse) return writeErrorResponse;
+
     const message =
       err instanceof Error
         ? err.message

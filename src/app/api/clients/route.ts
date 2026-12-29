@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentAgentSession } from "@/lib/auth/service";
 import { createClientRecord, listClients } from "@/lib/services/crm";
 import { clientCreateSchema } from "@/lib/validations/schemas";
+import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
 
 export async function GET(request: Request) {
   const session = await getCurrentAgentSession();
@@ -42,6 +43,9 @@ export async function POST(request: Request) {
     );
     return NextResponse.json({ client }, { status: 201 });
   } catch (err) {
+    const writeErrorResponse = supabaseWriteErrorResponse(err);
+    if (writeErrorResponse) return writeErrorResponse;
+
     const message =
       err instanceof Error ? err.message : "Failed to create client.";
     return NextResponse.json({ error: message }, { status: 400 });

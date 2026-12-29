@@ -7,6 +7,7 @@ import {
 } from "@/lib/services/crm";
 import { clientUpdateSchema } from "@/lib/validations/schemas";
 import type { ClientStatus } from "@/types/domain";
+import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
 
 export async function GET(
   _request: Request,
@@ -53,6 +54,9 @@ export async function PATCH(
     }
     return NextResponse.json({ client: updated });
   } catch (err) {
+    const writeErrorResponse = supabaseWriteErrorResponse(err);
+    if (writeErrorResponse) return writeErrorResponse;
+
     const message =
       err instanceof Error ? err.message : "Failed to update client.";
     return NextResponse.json({ error: message }, { status: 400 });
@@ -68,7 +72,14 @@ export async function DELETE(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await context.params;
-  const result = await deleteClientSafely(session.authUserId, id);
+  let result: Awaited<ReturnType<typeof deleteClientSafely>>;
+  try {
+    result = await deleteClientSafely(session.authUserId, id);
+  } catch (err) {
+    const writeErrorResponse = supabaseWriteErrorResponse(err);
+    if (writeErrorResponse) return writeErrorResponse;
+    throw err;
+  }
   if (!result.deleted) {
     return NextResponse.json(
       { error: result.reason || "Unable to delete client." },

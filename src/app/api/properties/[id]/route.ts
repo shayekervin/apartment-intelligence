@@ -5,6 +5,7 @@ import {
   updateSharedProperty,
 } from "@/lib/services/properties";
 import { propertyCreateSchema } from "@/lib/validations/schemas";
+import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
 
 export async function GET(
   _request: Request,
@@ -51,6 +52,9 @@ export async function PATCH(
     }
     return NextResponse.json({ property: updated });
   } catch (err) {
+    const writeErrorResponse = supabaseWriteErrorResponse(err);
+    if (writeErrorResponse) return writeErrorResponse;
+
     const message =
       err instanceof Error ? err.message : "Failed to update property.";
     return NextResponse.json({ error: message }, { status: 400 });
