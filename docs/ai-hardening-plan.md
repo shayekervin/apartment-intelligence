@@ -7,9 +7,11 @@ Sequenced implementation plan for the Apartment Intelligence AI layer. Reliabili
 See the "AI Hardening Task Rules" section of AGENTS.md. It is authoritative; this file does not duplicate it.
 
 ## Sequencing
-T0 → T1 → T2 serially. T3 and T4 independent, parallel
+
+T0 → T1 → T2 serially. T3 and T4 independent, parallel-safe. T5 depends on T4. T6 depends on T5. T7, T8, T9, T10 independent once T1 and T4 land.
 
 ## Decisions (resolved)
+
 - RESOLVED (T1): soft budget expands the cap by 10%, rounded up to the nearest $25, absolute ceiling +$200. Firm language never expands. Constant names `SOFT_BUDGET_PCT`, `SOFT_BUDGET_CAP`. Locator override unchanged.
 - RESOLVED (T6): no numeric score on any renter-facing surface. `match_score` stays in the API response only. `?debug=score` renders the component breakdown, visible to the owning locator only. Weights unchanged.
 - RESOLVED (T4): the authoritative rendered verification date is the latest VERIFIED source's `last_checked_at`. `properties.last_verified_at` is observation history and is not rendered.
