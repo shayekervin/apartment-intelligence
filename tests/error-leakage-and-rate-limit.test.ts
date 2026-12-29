@@ -1215,6 +1215,38 @@ describe("M2 part 2: error leakage, intake hardening, and rate limiter", () => {
       }
     );
 
+    it("returns the invalid due date error from POST /api/tasks", async () => {
+      vi.spyOn(authService, "getCurrentAgentSession").mockResolvedValue(sessionFixture);
+      const thrown = await crm
+        .createTaskRecord(ID, ID, { title: "Follow up", due_date: "not-a-date" })
+        .then(
+          () => null,
+          (err: unknown) => err
+        );
+      expect(thrown).toBeInstanceOf(Error);
+      vi.spyOn(crm, "createTaskRecord").mockRejectedValueOnce(thrown);
+
+      const res = await tasksRoute.POST(
+        jsonRequest("http://localhost/api/tasks", "POST", { client_id: ID, title: "Follow up" })
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "Invalid due date." });
+    });
+
+    it("redacts unavailable Supabase client errors from POST /api/tasks", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.spyOn(authService, "getCurrentAgentSession").mockResolvedValue(sessionFixture);
+      vi.spyOn(crm, "createTaskRecord").mockRejectedValueOnce(
+        new Error("Supabase client unavailable.")
+      );
+
+      const res = await tasksRoute.POST(
+        jsonRequest("http://localhost/api/tasks", "POST", { client_id: ID, title: "Follow up" })
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "Failed to create task." });
+    });
+
     it("deliberately redacts internal service error strings to generic route fallbacks", async () => {
       vi.spyOn(console, "error").mockImplementation(() => {});
       vi.spyOn(authService, "getCurrentAgentSession").mockResolvedValue(sessionFixture);
