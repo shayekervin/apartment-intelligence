@@ -1174,10 +1174,14 @@ export async function createTaskRecord(
     status?: TaskStatus;
   }
 ): Promise<TaskRecord> {
-  const dueDate =
-    input.due_date && input.due_date.trim()
-      ? new Date(input.due_date).toISOString()
-      : null;
+  let dueDate: string | null = null;
+  if (input.due_date && input.due_date.trim()) {
+    const parsedDue = new Date(input.due_date.trim());
+    if (Number.isNaN(parsedDue.getTime())) {
+      throw new Error("Invalid due date.");
+    }
+    dueDate = parsedDue.toISOString();
+  }
 
   await assertClientOwnedByAgent(authUserId, input.client_id);
 

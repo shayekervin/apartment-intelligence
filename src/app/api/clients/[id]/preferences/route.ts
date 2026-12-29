@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentAgentSession } from "@/lib/auth/service";
 import { upsertRenterPreferences } from "@/lib/services/crm";
-import { extractedPreferencesSchema } from "@/lib/validations/schemas";
+import { extractedPreferencesSchema, uuidParamSchema } from "@/lib/validations/schemas";
 import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
 import { toSafeErrorMessage } from "@/lib/security/api-errors";
 
@@ -17,6 +17,9 @@ export async function PUT(
   }
 
   const { id } = await context.params;
+  if (!uuidParamSchema.safeParse(id).success) {
+    return NextResponse.json({ error: "Invalid client ID." }, { status: 400 });
+  }
   try {
     const body = await request.json();
     const parsed = extractedPreferencesSchema.safeParse(body);

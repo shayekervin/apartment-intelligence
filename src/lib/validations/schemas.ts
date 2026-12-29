@@ -18,6 +18,42 @@ const httpUrl = (message: string) =>
       { message: "Enter a valid http:// or https:// URL" }
     );
 
+export const uuidParamSchema = z.string().uuid("Invalid identifier.");
+
+const isoDateSchema = z
+  .string()
+  .trim()
+  .date("Enter a valid date (YYYY-MM-DD)");
+
+const optionalIsoDateSchema = isoDateSchema
+  .optional()
+  .nullable()
+  .or(z.literal(""));
+
+const isoDateOrDateTimeSchema = z.union(
+  [
+    isoDateSchema,
+    z
+      .string()
+      .trim()
+      .datetime({ offset: true })
+      .refine(
+        (value) => z.string().date().safeParse(value.slice(0, 10)).success,
+        { message: "Enter a valid calendar date" }
+      ),
+  ],
+  {
+    errorMap: () => ({
+      message: "Enter a valid ISO date (YYYY-MM-DD) or ISO timestamp",
+    }),
+  }
+);
+
+const optionalIsoDateOrDateTimeSchema = isoDateOrDateTimeSchema
+  .optional()
+  .nullable()
+  .or(z.literal(""));
+
 export const signupSchema = z.object({
   fullName: z.string().trim().min(2, "Full name must be at least 2 characters").max(100),
   email: z.string().trim().email("Enter a valid email address").toLowerCase(),
@@ -105,7 +141,7 @@ export const clientCreateSchema = z.object({
   move_in_date: z.string().trim().max(60).optional().nullable(),
   budget_min: z.coerce.number().int().min(0).max(50000).optional().nullable(),
   budget_max: z.coerce.number().int().min(0).max(50000).optional().nullable(),
-  preferred_locations: z.array(z.string().trim().min(1)).default([]),
+  preferred_locations: z.array(z.string().trim().min(1).max(80)).max(20).default([]),
   bedroom_count: z.coerce.number().min(0).max(10).optional().nullable(),
   bathroom_count: z.coerce.number().min(0).max(10).optional().nullable(),
   notes: z.string().trim().max(4000).optional().nullable(),
@@ -114,8 +150,8 @@ export const clientCreateSchema = z.object({
 export const clientUpdateSchema = clientCreateSchema.partial().extend({
   is_archived: z.boolean().optional(),
   leased_property_id: z.string().uuid().optional().nullable().or(z.literal("")),
-  lease_start_date: z.string().trim().max(40).optional().nullable().or(z.literal("")),
-  lease_end_date: z.string().trim().max(40).optional().nullable().or(z.literal("")),
+  lease_start_date: optionalIsoDateSchema,
+  lease_end_date: optionalIsoDateSchema,
   renewal_reminder_sent: z.boolean().optional(),
 });
 
@@ -172,7 +208,7 @@ export const propertyCreateSchema = z.object({
   description: z.string().trim().max(3000).optional().nullable(),
   pet_policy: z.string().trim().max(1500).optional().nullable(),
   parking_information: z.string().trim().max(1500).optional().nullable(),
-  amenities: z.array(z.string().trim().min(1)).default([]),
+  amenities: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
   property_status: z.enum(["ACTIVE", "LEASE_UP", "INACTIVE"]).default("ACTIVE"),
   source_name: z.string().trim().min(2).max(160).default("Agent Direct Entry"),
   source_url: httpUrl("Enter a valid https:// URL").optional().nullable().or(z.literal("")),
@@ -244,7 +280,7 @@ export const taskCreateSchema = z.object({
   client_id: z.string().uuid().optional().nullable().or(z.literal("")),
   title: z.string().trim().min(2, "Task title is required").max(200),
   description: z.string().trim().max(2000).optional().nullable(),
-  due_date: z.string().trim().optional().nullable(),
+  due_date: optionalIsoDateOrDateTimeSchema,
   status: z.enum(["PENDING", "IN_PROGRESS", "COMPLETED"]).default("PENDING"),
 });
 
@@ -295,8 +331,8 @@ export const commissionCreateSchema = z.object({
   commission_pct: z.coerce.number().min(0).max(200).optional().nullable(),
   flat_bonus_amount: z.coerce.number().int().min(0).max(25000).default(0),
   brokerage_split_pct: z.coerce.number().min(0).max(100).default(80),
-  move_in_date: z.string().trim().max(40).optional().nullable().or(z.literal("")),
-  lease_end_date: z.string().trim().max(40).optional().nullable().or(z.literal("")),
+  move_in_date: optionalIsoDateSchema,
+  lease_end_date: optionalIsoDateSchema,
   expected_payout_days: z.coerce.number().int().min(1).max(365).default(45),
   status: z
     .enum(["PENDING_MOVE_IN", "INVOICE_SENT", "OVERDUE", "PAID", "DISPUTED"])

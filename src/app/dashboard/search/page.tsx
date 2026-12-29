@@ -3,6 +3,7 @@ import { requireAgentSession } from "@/lib/auth/service";
 import { listAgentSearches } from "@/lib/services/ai-locator";
 import { getClientProfileBundle, listClients } from "@/lib/services/crm";
 import { AiSearchWorkspace } from "@/components/dashboard/ai-search-workspace";
+import { uuidParamSchema } from "@/lib/validations/schemas";
 
 export default async function DashboardSearchPage({
   searchParams,
@@ -15,7 +16,9 @@ export default async function DashboardSearchPage({
   const [clients, recentSearches, selectedClientBundle] = await Promise.all([
     listClients(authUserId),
     listAgentSearches(authUserId),
-    clientId ? getClientProfileBundle(authUserId, clientId) : Promise.resolve(null),
+    clientId && uuidParamSchema.safeParse(clientId).success
+      ? getClientProfileBundle(authUserId, clientId)
+      : Promise.resolve(null),
   ]);
 
   return (

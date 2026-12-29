@@ -4,7 +4,7 @@ import {
   getPropertyByIdForAgent,
   upsertPropertyLocatorNotes,
 } from "@/lib/services/properties";
-import { locatorNotesUpdateSchema } from "@/lib/validations/schemas";
+import { locatorNotesUpdateSchema, uuidParamSchema } from "@/lib/validations/schemas";
 import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
 import {
   intakeAdminDeniedResponse,
@@ -24,6 +24,9 @@ export async function PUT(
   const guard = await requireIntakeAdmin();
   if (!guard.ok) return intakeAdminDeniedResponse(guard.status);
   const { id } = await context.params;
+  if (!uuidParamSchema.safeParse(id).success) {
+    return NextResponse.json({ error: "Invalid property ID." }, { status: 400 });
+  }
 
   try {
     const body = await request.json();

@@ -4,7 +4,7 @@ import {
   getPropertyByIdForAgent,
   updateSharedProperty,
 } from "@/lib/services/properties";
-import { propertyCreateSchema } from "@/lib/validations/schemas";
+import { propertyCreateSchema, uuidParamSchema } from "@/lib/validations/schemas";
 import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
 import {
   intakeAdminDeniedResponse,
@@ -25,6 +25,12 @@ export async function GET(
     );
   }
   const { id } = await context.params;
+  if (!uuidParamSchema.safeParse(id).success) {
+    return NextResponse.json(
+      { error: "Invalid property ID." },
+      { status: 400, headers: PRIVATE_NO_STORE_HEADERS }
+    );
+  }
   const property = await getPropertyByIdForAgent(session.authUserId, id);
   if (!property) {
     return NextResponse.json(
@@ -47,6 +53,9 @@ export async function PATCH(
   const guard = await requireIntakeAdmin();
   if (!guard.ok) return intakeAdminDeniedResponse(guard.status);
   const { id } = await context.params;
+  if (!uuidParamSchema.safeParse(id).success) {
+    return NextResponse.json({ error: "Invalid property ID." }, { status: 400 });
+  }
 
   try {
     const body = await request.json();
