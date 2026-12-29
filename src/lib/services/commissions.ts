@@ -9,7 +9,7 @@ import type {
   CommissionStatus,
 } from "@/types/domain";
 import { ensureLeaseRenewalTask } from "./crm";
-import { assertSupabaseUpdateMatched, assertSupabaseWrite } from "@/lib/supabase/write-error";
+import { assertSupabaseUpdateMatched, assertSupabaseWrite, SupabaseReadError } from "@/lib/supabase/write-error";
 
 export function calculateCommissionAmounts(input: {
   monthly_rent: number;
@@ -295,8 +295,7 @@ export async function updateCommissionRecord(
       .maybeSingle();
 
     if (currentError) {
-      console.error("Supabase read failed on commissions", currentError);
-      throw new Error("Unable to read the existing record. Please try again.");
+      throw new SupabaseReadError("commissions", { cause: currentError });
     }
 
     if (!current) return null;
@@ -335,8 +334,7 @@ export async function updateCommissionRecord(
         .eq("id", commissionId)
         .maybeSingle();
       if (readError) {
-        console.error("Supabase read failed on commissions", readError);
-        throw new Error("Unable to read the existing record. Please try again.");
+        throw new SupabaseReadError("commissions", { cause: readError });
       }
       return existing ? normalizeCommissionRow(existing as Record<string, unknown>) : null;
     }
