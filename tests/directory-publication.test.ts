@@ -1,10 +1,13 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, it, expect } from "vitest";
-import { getPgDatabase, resetPgDatabaseForTests, withAnonDb } from "@/lib/db";
+import { getPgDatabase, resetPgDatabaseForTests, withAnonDb, withTenantDb, type SqlExecutor } from "@/lib/db";
 
 beforeAll(async () => {
   process.env.PAI_TEST_DB_URI = "memory://";
   const pg = await getPgDatabase();
   await pg.exec(`
+    insert into public.source_rights(source,field_group,can_renter_display,evidence_ref)
+      values ('housingfeed','identity',true,'Directory test permission');
     update intake.providers set process_ok=true,display_ok=true,expires_at=now()+interval '1 day',
        approved_fields=array['property_name','street','city','zip'] where code='housingfeed';
     insert into intake.hf_names(name,street,city,zip,directory_ok,display_indefinitely) values
@@ -42,6 +45,58 @@ it("lists only verified address facts, deduplicates against the legacy directory
   expect((await read("",1,"community_directory")).total).toBe(2);
   await expect(withAnonDb(t=>t.query("select * from intake.directory_fact_evidence"))).rejects.toThrow();
   await expect(withAnonDb(t=>t.query("insert into intake.directory_leasing_authorizations(site_key) values ('no')"))).rejects.toThrow();
+});
+it.each(["anon", "authenticated"] as const)("enforces identity renter rights in both RPCs for %s", async role => {
+  const pg = await getPgDatabase();
+  const actor = randomUUID();
+  const execute = <T>(query: (tx: SqlExecutor) => Promise<T>) =>
+    role === "anon" ? withAnonDb(query) : withTenantDb(actor, query);
+  const directory = (fn: string) => execute(async tx => (await tx.query<{
+    d: { total: number; rows: { name: string; source?: string }[] }
+  }>(`select public.${fn}('',1) d`)).rows[0].d);
+  const grant = () => pg.exec(`insert into public.source_rights
+    (source,field_group,can_renter_display,evidence_ref)
+    values ('housingfeed','identity',true,'Directory test permission')
+    on conflict (source,field_group) do update set can_renter_display=true,expires_at=null`);
+  const assertVisible = async (visible: boolean) => {
+    for (const fn of ["community_directory", "apartment_directory"]) {
+      const result = await directory(fn);
+      expect(result.rows.filter(r => ["Provider Grove", "Provider Temporary"].includes(r.name))
+        .map(r => r.name)).toEqual(visible ? ["Provider Grove", "Provider Temporary"] : []);
+      expect(result.total).toBe(fn === "community_directory" ? (visible ? 2 : 0) : (visible ? 3 : 2));
+      if (fn === "apartment_directory") {
+        expect(result.rows.find(r => r.name === "Fact Grove")?.source).toBe("independent");
+        if (!visible) {
+          expect(result.rows.every(r => r.source === "independent")).toBe(true);
+          expect(result.rows.some(r => r.name === "Provider Duplicate")).toBe(true);
+        }
+      }
+    }
+  };
+  try {
+    await assertVisible(true);
+    // Other uses, sources and field groups cannot substitute for this permission.
+    await pg.exec(`insert into public.source_rights(source,field_group,can_renter_display,evidence_ref)
+      values ('rentcast','identity',true,'Unrelated test permission'),
+             ('housingfeed','pricing',true,'Unrelated test permission');
+      update public.source_rights set can_renter_display=false,can_store=true,
+        can_locator_view=true,can_ai_match=true
+      where source='housingfeed' and field_group='identity'`);
+    await assertVisible(false);
+    await grant();
+    await assertVisible(true);
+    await pg.exec(`update public.source_rights set expires_at=statement_timestamp()
+      where source='housingfeed' and field_group='identity'`);
+    await assertVisible(false);
+    await grant();
+    await pg.exec("delete from public.source_rights where source='housingfeed' and field_group='identity'");
+    await assertVisible(false);
+  } finally {
+    await pg.exec(`delete from public.source_rights where
+      (source='rentcast' and field_group='identity') or (source='housingfeed' and field_group='pricing')`);
+    await grant();
+  }
+  await assertVisible(true);
 });
 it("requires current explicit partner evidence and hides modified or withdrawn facts",async()=>{
   const pg=await getPgDatabase();

@@ -152,7 +152,9 @@ it("protects the shared budget, stages 500 without publishing, groups by street 
   expect((await review({housingfeed:true})).rows[0].leads).toHaveLength(4);
   const directory = (term="") => withAnonDb(async t =>
     (await t.query<{d:any}>("select public.community_directory($1,1) d",[term])).rows[0].d);
-  await pg.exec(`update intake.providers set process_ok=true,display_ok=true,
+  await pg.exec(`insert into public.source_rights(source,field_group,can_renter_display,evidence_ref)
+    values ('housingfeed','identity',true,'Directory test permission');
+    update intake.providers set process_ok=true,display_ok=true,
     approved_fields=array['property_name','street','city','zip'],expires_at=now()+interval '1 day'
     where code='housingfeed'`);
   expect((await directory()).total).toBe(0);
