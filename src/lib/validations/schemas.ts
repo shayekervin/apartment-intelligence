@@ -42,6 +42,12 @@ export const forgotPasswordSchema = z.object({
   email: z.string().trim().email("Enter a valid email address").toLowerCase(),
 });
 
+export const newPasswordSchema = z.string().min(8, "Password must be at least 8 characters").max(128)
+  .refine(value => new TextEncoder().encode(value).length <= 72, "Password must be at most 72 bytes");
+export const resetPasswordSchema = z.object({
+  token: z.string().regex(/^[a-f0-9]{64}$/), password: newPasswordSchema,
+}).strict();
+
 export const profileUpdateSchema = z.object({
   fullName: z.string().trim().min(2).max(100),
   businessName: z.string().trim().max(120).optional().nullable(),

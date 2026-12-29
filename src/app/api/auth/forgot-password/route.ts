@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { requestPasswordReset } from "@/lib/auth/service";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { forgotPasswordSchema } from "@/lib/validations/schemas";
@@ -23,15 +23,11 @@ export async function POST(request: Request) {
       );
     }
 
-    const result = await requestPasswordReset(parsed.data.email);
-    return NextResponse.json({
-      ok: true,
-      mode: result.mode,
-      message:
-        result.mode === "supabase"
-          ? "If an account exists for that email, a password reset link has been dispatched via Supabase Auth."
-          : "Reset token recorded in local auth store. Configure NEXT_PUBLIC_SUPABASE_URL & SMTP in .env.local for automated email delivery.",
+    after(async () => {
+      try { await requestPasswordReset(parsed.data.email); }
+      catch { console.warn("Password reset delivery could not be completed."); }
     });
+    return NextResponse.json({ ok: true, message: "If an account exists for that email, a password reset link will be sent." });
   } catch {
     return NextResponse.json(
       { error: "Unable to process password reset request." },

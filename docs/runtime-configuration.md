@@ -41,3 +41,43 @@ validation. Configure them in the deployment environment to use `/api/intake/syn
 After cron authorization, the route also requires `NEXT_PUBLIC_SUPABASE_URL` and
 `SUPABASE_SERVICE_ROLE_KEY`; it returns `503` if either is missing. These route
 requirements do not make cron or feed settings mandatory for the rest of the app.
+
+## Password reset
+
+Set `NEXT_PUBLIC_APP_URL` to the application's canonical origin (HTTPS in
+production). Reset emails redirect to `${NEXT_PUBLIC_APP_URL}/reset-password`.
+In Supabase Auth URL Configuration, set the Site URL and allowlist that exact
+redirect URL for each intended environment. Enable/configure Auth email delivery
+(custom SMTP for production), and ensure the Reset Password template uses the
+Supabase confirmation link. Supabase Auth controls its recovery-link expiration.
+
+The request endpoint schedules account lookup and delivery with Next.js `after()`;
+valid known and unknown emails receive the same success body/status before that
+work starts. Delivery errors are logged without addresses, tokens, or provider
+response bodies. This removes account-dependent work from response latency; it
+does not promise identical network timing.
+
+Background Supabase requests use a stateless implicit-flow client because a
+post-response callback cannot set PKCE verifier cookies. The page handles
+recovery-session fragments and PASSWORD_RECOVERY events. It also supports PKCE
+`code` links when the browser already holds the corresponding verifier (open
+those links in the initiating browser). Links without a valid recovery session
+or code are rejected; an unrelated existing session alone does not enable the form.
+
+In local database mode, 32 random bytes form the reset capability. Only its
+SHA-256 hash is stored in `auth.users.reset_token`, with a one-hour expiry.
+A single conditional UPDATE replaces the bcrypt password hash and clears both
+reset fields, preventing concurrent or subsequent reuse. Requesting a new link
+replaces the old one. Local links carry the token in a URL fragment to avoid
+server access logs. Legacy plaintext reset tokens are not accepted.
+
+Local-mode delivery requires `RESEND_API_KEY` and a verified `RESEND_FROM_EMAIL`
+for production. Configure these for Vercel **Production**, not only Preview.
+Without Resend, non-production logs the link server-side for development;
+production logs only an unconfigured-delivery warning and sends nothing while
+still returning generic success. Production local-mode reset is unusable until
+email delivery is configured. Supabase mode uses Supabase Auth email delivery,
+not Resend configured in this application.
+
+Before release, manually exercise Supabase recovery-email and PKCE links,
+including expired/reused links, and local-mode Resend delivery in preview.
