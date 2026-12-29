@@ -712,7 +712,7 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
     const deal={tour_id:tour.id,client_id:client.id,property_id:prop.id,monthly_rent:1800,referral_type:"ESCORT" as const};
     await expect(createCommissionRecord(agent,agentA.profile.id,deal)).rejects.toThrow(/completed tour/);
     await updateTourRecord(agent,tour.id,{status:"COMPLETED"});
-    expect((await getClientProfileBundle(agent,client.id))?.client.status).toBe("Searching");
+    expect((await getClientProfileBundle(agent,client.id))?.client.status).toBe("Tour Scheduled");
     await expect(createCommissionRecord(agent,agentA.profile.id,{...deal,property_id:crypto.randomUUID()})).rejects.toThrow(/completed tour/);
     await expect(createCommissionRecord(agentB.authUserId,agentB.profile.id,deal)).rejects.toThrow();
 

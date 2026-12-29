@@ -296,7 +296,7 @@ export function evaluateDeterministicMatches(
     }
 
     // 7. Pet requirements (0..5)
-    if (criteria.pet_requirements) {
+    if (criteria.pet_requirements && !/\b(no\s+pets?|none|pet[- ]?free)\b/i.test(criteria.pet_requirements)) {
       const petReq = criteria.pet_requirements.toLowerCase();
       const petPolicy = (property.pet_policy || "").toLowerCase();
       if (!petPolicy) {
