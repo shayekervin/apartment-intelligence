@@ -392,6 +392,9 @@ export async function requireAgentSession(): Promise<{
   return session;
 }
 
+export const DEFAULT_TREC_CONSUMER_PROTECTION_URL =
+  "https://www.trec.texas.gov/sites/default/files/pdf-forms/CN%201-5_0.pdf";
+
 export async function updateAgentProfile(
   authUserId: string,
   updates: {
@@ -411,6 +414,9 @@ export async function updateAgentProfile(
   if (!desiredSlug) {
     throw new Error("Agent slug cannot be empty.");
   }
+  const consumerProtectionUrl =
+    updates.consumerProtectionUrl?.trim() ||
+    DEFAULT_TREC_CONSUMER_PROTECTION_URL;
 
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
@@ -444,9 +450,7 @@ export async function updateAgentProfile(
         trec_license_number: updates.trecLicenseNumber?.trim() || null,
         sponsoring_broker_name: updates.sponsoringBrokerName?.trim() || null,
         iabs_url: updates.iabsUrl?.trim() || null,
-        consumer_protection_url:
-          updates.consumerProtectionUrl?.trim() ||
-          "https://www.trec.texas.gov/sites/default/files/pdf-forms/CN%201-5_0.pdf",
+        consumer_protection_url: consumerProtectionUrl,
         ...(updates.marketFocus
           ? { market_focus: updates.marketFocus.trim() }
           : {}),
@@ -487,7 +491,7 @@ export async function updateAgentProfile(
            trec_license_number = $7,
            sponsoring_broker_name = $8,
            iabs_url = $9,
-           consumer_protection_url = COALESCE($10, consumer_protection_url)
+           consumer_protection_url = $10
        WHERE auth_user_id = $11
        RETURNING *`,
       [
@@ -500,7 +504,7 @@ export async function updateAgentProfile(
         updates.trecLicenseNumber?.trim() || null,
         updates.sponsoringBrokerName?.trim() || null,
         updates.iabsUrl?.trim() || null,
-        updates.consumerProtectionUrl?.trim() || null,
+        consumerProtectionUrl,
         authUserId,
       ]
     );

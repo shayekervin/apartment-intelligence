@@ -256,6 +256,8 @@ export function buildRenterConfirmationEmail(input: {
   return { subject, html, text };
 }
 
+export const RESEND_TIMEOUT_MS = 5000;
+
 export async function sendRenterConfirmationEmail(input: {
   agent: PublicAgentProfile;
   renterName: string;
@@ -294,6 +296,7 @@ export async function sendRenterConfirmationEmail(input: {
         html,
         text,
       }),
+      signal: AbortSignal.timeout(RESEND_TIMEOUT_MS),
     });
 
     if (!res.ok) {
@@ -312,6 +315,17 @@ export async function sendRenterConfirmationEmail(input: {
       id: data.id,
     };
   } catch (err) {
+    const errName =
+      err && typeof err === "object" && "name" in err
+        ? String((err as { name: unknown }).name)
+        : "";
+    if (errName === "TimeoutError" || errName === "AbortError") {
+      return {
+        sent: false,
+        provider: "error",
+        error: `Resend request timed out after ${RESEND_TIMEOUT_MS}ms`,
+      };
+    }
     return {
       sent: false,
       provider: "error",

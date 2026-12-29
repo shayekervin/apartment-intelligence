@@ -415,10 +415,13 @@ export async function getClientProfileBundle(
         mismatch_reasons: string[];
         verification_status: string;
       }>(
-        `SELECT m.id, m.property_id, p.property_name, p.city, p.neighborhood,
+        `SELECT m.id, m.property_id,
+                COALESCE(p.property_name, 'Apartment Community') AS property_name,
+                COALESCE(p.city, 'DFW') AS city,
+                p.neighborhood,
                 m.match_score, m.match_explanation, m.mismatch_reasons, m.verification_status
          FROM public.matches m
-         JOIN public.properties p ON p.id = m.property_id
+         LEFT JOIN public.properties p ON p.id = m.property_id
          WHERE m.search_id = $1
          ORDER BY m.match_score DESC`,
         [s.id]
@@ -442,7 +445,7 @@ export async function getClientProfileBundle(
     const toursRes = await tx.query<TourRecord>(
       `SELECT tr.*, p.property_name
        FROM public.tours tr
-       JOIN public.properties p ON p.id = tr.property_id
+       LEFT JOIN public.properties p ON p.id = tr.property_id
        WHERE tr.client_id = $1
        ORDER BY tr.scheduled_at DESC`,
       [clientId]
@@ -1287,8 +1290,8 @@ export async function listTours(authUserId: string): Promise<TourRecord[]> {
     const res = await tx.query<TourRecord>(
       `SELECT tr.*, c.full_name AS client_name, p.property_name
        FROM public.tours tr
-       JOIN public.clients c ON c.id = tr.client_id
-       JOIN public.properties p ON p.id = tr.property_id
+       LEFT JOIN public.clients c ON c.id = tr.client_id
+       LEFT JOIN public.properties p ON p.id = tr.property_id
        ORDER BY tr.scheduled_at ASC`
     );
     return res.rows;

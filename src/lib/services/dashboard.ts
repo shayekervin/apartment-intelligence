@@ -620,8 +620,8 @@ export async function getDashboardOverview(
       tx.query<TourRecord>(`
         SELECT tr.*, c.full_name AS client_name, p.property_name
         FROM public.tours tr
-        JOIN public.clients c ON c.id = tr.client_id
-        JOIN public.properties p ON p.id = tr.property_id
+        LEFT JOIN public.clients c ON c.id = tr.client_id
+        LEFT JOIN public.properties p ON p.id = tr.property_id
         WHERE tr.status IN ('REQUESTED', 'CONFIRMED')
         ORDER BY tr.scheduled_at ASC
         LIMIT 5
@@ -653,10 +653,12 @@ export async function getDashboardOverview(
         `SELECT * FROM public.property_sources ORDER BY last_checked_at DESC`
       ),
       tx.query<PropertyActivityItem>(`
-        SELECT ps.id, ps.property_id, p.property_name, p.city,
+        SELECT ps.id, ps.property_id,
+               COALESCE(p.property_name, 'DFW Community') AS property_name,
+               COALESCE(p.city, 'DFW') AS city,
                ps.source_name, ps.source_type, ps.verification_status, ps.last_checked_at
         FROM public.property_sources ps
-        JOIN public.properties p ON p.id = ps.property_id
+        LEFT JOIN public.properties p ON p.id = ps.property_id
         ORDER BY ps.last_checked_at DESC
         LIMIT 5
       `),
