@@ -1,9 +1,19 @@
 import { NextResponse } from "next/server";
 import { getPublicAgentBySlug } from "@/lib/auth/service";
+import { toSafeErrorMessage } from "@/lib/security/api-errors";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { capturePublicConciergeLead } from "@/lib/services/concierge";
 import { sendRenterConfirmationEmail } from "@/lib/services/email";
 import { conciergeLeadCaptureSchema } from "@/lib/validations/schemas";
+
+const CONCIERGE_LEAD_KNOWN_ERRORS = [
+  "Explicit renter consent is required before saving personal data.",
+  "Renter full name and email are required.",
+  "Apartment locator profile not found.",
+  "Choose up to three different communities.",
+  "Choose a valid tour date of today or later.",
+  "Inventory changed. Refresh your search or clear your selections.",
+] as const;
 
 export async function POST(
   request: Request,
@@ -76,8 +86,11 @@ export async function POST(
       { status: 201 },
     );
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Unable to submit inquiry.";
+    const message = toSafeErrorMessage(
+      err,
+      "Unable to submit inquiry.",
+      CONCIERGE_LEAD_KNOWN_ERRORS
+    );
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

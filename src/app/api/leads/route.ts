@@ -4,6 +4,11 @@ import { getCurrentAgentSession } from "@/lib/auth/service";
 import { listLeads, updateLeadStatus } from "@/lib/services/crm";
 import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
 import { PRIVATE_NO_STORE_HEADERS } from "@/lib/security/headers";
+import { toSafeErrorMessage } from "@/lib/security/api-errors";
+
+const LEAD_PATCH_KNOWN_ERRORS = [
+  "Unable to read the existing record. Please try again.",
+] as const;
 
 const leadPatchSchema = z.object({
   id: z.string().uuid(),
@@ -50,8 +55,11 @@ export async function PATCH(request: Request) {
     const writeErrorResponse = supabaseWriteErrorResponse(err);
     if (writeErrorResponse) return writeErrorResponse;
 
-    const message =
-      err instanceof Error ? err.message : "Failed to update lead.";
+    const message = toSafeErrorMessage(
+      err,
+      "Failed to update lead.",
+      LEAD_PATCH_KNOWN_ERRORS
+    );
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

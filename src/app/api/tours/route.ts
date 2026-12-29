@@ -9,6 +9,21 @@ import { tourCreateSchema, tourUpdateSchema } from "@/lib/validations/schemas";
 import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
 import { SupabaseWriteError } from "@/lib/supabase/write-error";
 import { PRIVATE_NO_STORE_HEADERS } from "@/lib/security/headers";
+import { toSafeErrorMessage } from "@/lib/security/api-errors";
+
+const TOUR_POST_KNOWN_ERRORS = [
+  "Client not found.",
+  "Choose a date and time in Central time.",
+  "Choose another time. This Central time is invalid or occurs twice.",
+] as const;
+
+const TOUR_PATCH_KNOWN_ERRORS = [
+  "Choose a time to confirm this tour.",
+  "Confirm the new appointment time.",
+  "Choose a date and time in Central time.",
+  "Choose another time. This Central time is invalid or occurs twice.",
+  "Unable to read the existing record. Please try again.",
+] as const;
 
 export async function GET() {
   const session = await getCurrentAgentSession();
@@ -47,8 +62,11 @@ export async function POST(request: Request) {
     const writeErrorResponse = supabaseWriteErrorResponse(err);
     if (writeErrorResponse) return writeErrorResponse;
 
-    const message =
-      err instanceof Error ? err.message : "Failed to schedule tour.";
+    const message = toSafeErrorMessage(
+      err,
+      "Failed to schedule tour.",
+      TOUR_POST_KNOWN_ERRORS
+    );
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }
@@ -78,8 +96,11 @@ export async function PATCH(request: Request) {
     const writeErrorResponse = supabaseWriteErrorResponse(err);
     if (writeErrorResponse) return writeErrorResponse;
 
-    const message =
-      err instanceof Error ? err.message : "Failed to update tour.";
+    const message = toSafeErrorMessage(
+      err,
+      "Failed to update tour.",
+      TOUR_PATCH_KNOWN_ERRORS
+    );
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

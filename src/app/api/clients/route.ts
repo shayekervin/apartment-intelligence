@@ -4,6 +4,7 @@ import { createClientRecord, listClients } from "@/lib/services/crm";
 import { clientCreateSchema } from "@/lib/validations/schemas";
 import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
 import { PRIVATE_NO_STORE_HEADERS } from "@/lib/security/headers";
+import { toSafeErrorMessage } from "@/lib/security/api-errors";
 
 export async function GET(request: Request) {
   const session = await getCurrentAgentSession();
@@ -50,8 +51,7 @@ export async function POST(request: Request) {
     const writeErrorResponse = supabaseWriteErrorResponse(err);
     if (writeErrorResponse) return writeErrorResponse;
 
-    const message =
-      err instanceof Error ? err.message : "Failed to create client.";
+    const message = toSafeErrorMessage(err, "Failed to create client.");
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

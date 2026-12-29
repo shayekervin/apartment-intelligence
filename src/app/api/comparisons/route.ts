@@ -6,6 +6,12 @@ import {
 } from "@/lib/services/comparisons";
 import { comparisonCreateSchema } from "@/lib/validations/schemas";
 import { PRIVATE_NO_STORE_HEADERS } from "@/lib/security/headers";
+import { toSafeErrorMessage } from "@/lib/security/api-errors";
+
+const COMPARISON_POST_KNOWN_ERRORS = [
+  "Client not found.",
+  "None of the selected properties could be found.",
+] as const;
 
 export async function GET() {
   const session = await getCurrentAgentSession();
@@ -54,8 +60,11 @@ export async function POST(request: Request) {
     );
     return NextResponse.json({ comparison: report }, { status: 201 });
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to create comparison report.";
+    const message = toSafeErrorMessage(
+      err,
+      "Failed to create comparison report.",
+      COMPARISON_POST_KNOWN_ERRORS
+    );
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

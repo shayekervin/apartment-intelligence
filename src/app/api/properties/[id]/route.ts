@@ -11,6 +11,7 @@ import {
   requireIntakeAdmin,
 } from "@/lib/auth/intake-admin";
 import { PRIVATE_NO_STORE_HEADERS } from "@/lib/security/headers";
+import { toSafeErrorMessage } from "@/lib/security/api-errors";
 
 export async function GET(
   _request: Request,
@@ -69,8 +70,7 @@ export async function PATCH(
     const writeErrorResponse = supabaseWriteErrorResponse(err);
     if (writeErrorResponse) return writeErrorResponse;
 
-    const message =
-      err instanceof Error ? err.message : "Failed to update property.";
+    const message = toSafeErrorMessage(err, "Failed to update property.");
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

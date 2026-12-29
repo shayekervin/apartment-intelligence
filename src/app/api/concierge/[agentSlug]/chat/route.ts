@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { toSafeErrorMessage } from "@/lib/security/api-errors";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { runPublicConciergeTurn } from "@/lib/services/concierge";
 import { renterMatches, renterChoice } from "@/lib/services/renter-choices";
@@ -7,6 +8,10 @@ import {
   conciergeChatSchema,
   extractedPreferencesSchema,
 } from "@/lib/validations/schemas";
+
+const CONCIERGE_CHAT_KNOWN_ERRORS = [
+  "Apartment locator profile not found.",
+] as const;
 
 export async function POST(
   request: Request,
@@ -71,8 +76,11 @@ export async function POST(
       matches: result.matches.map(renterChoice),
     });
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Concierge search unavailable.";
+    const message = toSafeErrorMessage(
+      err,
+      "Concierge search unavailable.",
+      CONCIERGE_CHAT_KNOWN_ERRORS
+    );
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

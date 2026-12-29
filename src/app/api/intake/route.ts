@@ -63,17 +63,23 @@ const requestSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("report"),
     group: z.enum(["city", "zip", "neighborhood"]),
-    area: z.string(),
-    issue: z.string(),
-    provider: z.string(),
+    area: z.string().max(120),
+    issue: z.string().max(64),
+    provider: z.string().max(64),
     offset: z.number().int().nonnegative(),
     search: z.string().max(100),
   }),
 ]);
 export async function POST(request: Request) {
   const origin = request.headers.get("origin");
-  if (!origin || new URL(origin).host !== request.headers.get("host"))
-    return denied();
+  if (!origin) return denied();
+  let originHost: string;
+  try {
+    originHost = new URL(origin).host;
+  } catch {
+    return Response.json({ error: "Invalid origin header." }, { status: 400 });
+  }
+  if (originHost !== request.headers.get("host")) return denied();
   if (!(await getCurrentAgentSession()))
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   // Intake review goes through the server-side intake-admin boundary.

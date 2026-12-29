@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getCurrentAgentSession } from "@/lib/auth/service";
 import { draftClientFollowUp } from "@/lib/services/ai-locator";
 import { getClientProfileBundle } from "@/lib/services/crm";
+import { toSafeErrorMessage } from "@/lib/security/api-errors";
 
 const followUpSchema = z.object({
   clientId: z.string().uuid(),
@@ -47,8 +48,7 @@ export async function POST(request: Request) {
     );
     return NextResponse.json(result);
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to draft follow-up.";
+    const message = toSafeErrorMessage(err, "Failed to draft follow-up.");
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }
