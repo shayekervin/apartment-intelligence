@@ -1,13 +1,11 @@
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
-import { requireEnvironmentValue } from "../env.mjs";
+import { requireLocalAuthJwtSecret } from "../env.mjs";
 
 export const SESSION_COOKIE_NAME = "pai_session";
 
 function getJwtSecret(): Uint8Array {
-  return new TextEncoder().encode(
-    requireEnvironmentValue("LOCAL_AUTH_JWT_SECRET")
-  );
+  return new TextEncoder().encode(requireLocalAuthJwtSecret());
 }
 
 export interface SessionClaims {
@@ -32,7 +30,9 @@ export async function verifySessionToken(
   token: string
 ): Promise<SessionClaims | null> {
   try {
-    const { payload } = await jwtVerify(token, getJwtSecret());
+    const { payload } = await jwtVerify(token, getJwtSecret(), {
+      algorithms: ["HS256"],
+    });
     if (!payload.sub || typeof payload.email !== "string") {
       return null;
     }

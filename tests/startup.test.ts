@@ -14,6 +14,10 @@ describe("required startup configuration", () => {
   it("exits before startup completes when the signing key is missing", () => {
     const env: NodeJS.ProcessEnv = { ...process.env, NEXT_RUNTIME: "nodejs", PAI_DB_URI: "memory://" };
     delete env.LOCAL_AUTH_JWT_SECRET;
+    delete env.NEXT_PUBLIC_SUPABASE_URL;
+    delete env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    delete env.PAI_TEST_DB_URI;
+    delete env.PAI_ISOLATED_PREVIEW;
     const result = spawnSync(process.execPath, [
       "--eval",
       'import("./next.config.mjs").then(() => console.log("STARTED"))',
@@ -27,6 +31,57 @@ describe("required startup configuration", () => {
   it.each([undefined, "", " \t\n "])("rejects an absent or blank key (%s)", (value) => {
     expect(() => validateServerEnvironment({ LOCAL_AUTH_JWT_SECRET: value, PAI_DB_URI: "memory://" }))
       .toThrow("LOCAL_AUTH_JWT_SECRET");
+  });
+
+  it.each(["x", "a".repeat(31), `  ${"a".repeat(31)}  `])(
+    "rejects a short LOCAL_AUTH_JWT_SECRET in local mode and isolated preview (%j)",
+    (value) => {
+      expect(() => validateServerEnvironment({ LOCAL_AUTH_JWT_SECRET: value, PAI_DB_URI: "memory://" }))
+        .toThrow("at least 32 characters");
+      expect(() => validateServerEnvironment({
+        LOCAL_AUTH_JWT_SECRET: value,
+        VERCEL_ENV: "preview",
+        PAI_ISOLATED_PREVIEW: "1",
+        PAI_DB_URI: "memory://",
+      })).toThrow("at least 32 characters");
+    }
+  );
+
+  it("accepts a 32-character LOCAL_AUTH_JWT_SECRET in local mode and isolated preview", () => {
+    const minSecret = "a".repeat(32);
+    expect(() => validateServerEnvironment({ LOCAL_AUTH_JWT_SECRET: minSecret, PAI_DB_URI: "memory://" }))
+      .not.toThrow();
+    expect(() => validateServerEnvironment({
+      LOCAL_AUTH_JWT_SECRET: minSecret,
+      VERCEL_ENV: "preview",
+      PAI_ISOLATED_PREVIEW: "1",
+      PAI_DB_URI: "memory://",
+    })).not.toThrow();
+  });
+
+  it("allows missing or blank LOCAL_AUTH_JWT_SECRET in Supabase cloud mode", () => {
+    for (const value of [undefined, "", " \t\n "]) {
+      expect(() => validateServerEnvironment({
+        LOCAL_AUTH_JWT_SECRET: value,
+        NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-anon",
+      })).not.toThrow();
+    }
+    expect(() => validateServerEnvironment({
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-anon",
+    })).toThrow("NEXT_PUBLIC_SUPABASE_URL");
+    expect(() => validateServerEnvironment({
+      NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
+    })).toThrow("NEXT_PUBLIC_SUPABASE_ANON_KEY");
+  });
+
+  it("still requires LOCAL_AUTH_JWT_SECRET in test mode when PAI_TEST_DB_URI overrides Supabase", () => {
+    expect(() => validateServerEnvironment({
+      NODE_ENV: "test",
+      PAI_TEST_DB_URI: "memory://",
+      NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-anon",
+    })).toThrow("LOCAL_AUTH_JWT_SECRET");
   });
 
   it("rejects a missing database location through the startup hook", async () => {
@@ -73,6 +128,15 @@ describe("required startup configuration", () => {
     vi.stubEnv("NODE_ENV", mode);
     vi.stubEnv("LOCAL_AUTH_JWT_SECRET", " \t ");
     await expect(signSessionToken(claims)).rejects.toThrow("LOCAL_AUTH_JWT_SECRET");
+  });
+
+  it("rejects signing and verification with a short secret", async () => {
+    vi.stubEnv("LOCAL_AUTH_JWT_SECRET", secret);
+    const token = await signSessionToken(claims);
+
+    vi.stubEnv("LOCAL_AUTH_JWT_SECRET", "a".repeat(31));
+    await expect(signSessionToken(claims)).rejects.toThrow("at least 32 characters");
+    await expect(verifySessionToken(token)).resolves.toBeNull();
   });
 
   it("still signs and verifies legitimate sessions with the configured key", async () => {

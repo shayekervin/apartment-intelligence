@@ -4,13 +4,20 @@ import {
   updateAgentProfile,
 } from "@/lib/auth/service";
 import { profileUpdateSchema } from "@/lib/validations/schemas";
+import { PRIVATE_NO_STORE_HEADERS } from "@/lib/security/headers";
 
 export async function GET() {
   const session = await getCurrentAgentSession();
   if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401, headers: PRIVATE_NO_STORE_HEADERS }
+    );
   }
-  return NextResponse.json({ profile: session.profile });
+  return NextResponse.json(
+    { profile: session.profile },
+    { headers: PRIVATE_NO_STORE_HEADERS }
+  );
 }
 
 export async function PATCH(request: Request) {

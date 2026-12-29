@@ -8,6 +8,7 @@ import {
 import { clientUpdateSchema } from "@/lib/validations/schemas";
 import type { ClientStatus } from "@/types/domain";
 import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
+import { PRIVATE_NO_STORE_HEADERS } from "@/lib/security/headers";
 
 export async function GET(
   _request: Request,
@@ -15,14 +16,20 @@ export async function GET(
 ) {
   const session = await getCurrentAgentSession();
   if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401, headers: PRIVATE_NO_STORE_HEADERS }
+    );
   }
   const { id } = await context.params;
   const bundle = await getClientProfileBundle(session.authUserId, id);
   if (!bundle) {
-    return NextResponse.json({ error: "Client not found." }, { status: 404 });
+    return NextResponse.json(
+      { error: "Client not found." },
+      { status: 404, headers: PRIVATE_NO_STORE_HEADERS }
+    );
   }
-  return NextResponse.json(bundle);
+  return NextResponse.json(bundle, { headers: PRIVATE_NO_STORE_HEADERS });
 }
 
 export async function PATCH(

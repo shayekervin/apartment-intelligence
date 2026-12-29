@@ -8,6 +8,7 @@ import {
 } from "@/lib/services/crm";
 import { taskCreateSchema } from "@/lib/validations/schemas";
 import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
+import { PRIVATE_NO_STORE_HEADERS } from "@/lib/security/headers";
 
 const taskPatchSchema = z.object({
   id: z.string().uuid(),
@@ -17,10 +18,13 @@ const taskPatchSchema = z.object({
 export async function GET() {
   const session = await getCurrentAgentSession();
   if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401, headers: PRIVATE_NO_STORE_HEADERS }
+    );
   }
   const tasks = await listTasks(session.authUserId);
-  return NextResponse.json({ tasks });
+  return NextResponse.json({ tasks }, { headers: PRIVATE_NO_STORE_HEADERS });
 }
 
 export async function POST(request: Request) {

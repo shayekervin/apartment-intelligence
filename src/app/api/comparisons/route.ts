@@ -5,14 +5,21 @@ import {
   listAgentComparisons,
 } from "@/lib/services/comparisons";
 import { comparisonCreateSchema } from "@/lib/validations/schemas";
+import { PRIVATE_NO_STORE_HEADERS } from "@/lib/security/headers";
 
 export async function GET() {
   const session = await getCurrentAgentSession();
   if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401, headers: PRIVATE_NO_STORE_HEADERS }
+    );
   }
   const comparisons = await listAgentComparisons(session.authUserId);
-  return NextResponse.json({ comparisons });
+  return NextResponse.json(
+    { comparisons },
+    { headers: PRIVATE_NO_STORE_HEADERS }
+  );
 }
 
 export async function POST(request: Request) {

@@ -8,14 +8,18 @@ import {
 import { tourCreateSchema, tourUpdateSchema } from "@/lib/validations/schemas";
 import { supabaseWriteErrorResponse } from "@/lib/supabase/write-error-response";
 import { SupabaseWriteError } from "@/lib/supabase/write-error";
+import { PRIVATE_NO_STORE_HEADERS } from "@/lib/security/headers";
 
 export async function GET() {
   const session = await getCurrentAgentSession();
   if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401, headers: PRIVATE_NO_STORE_HEADERS }
+    );
   }
   const tours = await listTours(session.authUserId);
-  return NextResponse.json({ tours });
+  return NextResponse.json({ tours }, { headers: PRIVATE_NO_STORE_HEADERS });
 }
 
 export async function POST(request: Request) {
