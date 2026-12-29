@@ -355,7 +355,7 @@ The “structured JSON” description in `AGENTS.md:19` should not be read as mo
 | `tests/startup.test.ts:13` | Startup/local/cloud configuration and isolation checks. Does not validate deployed secrets or exercise a live model eval corpus. |
 | `tests/intake.test.ts:60`; `tests/source-rights.test.ts:74`; `tests/rights-integration.test.ts:39`; `tests/shared-private-rls.test.ts:204` | Provider intake, rights, scoped views and database privilege/tenant boundaries around inventory. |
 | `tests/directory-publication.test.ts:35`; `tests/fact-observation.test.ts:47`; `tests/property-address.test.ts:82`; `tests/property-match-proposals.test.ts:47` | Publication eligibility, immutable observation relationships, address identity and human-review proposals. These are upstream inventory tests, not renter-text extraction evaluations. |
-| `tests/housingfeed.test.ts:5`; `tests/rentcast-bulk.test.ts:31`; `tests/rentcast-probe.test.ts:13`; `tests/tour-time.test.ts:10` | Provider quota/request controls and date handling; relevant surrounding workflow regression coverage. |
+| `tests/rentcast-bulk.test.ts:31`; `tests/rentcast-bulk-route.test.ts`; `tests/rentcast-probe.test.ts`; `tests/tour-time.test.ts:10` | Provider quota/request controls and date handling; relevant surrounding workflow regression coverage. |
 | `scripts/enrichment/publication-review.test.mjs:6` | Node test runner exercises publication-review behavior, including strict evidence handling and idempotence. |
 
 ### Fixtures and gaps

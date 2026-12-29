@@ -45,7 +45,7 @@ Project Apartment Intelligence connects two experiences on one grounded PostgreS
    ```
    Open `http://localhost:3000`. The database migrations and clearly labeled `[DEMO SEED]` Dallas–Fort Worth apartment records initialize automatically on first boot.
 
-   Demo data comes from the SQL migrations, including `supabase/migrations/0003_seed_demo_dfw_properties.sql` (properties, floor plans, sources, and pricing) and `0006_trec_compliance_and_locator_commissions.sql` (demo commission records). The embedded database initializer applies pending migrations automatically; `pnpm db:migrate` uses the same runner when `PAI_DB_URI` is set in its environment. For Supabase, apply these files through the normal migration workflow. No separate `db:seed` command is needed.
+   Demo data comes from the SQL migrations, including `supabase/migrations/0003_seed_demo_dfw_properties.sql` (properties, floor plans, sources, and pricing) and `0006_trec_compliance_and_locator_commissions.sql` (demo `property_locator_notes` commission intel). The embedded database initializer applies pending migrations automatically; `pnpm db:migrate` uses the same runner when `PAI_DB_URI` is set in its environment. For Supabase, apply these files through the normal migration workflow. No separate `db:seed` command is needed.
 
 4. **Run automated integration & security tests:**
    ```bash
