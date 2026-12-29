@@ -16,6 +16,9 @@ import {
   setLocalSessionCookie,
 } from "./session";
 
+// Fixed valid cost-10 hash, matching local registration's bcrypt work factor.
+const DUMMY_LOGIN_HASH = "$2a$10$OCZe6OEf61YcCwviYM9lzu36Gm.5jxGYBltpXKwR/Mx9A8oFnk/ri";
+
 async function generateUniqueAgentSlug(
   desiredBase: string,
   checkExists: (candidate: string) => Promise<boolean>
@@ -99,27 +102,23 @@ export async function registerAgentAccount(
       }
     }
 
-    // Fetch public profile columns via RPC to return created slug cleanly even prior to email confirmation
-    const { data: publicRows } = await supabase.rpc("get_public_agent_by_slug", {
-      p_slug: desiredSlug || slugify(input.fullName),
-    });
-    const pub = Array.isArray(publicRows) ? publicRows[0] : null;
+    // Provisional signup response: never resolve another locator by requested slug.
     const nowIso = new Date().toISOString();
 
     return {
       authUserId: data.user.id,
       requiresEmailConfirmation: !data.session,
       profile: {
-        id: pub?.id || data.user.id,
+        id: data.user.id,
         auth_user_id: data.user.id,
-        full_name: pub?.full_name || input.fullName.trim(),
+        full_name: input.fullName.trim(),
         email: normalizedEmail,
-        phone: pub?.phone ?? (input.phone?.trim() || null),
-        agent_slug: pub?.agent_slug || desiredSlug || "locator",
-        business_name: pub?.business_name ?? (input.businessName?.trim() || null),
+        phone: input.phone?.trim() || null,
+        agent_slug: desiredSlug || "locator",
+        business_name: input.businessName?.trim() || null,
         profile_image: null,
-        bio: pub?.bio ?? null,
-        market_focus: pub?.market_focus || "Dallas–Fort Worth, TX",
+        bio: null,
+        market_focus: "Dallas–Fort Worth, TX",
         created_at: nowIso,
         updated_at: nowIso,
       },
@@ -129,55 +128,67 @@ export async function registerAgentAccount(
   // Embedded persistent PostgreSQL mode with bcrypt + RLS enforcement
   const passwordHash = await bcrypt.hash(input.password, 10);
 
-  const authUserId = await withSystemAuthDb(async (tx) => {
-    const existing = await tx.query<{ id: string }>(
-      "SELECT id FROM auth.users WHERE email = $1 LIMIT 1",
-      [normalizedEmail]
-    );
-    if (existing.rows.length > 0) {
-      throw new Error("An account with this email address already exists.");
-    }
-
-    const inserted = await tx.query<{ id: string }>(
-      `INSERT INTO auth.users (email, encrypted_password, raw_user_meta_data)
-       VALUES ($1, $2, $3::jsonb)
-       RETURNING id`,
-      [normalizedEmail, passwordHash, JSON.stringify({})]
-    );
-    return inserted.rows[0].id;
-  });
-
-  const uniqueSlug = await withSystemAuthDb(async (tx) => {
-    return generateUniqueAgentSlug(
-      input.agentSlug || input.businessName || input.fullName,
-      async (candidate) => {
-        const found = await tx.query<{ id: string }>(
-          "SELECT id FROM public.profiles WHERE agent_slug = $1 LIMIT 1",
-          [candidate]
+  let registration: { authUserId: string; profile: AgentProfile } | undefined;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      registration = await withSystemAuthDb(async (tx) => {
+        const existing = await tx.query<{ id: string }>(
+          "SELECT id FROM auth.users WHERE email = $1 LIMIT 1",
+          [normalizedEmail]
         );
-        return found.rows.length > 0;
-      }
-    );
-  });
+        if (existing.rows.length > 0) {
+          throw new Error("An account with this email address already exists.");
+        }
 
-  const profile = await withTenantDb(authUserId, async (tx) => {
-    const res = await tx.query<AgentProfile>(
-      `INSERT INTO public.profiles (
-         auth_user_id, full_name, email, phone, agent_slug, business_name, bio
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7)
-       RETURNING *`,
-      [
-        authUserId,
-        input.fullName.trim(),
-        normalizedEmail,
-        input.phone?.trim() || null,
-        uniqueSlug,
-        input.businessName?.trim() || null,
-        "Licensed Dallas–Fort Worth apartment locator helping renters compare verified communities.",
-      ]
-    );
-    return res.rows[0];
-  });
+        const inserted = await tx.query<{ id: string }>(
+          `INSERT INTO auth.users (email, encrypted_password, raw_user_meta_data)
+           VALUES ($1, $2, $3::jsonb)
+           RETURNING id`,
+          [normalizedEmail, passwordHash, JSON.stringify({})]
+        );
+        const authUserId = inserted.rows[0].id;
+        const uniqueSlug = await generateUniqueAgentSlug(
+          input.agentSlug || input.businessName || input.fullName,
+          async (candidate) => {
+            const found = await tx.query<{ id: string }>(
+              "SELECT id FROM public.profiles WHERE agent_slug = $1 LIMIT 1",
+              [candidate]
+            );
+            return found.rows.length > 0;
+          }
+        );
+
+        // Keep the existing tenant/RLS boundary inside the same transaction.
+        await tx.exec("SET LOCAL ROLE authenticated");
+        await tx.query("SELECT set_config('request.jwt.claim.sub', $1, true)", [authUserId]);
+        const res = await tx.query<AgentProfile>(
+          `INSERT INTO public.profiles (
+             auth_user_id, full_name, email, phone, agent_slug, business_name, bio
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+           RETURNING *`,
+          [
+            authUserId,
+            input.fullName.trim(),
+            normalizedEmail,
+            input.phone?.trim() || null,
+            uniqueSlug,
+            input.businessName?.trim() || null,
+            "Licensed Dallas–Fort Worth apartment locator helping renters compare verified communities.",
+          ]
+        );
+        return { authUserId, profile: res.rows[0] };
+
+      });
+      break;
+    } catch (error) {
+      const pgError = error as { code?: string; constraint?: string };
+      if (pgError?.code !== "23505" || pgError.constraint !== "profiles_agent_slug_key") throw error;
+      // Retry only after rollback, so neither an auth user nor a profile survives.
+      if (attempt === 2) throw new Error("Unable to reserve an agent slug. Please try again.");
+    }
+  }
+  if (!registration) throw new Error("Unable to register account.");
+  const { authUserId, profile } = registration;
 
   if (!options?.skipCookie) {
     await setLocalSessionCookie({
@@ -254,12 +265,8 @@ export async function authenticateAgent(
     return res.rows[0] ?? null;
   });
 
-  if (!userRow) {
-    throw new Error("Invalid email or password.");
-  }
-
-  const valid = await bcrypt.compare(password, userRow.encrypted_password);
-  if (!valid) {
+  const valid = await bcrypt.compare(password, userRow?.encrypted_password ?? DUMMY_LOGIN_HASH);
+  if (!userRow || !valid) {
     throw new Error("Invalid email or password.");
   }
 
