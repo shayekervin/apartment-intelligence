@@ -1,3 +1,5 @@
+import { getAuthoritativeVerificationDate } from "@/lib/provenance";
+import type { MatchCounts } from "@/types/domain";
 import { computeStretchDelta } from "@/lib/config/budget";
 import type {
   ApartmentMatchResult,
@@ -8,15 +10,21 @@ import { searchProperties } from "./ai-locator";
 
 // Both intake modes and the final consent submission use the same inventory gate.
 export async function renterMatches(criteria: ExtractedSearchCriteria) {
+  return (await renterMatchesWithCounts(criteria)).matches;
+}
+
+export async function renterMatchesWithCounts(criteria: ExtractedSearchCriteria) {
+  const matchCounts: MatchCounts = { evaluated_count: 0, in_budget_count: 0 };
   const cities = criteria.preferred_cities
     .map((c) => c.trim().toLowerCase())
     .filter(Boolean);
-  const candidates = (await searchProperties(criteria)).filter(
+  const candidates = (await searchProperties(criteria, { counts: matchCounts })).filter(
     (p) => !cities.length || cities.includes(p.city.toLowerCase()),
   );
-  return evaluateDeterministicMatches(criteria, candidates)
+  const matches = evaluateDeterministicMatches(criteria, candidates)
     .filter((m) => m.hard_requirement_passed && m.matching_floor_plans.length)
     .slice(0, 5);
+  return { matches, matchCounts };
 }
 
 // Explicit projection prevents contact, evidence and internal scoring fields from
@@ -33,6 +41,7 @@ export function renterChoice(
   return {
     id: m.property_id,
     name: p.property_name,
+    verification_date: getAuthoritativeVerificationDate(p.sources),
     city: p.city,
     address: p.address,
     amenities: p.amenities,

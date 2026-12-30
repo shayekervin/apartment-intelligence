@@ -1,5 +1,7 @@
 "use client";
 
+import type { MatchCounts } from "@/types/domain";
+import { GroundedValue } from "@/components/ui/grounded-value";
 import React, { useState, useRef } from "react";
 import Link from "next/link";
 import {
@@ -362,8 +364,8 @@ function layout(plan: RenterChoice["plans"][number]) {
 }
 
 function Compare({ picks }: { picks: RenterChoice[] }) {
-  const rows: [string, (p: RenterChoice) => string][] = [
-    ["Base rent", (p) => formatCurrency(p.plans[0].rent)],
+  const rows: [string, (p: RenterChoice) => React.ReactNode][] = [
+    ["Base rent", (p) => <GroundedValue value={p.plans[0].rent} verifiedAt={p.verification_date} />],
     ["Layout", (p) => layout(p.plans[0])],
     ["Location", (p) => p.address + ", " + p.city],
     ["Parking", (p) => p.parking || "Confirm with locator"],
@@ -492,9 +494,7 @@ export function RenterChoiceCard({
           </div>
           <div className="flex flex-col items-end gap-1">
             <strong>
-              {plan.rent
-                ? "From " + formatCurrency(plan.rent) + "/mo"
-                : "Check rent"}
+              <GroundedValue value={plan.rent} verifiedAt={p.verification_date} />
             </strong>
             {showStretch && plan.is_stretch && plan.stretch_over_by != null && (
               <Badge variant="amber">
@@ -561,6 +561,7 @@ export function RenterConciergeExperience({
   );
   const [gatePrompt, setGatePrompt] = useState<string | null>(null);
   const [matches, setMatches] = useState<RenterChoice[]>([]);
+  const [matchCounts, setMatchCounts] = useState<MatchCounts | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [tour, setTour] = useState("");
   const [date, setDate] = useState("");
@@ -654,6 +655,7 @@ export function RenterConciergeExperience({
       setShowStretch(defaultShowStretch(data.criteria.budget_soft));
       if (data.gated) {
         setMatches([]);
+        setMatchCounts(null);
         setSelected([]);
         requestTour("");
         setGatePrompt(
@@ -664,6 +666,7 @@ export function RenterConciergeExperience({
       }
       setGatePrompt(null);
       setMatches(data.matches);
+      setMatchCounts(data.matchCounts ?? null);
       const ids = data.matches.map((p: RenterChoice) => p.id);
       setSelected(selected.filter((id) => ids.includes(id)));
       if (!ids.includes(tour)) requestTour("");
@@ -911,6 +914,7 @@ export function RenterConciergeExperience({
                         ? "Which homes stand out?"
                         : "No verified matches yet"}
                     </h1>
+                    {matchCounts && criteria.budget_max !== null && <p className="mt-2 font-semibold" aria-live="polite">{matchCounts.in_budget_count} of {matchCounts.evaluated_count} in your budget</p>}
                     <p className="mt-2 text-brand-slate">
                       {visibleMatches.length
                         ? "Pick up to three to compare and share. Rent shown excludes fees. Your locator can confirm pricing and availability."
@@ -1125,7 +1129,7 @@ export function RenterConciergeExperience({
               )}
             </div>
             <p className="px-2 text-xs leading-5 text-brand-slate">
-              Only current, verified floor plans appear here. You can ask{" "}
+              Only current records with a verification date appear here. You can ask{" "}
               {first} to search for more options even if you don’t pick a home.
             </p>
           </aside>

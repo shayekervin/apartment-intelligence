@@ -1,5 +1,7 @@
 "use client";
 
+import { GroundedValue } from "@/components/ui/grounded-value";
+import { getAuthoritativeVerificationDate } from "@/lib/provenance";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -28,7 +30,7 @@ import {
   VerificationBadge,
 } from "@/components/ui/primitives";
 import { PageHeader, StatusBanner } from "@/components/ui/workspace-primitives";
-import { formatCurrency, formatDateShort, safeExternalUrl } from "@/lib/utils";
+import { formatDateShort, safeExternalUrl } from "@/lib/utils";
 import type {
   PayoutSpeedRating,
   PropertyWithIntelligence,
@@ -362,7 +364,7 @@ export function PropertyDetailStudio({
             <CardHeader>
               <CardTitle>Floor Plans &amp; Recorded Pricing</CardTitle>
               <CardDescription>
-                Estimated base rent ranges from authorized sources (non-guaranteed).
+                Base rent snapshots from authorized sources (non-guaranteed).
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-5">
@@ -402,10 +404,7 @@ export function PropertyDetailStudio({
                             {fp.square_feet ? ` · ${fp.square_feet} sf` : ""}
                           </span>
                           <strong className="tabular-nums text-brand-charcoal">
-                            {formatCurrency(fp.pricing_min)}
-                            {fp.pricing_max && fp.pricing_max !== fp.pricing_min
-                              ? ` – ${formatCurrency(fp.pricing_max)}`
-                              : ""}
+                            <GroundedValue value={fp.pricing_min} max={fp.pricing_max} verifiedAt={getAuthoritativeVerificationDate(property.sources)} />
                           </strong>
                         </div>
                       </div>
@@ -421,7 +420,7 @@ export function PropertyDetailStudio({
                           <th className="px-3 py-2.5">Layout</th>
                           <th className="px-3 py-2.5">Sq Ft</th>
                           <th className="px-3 py-2.5">
-                            Recorded Base Rent (Est.)
+                            Base rent
                           </th>
                           <th className="px-3 py-2.5">Availability</th>
                         </tr>
@@ -442,11 +441,7 @@ export function PropertyDetailStudio({
                               {fp.square_feet ? `${fp.square_feet} sf` : "—"}
                             </td>
                             <td className="px-3 py-2.5 tabular-nums font-semibold text-brand-charcoal">
-                              {formatCurrency(fp.pricing_min)}
-                              {fp.pricing_max &&
-                              fp.pricing_max !== fp.pricing_min
-                                ? ` – ${formatCurrency(fp.pricing_max)}`
-                                : ""}
+                              <GroundedValue value={fp.pricing_min} max={fp.pricing_max} verifiedAt={getAuthoritativeVerificationDate(property.sources)} />
                             </td>
                             <td className="px-3 py-2.5">
                               <Badge

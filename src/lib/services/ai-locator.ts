@@ -1,4 +1,12 @@
 import OpenAI from "openai";
+import {
+  getAuthoritativeVerificationDate,
+  formatGroundedValue,
+  formatVerificationStatus,
+  groundRecordedProse,
+  hasGroundedProse,
+} from "@/lib/provenance";
+import type { MatchCounts } from "@/types/domain";
 import { withAnonDb, withTenantDb } from "@/lib/db";
 import {
   createSupabaseServerClient,
@@ -1377,7 +1385,7 @@ export async function generateFollowUpQuestions(
  */
 export async function searchProperties(
   criteria: ExtractedSearchCriteria,
-  options?: { authUserId?: string }
+  options?: { authUserId?: string; counts?: MatchCounts }
 ): Promise<PropertyWithIntelligence[]> {
   let properties: PropertyWithIntelligence[];
   let allowed: Record<string,string>;
@@ -1398,14 +1406,22 @@ export async function searchProperties(
     ({properties,allowed}=options?.authUserId ? await withTenantDb(options.authUserId,load) : await withAnonDb(load));
   }
   return properties.flatMap(p=>{
-    if(p.is_demo_seed) return process.env.PAI_TEST_DB_URI ? [p] : [];
+    const demo = p.is_demo_seed && Boolean(process.env.PAI_TEST_DB_URI);
+    if (p.is_demo_seed && !demo) return [];
+    // Count eligible communities before budget filtering, scoring, and top-N slicing.
+    const eligiblePlans = p.floor_plans.filter(f => (demo || allowed[f.id] === p.id) &&
+      f.availability_status === "AVAILABLE" && f.pricing_min != null &&
+      (criteria.bedroom_count == null || f.bedrooms === criteria.bedroom_count) &&
+      (criteria.bathroom_count == null || f.bathrooms >= criteria.bathroom_count));
+    const inRequestedCity = !criteria.preferred_cities.length || criteria.preferred_cities.some(c => c.trim().toLowerCase() === p.city.toLowerCase());
+    if (options?.counts && eligiblePlans.length && inRequestedCity && (demo || p.effective_verification_status === "VERIFIED")) {
+      options.counts.evaluated_count++;
+      if (criteria.budget_max != null && eligiblePlans.some(f => f.pricing_min! <= criteria.budget_max!)) options.counts.in_budget_count++;
+    }
+    if (demo) return [p];
     // Keep cost, layout and availability on the same checked floor plan.
     const effectiveBudgetCap = criteria.budget_soft ?? criteria.budget_max;
-    const plans=p.floor_plans.filter(f=>allowed[f.id]===p.id &&
-      f.availability_status==="AVAILABLE" && f.pricing_min!=null &&
-      (criteria.bedroom_count==null || f.bedrooms===criteria.bedroom_count) &&
-      (criteria.bathroom_count==null || f.bathrooms>=criteria.bathroom_count) &&
-      (effectiveBudgetCap==null || f.pricing_min<=effectiveBudgetCap));
+    const plans = eligiblePlans.filter(f => effectiveBudgetCap == null || f.pricing_min! <= effectiveBudgetCap);
     if(!plans.length || p.effective_verification_status!=="VERIFIED") return [];
     return [{...p,floor_plans:plans,min_rent:Math.min(...plans.map(f=>f.pricing_min!)),
       max_rent:Math.max(...plans.map(f=>f.pricing_max??f.pricing_min!)),
@@ -1442,7 +1458,7 @@ export async function explainPropertyMatch(
           content: `Explain why this apartment property does or does not fit the renter's criteria in 2 concise sentences. Return JSON {"explanation": string}.
 STRICT RULES:
 - Use ONLY the provided database fields (floor plans, pricing_min/max, parking_information, amenities, verification_status).
-- NEVER invent pricing, availability, or fees.
+- NEVER invent pricing, availability, or fees. Preserve complete monetary citations (recorded date or estimated) and dated VERIFIED labels from grounded_explanation.
 - If mismatch_reasons is non-empty, you MUST explicitly state those trade-offs or hard mismatches.
 - Mention the verification status (${match.verification_status}) if pricing needs confirmation or is outdated.`,
         },
@@ -1454,7 +1470,8 @@ STRICT RULES:
               name: match.property.property_name,
               city: match.property.city,
               neighborhood: match.property.neighborhood,
-              verification_status: match.verification_status,
+              verification_status: formatVerificationStatus(match.verification_status, getAuthoritativeVerificationDate(match.property.sources)),
+              grounded_explanation: match.match_explanation,
               parking: match.property.parking_information,
               pet_policy: match.property.pet_policy,
               amenities: match.property.amenities,
@@ -1487,6 +1504,9 @@ STRICT RULES:
         explanation: match.match_explanation,
         provider: "deterministic-fallback",
       };
+    }
+    if (!hasGroundedProse(parsed.data.explanation, [match.match_explanation, ...match.mismatch_reasons])) {
+      return { explanation: match.match_explanation, provider: "deterministic-fallback" };
     }
     return { explanation: parsed.data.explanation, provider: "openai" };
   } catch (err) {
@@ -1586,7 +1606,7 @@ export async function generateComparisonReport(
       p.min_rent > criteria.budget_max
     ) {
       cons.push(
-        `Starting base rent ($${p.min_rent.toLocaleString()}/mo) is above $${criteria.budget_max.toLocaleString()}/mo target`
+        `Starting base rent (${formatGroundedValue(p.min_rent, getAuthoritativeVerificationDate(p.sources))}) is above ${formatGroundedValue(criteria.budget_max)} target`
       );
     }
 
@@ -1596,7 +1616,7 @@ export async function generateComparisonReport(
 
     const monthlyNote =
       p.min_rent !== null
-        ? `Estimated base rent range: $${p.min_rent.toLocaleString()}–$${(p.max_rent ?? p.min_rent).toLocaleString()}/mo (non-guaranteed; excludes utilities unless verified).`
+        ? `Base rent: ${formatGroundedValue(p.min_rent, getAuthoritativeVerificationDate(p.sources), p.max_rent)} (non-guaranteed; excludes utilities unless verified).`
         : "Base rent not currently on file — request live quote from leasing office.";
 
     const moveInNote =
@@ -1606,10 +1626,10 @@ export async function generateComparisonReport(
 
     return {
       property_id: p.id,
-      pros,
-      cons,
+      pros: pros.map(text => groundRecordedProse(text, getAuthoritativeVerificationDate(p.sources))),
+      cons: cons.map(text => groundRecordedProse(text, getAuthoritativeVerificationDate(p.sources))),
       estimated_monthly_note: monthlyNote,
-      verified_move_in_fees_note: moveInNote,
+      verified_move_in_fees_note: groundRecordedProse(moveInNote, getAuthoritativeVerificationDate(p.sources)),
     };
   });
 
@@ -1633,7 +1653,7 @@ export async function generateComparisonReport(
         {
           role: "system",
           content:
-            'Synthesize an apartment comparison summary strictly from the provided database records. Return JSON matching {"summary_note": string, "items": [{"property_id": string, "pros": string[], "cons": string[], "estimated_monthly_note": string, "verified_move_in_fees_note": string}]}. NEVER invent fees, deposits, or guaranteed totals.',
+            'Synthesize an apartment comparison summary strictly from the provided database records. Preserve complete recorded-date/estimated monetary citations from fallback_baseline. Return JSON matching {"summary_note": string, "items": [{"property_id": string, "pros": string[], "cons": string[], "estimated_monthly_note": string, "verified_move_in_fees_note": string}]}. NEVER invent fees, deposits, or guaranteed totals.',
         },
         {
           role: "user",
@@ -1658,6 +1678,8 @@ export async function generateComparisonReport(
       if (!requestedIds.has(item.property_id)) {
         continue;
       }
+      const baseline = fallback.items.find(i => i.property_id === item.property_id)!;
+      if (!hasGroundedProse(JSON.stringify(item), [JSON.stringify(baseline)])) continue;
       if (!modelByPropertyId.has(item.property_id)) {
         modelByPropertyId.set(item.property_id, item);
       }
@@ -1677,7 +1699,7 @@ export async function generateComparisonReport(
     );
 
     return {
-      summary_note: parsed.data.summary_note,
+      summary_note: hasGroundedProse(parsed.data.summary_note, [fallback.summary_note]) ? parsed.data.summary_note : fallback.summary_note,
       items: reconciledItems,
       provider: "openai",
     };
@@ -1722,7 +1744,7 @@ export async function summarizeClientConversation(
     );
   }
   if (preferences.budget_max !== null) {
-    parts.push(`Max Budget: $${preferences.budget_max.toLocaleString()}/mo`);
+    parts.push(`Max Budget: ${formatGroundedValue(preferences.budget_max)}`);
   }
   if (preferences.move_in_date) {
     parts.push(`Move-in: ${preferences.move_in_date}`);
@@ -1742,7 +1764,7 @@ export async function summarizeClientConversation(
       ? `Renter Brief — ${parts.join(" | ")}.`
       : `Conversation logged (${transcript.slice(0, 140)}).`;
 
-  return { summary, provider };
+  return { summary: groundRecordedProse(summary), provider };
 }
 
 function parseCurrencyNumber(rawDigits: string, kSuffix?: string): number {
@@ -1786,6 +1808,7 @@ function collectAllowedDollarAmounts(
     property_name: string;
     city: string;
     verification_status: string;
+    verification_date?: string | null;
   }>
 ): Set<number> {
   const allowed = new Set<number>();
@@ -1835,6 +1858,7 @@ export async function draftClientFollowUp(
     property_name: string;
     city: string;
     verification_status: string;
+    verification_date?: string | null;
   }>,
   channel: "sms" | "email" = "sms"
 ): Promise<{ draft: string; provider: AiProviderMode }> {
@@ -1845,14 +1869,14 @@ export async function draftClientFollowUp(
           .slice(0, 3)
           .map(
             (m) =>
-              `${m.property_name} (${m.city} — ${m.verification_status.replace("_", " ")})`
+              `${m.property_name} (${m.city} — ${formatVerificationStatus(m.verification_status, m.verification_date)})`
           )
           .join(", ")
       : "several Dallas–Fort Worth options matching your criteria";
 
   const deterministicDraft =
     channel === "email"
-      ? `Hi ${firstName},\n\nI put together your DFW apartment shortlist based on${clientRecord.budget_max ? ` your $${clientRecord.budget_max.toLocaleString()}/mo budget` : " your housing preferences"}${clientRecord.move_in_date ? ` and ${clientRecord.move_in_date} move-in target` : ""}. Top communities to review include: ${propList}.\n\nPlease note that apartment rates and specials update daily and any non-verified items will be confirmed directly with the leasing desk before we tour. Which days work best to schedule tours?\n\nBest,`
+      ? `Hi ${firstName},\n\nI put together your DFW apartment shortlist based on${clientRecord.budget_max ? ` your ${formatGroundedValue(clientRecord.budget_max)} budget` : " your housing preferences"}${clientRecord.move_in_date ? ` and ${clientRecord.move_in_date} move-in target` : ""}. Top communities to review include: ${propList}.\n\nPlease note that apartment rates and specials update daily and any non-verified items will be confirmed directly with the leasing desk before we tour. Which days work best to schedule tours?\n\nBest,`
       : `Hi ${firstName}! I pulled your top DFW apartment matches (${propList}). Rates are subject to daily leasing confirmation — want me to lock in tour times for your favorites this week?`;
 
   const client = getOpenAiClient();
@@ -1878,7 +1902,7 @@ export async function draftClientFollowUp(
         {
           role: "system",
           content:
-            "Draft a concise, warm, professional follow-up from an independent Dallas–Fort Worth apartment locator to their client. Reference ONLY the provided matched property names and note that rates are subject to leasing office confirmation. Never invent prices.",
+            "Draft a concise, warm, professional follow-up from an independent Dallas–Fort Worth apartment locator to their client. Reference ONLY the provided matched property names and note that rates are subject to leasing office confirmation. Never invent prices. Preserve complete recorded-date/estimated monetary citations and dated verification labels from grounded_baseline.",
         },
         {
           role: "user",
@@ -1886,6 +1910,8 @@ export async function draftClientFollowUp(
             channel,
             client: promptClient,
             matched_properties: topMatches,
+            grounded_baseline: deterministicDraft,
+            grounded_budget: formatGroundedValue(clientRecord.budget_max),
           }),
         },
       ],
@@ -1897,7 +1923,7 @@ export async function draftClientFollowUp(
       return { draft: deterministicDraft, provider: "deterministic-fallback" };
     }
     const allowedAmounts = collectAllowedDollarAmounts(promptClient, topMatches);
-    if (!hasOnlyGroundedDollarAmounts(validated.data, allowedAmounts)) {
+    if (!hasOnlyGroundedDollarAmounts(validated.data, allowedAmounts) || !hasGroundedProse(validated.data, [deterministicDraft, formatGroundedValue(clientRecord.budget_max)])) {
       logOpenAiFallback(
         "draftClientFollowUp",
         "Ungrounded dollar amount in draft"
@@ -1933,7 +1959,7 @@ function buildDeterministicConciergeReply(input: {
     );
   }
   if (curr.budget_max && curr.budget_max !== (prev?.budget_max ?? null)) {
-    newlyCaptured.push(`under $${curr.budget_max.toLocaleString()}/mo`);
+    newlyCaptured.push(`under ${formatGroundedValue(curr.budget_max)}`);
   }
   if (
     curr.pet_requirements &&
@@ -2000,13 +2026,13 @@ function buildDeterministicConciergeReply(input: {
     const p = mentionedMatch.property;
     const minRent =
       mentionedMatch.matching_floor_plans[0]?.pricing_min ?? p.min_rent;
-    const rentPart = minRent ? `starting around $${minRent.toLocaleString()}/mo` : "pricing on request";
+    const rentPart = minRent ? `starting at ${formatGroundedValue(minRent, getAuthoritativeVerificationDate(p.sources))}` : "pricing on request";
     const details: string[] = [];
-    if (p.parking_information) details.push(`Parking: ${p.parking_information}`);
-    if (p.pet_policy) details.push(`Pets: ${p.pet_policy}`);
-    if (p.active_special) details.push(`Special: ${p.active_special}`);
+    if (p.parking_information) details.push(groundRecordedProse(`Parking: ${p.parking_information}`, getAuthoritativeVerificationDate(p.sources)));
+    if (p.pet_policy) details.push(groundRecordedProse(`Pets: ${p.pet_policy}`, getAuthoritativeVerificationDate(p.sources)));
+    if (p.active_special) details.push(groundRecordedProse(`Special: ${p.active_special}`, getAuthoritativeVerificationDate(p.sources)));
     paragraphs.push(
-      `Here is what we have on file for ${p.property_name} (${p.neighborhood || p.city}, ${rentPart}, status: ${mentionedMatch.verification_status.replace("_", " ")}): ${details.join(" · ") || p.amenities.slice(0, 4).join(", ")}.`
+      `Here is what we have on file for ${p.property_name} (${p.neighborhood || p.city}, ${rentPart}, status: ${formatVerificationStatus(mentionedMatch.verification_status, getAuthoritativeVerificationDate(p.sources))}): ${details.join(" · ") || p.amenities.slice(0, 4).join(", ")}.`
     );
   } else if ((asksSpecials || asksParking) && newlyCaptured.length === 0 && topMatches.length > 0) {
     const breakdown = topMatches
@@ -2014,12 +2040,12 @@ function buildDeterministicConciergeReply(input: {
         const p = m.property;
         const bits: string[] = [];
         if (asksParking && p.parking_information) {
-          bits.push(`Parking: ${p.parking_information}`);
+          bits.push(groundRecordedProse(`Parking: ${p.parking_information}`, getAuthoritativeVerificationDate(p.sources)));
         }
         if (asksSpecials) {
           bits.push(
             p.active_special
-              ? `Special: ${p.active_special}`
+              ? groundRecordedProse(`Special: ${p.active_special}`, getAuthoritativeVerificationDate(p.sources))
               : "No active concession currently recorded"
           );
         }
@@ -2034,7 +2060,7 @@ function buildDeterministicConciergeReply(input: {
       .map((m) => {
         const rent =
           m.matching_floor_plans[0]?.pricing_min ?? m.property.min_rent;
-        const rentStr = rent ? `est. from $${rent.toLocaleString()}/mo` : "pricing on request";
+        const rentStr = rent ? `from ${formatGroundedValue(rent, getAuthoritativeVerificationDate(m.property.sources))}` : "pricing on request";
         return `${m.property.property_name} (${m.property.neighborhood || m.property.city}, ${rentStr})`;
       })
       .join("; ");
@@ -2044,12 +2070,12 @@ function buildDeterministicConciergeReply(input: {
         : `Here are ${topMatches.length} closest DFW options to compare based on what you shared: ${highlights}.`;
     paragraphs.push(leadLine);
     paragraphs.push(
-      "Note: listed rents reflect recorded snapshots (marked VERIFIED, NEEDS CONFIRMATION, or OUTDATED below) and are confirmed live with each leasing desk before you apply."
+      "Note: listed rents reflect recorded snapshots (with recorded dates or estimate labels below) and are confirmed live with each leasing desk before you apply."
     );
   } else if (newlyCaptured.length > 0) {
     const topPick = topMatches[0];
     const topStr = topPick
-      ? ` ${strongMatches.length} ${strongMatches.length === 1 ? "community" : "communities"} fit best right now, led by ${topPick.property.property_name} (${topPick.property.neighborhood || topPick.property.city}${(topPick.matching_floor_plans[0]?.pricing_min ?? topPick.property.min_rent) ? `, est. from $${(topPick.matching_floor_plans[0]?.pricing_min ?? topPick.property.min_rent)!.toLocaleString()}/mo` : ""}).`
+      ? ` ${strongMatches.length} ${strongMatches.length === 1 ? "community" : "communities"} fit best right now, led by ${topPick.property.property_name} (${topPick.property.neighborhood || topPick.property.city}${(topPick.matching_floor_plans[0]?.pricing_min ?? topPick.property.min_rent) ? `, from ${formatGroundedValue(topPick.matching_floor_plans[0]?.pricing_min ?? topPick.property.min_rent, getAuthoritativeVerificationDate(topPick.property.sources))}` : ""}).`
       : "";
     paragraphs.push(`Got it — updated your search with ${newlyCaptured.join(", ")}.${topStr}`);
   } else {
@@ -2069,7 +2095,7 @@ function buildDeterministicConciergeReply(input: {
     );
   }
 
-  return paragraphs.join("\n\n");
+  return groundRecordedProse(paragraphs.join("\n\n"));
 }
 
 /**
@@ -2097,7 +2123,7 @@ export async function generateConciergeReply(input: {
       );
     }
     if (curr.budget_max !== null && curr.budget_max !== prev?.budget_max) {
-      acknowledged.push(`$${curr.budget_max.toLocaleString()}/mo budget`);
+      acknowledged.push(`${formatGroundedValue(curr.budget_max)} budget`);
     }
     if (curr.move_in_date && curr.move_in_date !== prev?.move_in_date) {
       acknowledged.push(`${curr.move_in_date} move-in`);
@@ -2116,7 +2142,7 @@ export async function generateConciergeReply(input: {
       input.followUpQuestions[0] ??
       "Before I pull up matching communities, could you share a few missing details?";
     return {
-      reply: `${lead}${next}`,
+      reply: groundRecordedProse(`${lead}${next}`),
       provider: "deterministic-fallback",
     };
   }
@@ -2143,7 +2169,8 @@ export async function generateConciergeReply(input: {
       m.matching_floor_plans[0]?.pricing_min ?? m.property.min_rent,
     max_rent:
       m.matching_floor_plans[0]?.pricing_max ?? m.property.max_rent,
-    verification_status: m.verification_status,
+    verification_status: formatVerificationStatus(m.verification_status, getAuthoritativeVerificationDate(m.property.sources)),
+    grounded_rent: formatGroundedValue(m.matching_floor_plans[0]?.pricing_min ?? m.property.min_rent, getAuthoritativeVerificationDate(m.property.sources)),
     active_special: m.property.active_special,
     parking_information: m.property.parking_information,
     pet_policy: m.property.pet_policy,
@@ -2163,6 +2190,7 @@ export async function generateConciergeReply(input: {
           content: `You are the warm, helpful AI Apartment Concierge assisting licensed locator ${input.agent.full_name} (${input.agent.business_name || "independent DFW locator"}) in ${input.agent.market_focus}.
 STRICT RULES:
 - Respond directly and naturally to the renter's latest message while building on recent_history. NEVER repeat your previous message structure or opening sentence verbatim.
+- Preserve the complete recorded-date/estimated monetary citations and dated verification labels from grounded_matches and grounded_baseline.
 - Ground every property name, rent range, special, parking detail, and pet policy STRICTLY in grounded_matches. NEVER fabricate prices, availability, concessions, or fees.
 - On the first results turn (prior_assistant_turns === 0) or if a top match is NEEDS_CONFIRMATION or OUTDATED, briefly mention in one natural sentence that listed prices are database snapshots subject to leasing-office confirmation. Do NOT paste a long repetitive disclaimer on subsequent turns.
 - Highlight 2-3 specific communities from grounded_matches by name with starting rent and key fit/trade-off when relevant.
@@ -2177,6 +2205,7 @@ STRICT RULES:
             latest_renter_message: input.message,
             current_criteria: input.criteria,
             grounded_matches: compactMatches,
+            grounded_baseline: deterministicReply,
             suggested_follow_ups: input.followUpQuestions.slice(0, 1),
           }),
         },
@@ -2186,6 +2215,9 @@ STRICT RULES:
     const text = completion.choices[0]?.message?.content?.trim();
     if (!text) {
       logOpenAiFallback("generateConciergeReply", "Empty completion content");
+      return { reply: deterministicReply, provider: "deterministic-fallback" };
+    }
+    if (!hasGroundedProse(text, [deterministicReply, ...compactMatches.flatMap(m => [m.grounded_rent, m.verification_status])])) {
       return { reply: deterministicReply, provider: "deterministic-fallback" };
     }
     return { reply: text, provider: "openai" };
@@ -2211,6 +2243,7 @@ export async function executeAndPersistAgentSearch(
   }
 ): Promise<{
   search: SearchRecord | null;
+  matchCounts: MatchCounts;
   criteria: ExtractedSearchCriteria;
   followUpQuestions: string[];
   matches: ApartmentMatchResult[];
@@ -2315,6 +2348,7 @@ export async function executeAndPersistAgentSearch(
   if (missingRequiredFields.length > 0 && !allowMatchWithGaps) {
     return {
       search: null,
+      matchCounts: { evaluated_count: 0, in_budget_count: 0 },
       criteria: mergedCriteria,
       followUpQuestions: followUps.questions,
       matches: [],
@@ -2326,7 +2360,8 @@ export async function executeAndPersistAgentSearch(
   }
 
   const provisional = missingRequiredFields.length > 0;
-  const candidates = await searchProperties(mergedCriteria, { authUserId });
+  const matchCounts: MatchCounts = { evaluated_count: 0, in_budget_count: 0 };
+  const candidates = await searchProperties(mergedCriteria, { authUserId, counts: matchCounts });
   const matched = await matchApartments(mergedCriteria, candidates, {
     limit: 8,
   });
@@ -2355,7 +2390,7 @@ export async function executeAndPersistAgentSearch(
     autoTitleParts.push(`Near ${mergedCriteria.commute_destination}`);
   }
   if (mergedCriteria.budget_max) {
-    autoTitleParts.push(`Under $${mergedCriteria.budget_max}`);
+    autoTitleParts.push(`Under ${formatGroundedValue(mergedCriteria.budget_max)}`);
   }
 
   const finalSearchName =
@@ -2410,6 +2445,7 @@ export async function executeAndPersistAgentSearch(
 
     return {
       search: savedSearch as SearchRecord,
+      matchCounts,
       criteria: mergedCriteria,
       followUpQuestions: followUps.questions,
       matches: matched.matches,
@@ -2473,6 +2509,7 @@ export async function executeAndPersistAgentSearch(
 
   return {
     search,
+    matchCounts,
     criteria: mergedCriteria,
     followUpQuestions: followUps.questions,
     matches: matched.matches,

@@ -1,3 +1,4 @@
+import { getAuthoritativeVerificationDate } from "@/lib/provenance";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { withAnonDb, withSystemAuthDb, withTenantDb, type SqlExecutor } from "@/lib/db";
 import type { CatalogAdminDb } from "@/lib/auth/intake-admin";
@@ -39,6 +40,7 @@ interface RawPropertyRow {
   property_status: PropertyStatus;
   is_demo_seed: boolean;
   verification_source?: VerificationSource | null;
+  last_verified_at?: string | null;
   verified_at?: string | null;
   fee_schedule?: FeeSchedule | null;
   created_at: string;
@@ -64,6 +66,8 @@ export function computeVerificationSummary(sources: PropertySourceRecord[]): {
       new Date(a.last_checked_at).getTime()
   );
   const latest = sorted[0];
+  const verifiedAt = getAuthoritativeVerificationDate(sources);
+  const verifiedAge = verifiedAt ? Math.max(0, Math.floor((Date.now() - Date.parse(verifiedAt)) / 86_400_000)) : null;
   const checkedMs = new Date(latest.last_checked_at).getTime();
   const days = Math.max(
     0,
@@ -73,23 +77,23 @@ export function computeVerificationSummary(sources: PropertySourceRecord[]): {
   if (latest.verification_status === "OUTDATED" || days > 30) {
     return {
       status: "OUTDATED",
-      lastVerifiedAt: latest.last_checked_at,
-      daysSinceVerified: days,
+      lastVerifiedAt: verifiedAt,
+      daysSinceVerified: verifiedAge,
     };
   }
 
   if (latest.verification_status === "VERIFIED" && days <= 14) {
     return {
       status: "VERIFIED",
-      lastVerifiedAt: latest.last_checked_at,
-      daysSinceVerified: days,
+      lastVerifiedAt: verifiedAt,
+      daysSinceVerified: verifiedAge,
     };
   }
 
   return {
     status: "NEEDS_CONFIRMATION",
-    lastVerifiedAt: latest.last_checked_at,
-    daysSinceVerified: days,
+    lastVerifiedAt: verifiedAt,
+    daysSinceVerified: verifiedAge,
   };
 }
 
@@ -180,7 +184,7 @@ function assembleHydratedProperties(
       sources,
       pricing_records: pricingRecords,
       effective_verification_status: ver.status,
-      last_verified_at: sources.find((s) => s.verification_status === "VERIFIED")?.last_checked_at ?? null,
+      last_verified_at: p.last_verified_at ?? null,
       days_since_verified: ver.daysSinceVerified,
       min_rent: minRent,
       max_rent: maxRent,

@@ -1,3 +1,5 @@
+import { GroundedValue } from "@/components/ui/grounded-value";
+import { getAuthoritativeVerificationDate } from "@/lib/provenance";
 import React from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -17,7 +19,7 @@ import { Badge, VerificationBadge } from "@/components/ui/primitives";
 import { SkipToContentLink } from "@/components/ui/workspace-primitives";
 import { ComparisonFeedbackControls } from "@/components/public/comparison-feedback-controls";
 import { TrecComplianceFooter } from "@/components/public/trec-compliance-footer";
-import { formatCurrency, formatDateShort, safeExternalUrl } from "@/lib/utils";
+import { formatDateShort, safeExternalUrl } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -107,7 +109,11 @@ export default async function PublicComparisonReportPage({
         <div className="space-y-6">
           {report.items.map((item, idx) => {
             const p = item.property;
-            const latestSource = p.sources[0];
+            const verificationDate = getAuthoritativeVerificationDate(p.sources);
+            const latestSource = p.sources.find(source =>
+              source.verification_status === "VERIFIED" && verificationDate !== null &&
+              new Date(source.last_checked_at).getTime() === Date.parse(verificationDate)
+            );
             const mapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
               `${p.address}, ${p.city}, ${p.state} ${p.postal_code}`
             )}`;
@@ -158,15 +164,8 @@ export default async function PublicComparisonReportPage({
                     </div>
 
                     <div className="sm:text-right">
-                      <span className="text-[11px] uppercase tracking-wider text-muted-foreground block">
-                        Recorded Base Rent (Est.)
-                      </span>
                       <span className="text-lg font-semibold text-brand-charcoal tabular-nums">
-                        {p.min_rent !== null
-                          ? `${formatCurrency(p.min_rent)} – ${formatCurrency(
-                              p.max_rent ?? p.min_rent
-                            )}/mo`
-                          : "Confirm with Leasing"}
+                        <GroundedValue value={p.min_rent} max={p.max_rent} verifiedAt={verificationDate} label="base rent" />
                       </span>
                     </div>
                   </div>
@@ -208,11 +207,7 @@ export default async function PublicComparisonReportPage({
                             </div>
                             <div className="text-right tabular-nums">
                               <p className="font-semibold text-brand-charcoal">
-                                {formatCurrency(fp.pricing_min)}
-                                {fp.pricing_max &&
-                                fp.pricing_max !== fp.pricing_min
-                                  ? `–${formatCurrency(fp.pricing_max)}`
-                                  : ""}
+                                <GroundedValue value={fp.pricing_min} max={fp.pricing_max} verifiedAt={verificationDate} />
                               </p>
                               <p className="text-[11px] text-muted-foreground">
                                 {fp.availability_status}
@@ -297,15 +292,15 @@ export default async function PublicComparisonReportPage({
 
                     <div className="text-[11px] text-muted-foreground shrink-0">
                       Last verified:{" "}
-                      {p.last_verified_at
-                        ? formatDateShort(p.last_verified_at)
+                      {verificationDate
+                        ? formatDateShort(verificationDate)
                         : "Unconfirmed"}
                       {latestSource ? ` (${latestSource.source_name})` : ""}
                       {safeExternalUrl(latestSource?.source_url) ? (
                         <>
                           {" · "}
                           <a
-                            href={safeExternalUrl(latestSource.source_url)}
+                            href={safeExternalUrl(latestSource?.source_url)}
                             target="_blank"
                             rel="noreferrer"
                             className="text-brand-blue-hover hover:underline"

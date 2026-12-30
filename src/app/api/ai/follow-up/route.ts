@@ -1,3 +1,5 @@
+import { getPropertyByIdForAgent } from "@/lib/services/properties";
+import { getAuthoritativeVerificationDate } from "@/lib/provenance";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentAgentSession } from "@/lib/auth/service";
@@ -34,12 +36,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Client not found." }, { status: 404 });
     }
 
-    const latestMatches =
-      bundle.searches[0]?.matches.map((m) => ({
-        property_name: m.property_name,
-        city: m.city,
-        verification_status: m.verification_status,
-      })) ?? [];
+    const latestMatches = await Promise.all(
+      (bundle.searches[0]?.matches ?? []).map(async (m) => {
+        const property = await getPropertyByIdForAgent(session.authUserId, m.property_id);
+        return {
+          property_name: m.property_name,
+          city: m.city,
+          verification_status: m.verification_status,
+          verification_date: getAuthoritativeVerificationDate(property?.sources ?? []),
+        };
+      })
+    );
 
     const result = await draftClientFollowUp(
       bundle.client,
