@@ -33,12 +33,22 @@ import type {
   ApartmentMatchResult,
   ClientRecord,
   CriteriaFieldProvenance,
+  DraftChannelMetrics,
+  DraftFieldCitation,
+  DraftNumberLintResult,
   ExtractedSearchCriteria,
   FieldProvenanceEntry,
+  FollowUpClientContext,
+  FollowUpMatchRecord,
   PetsRequired,
   PropertyWithIntelligence,
   SearchRecord,
 } from "@/types/domain";
+import {
+  buildChannelFollowUpDraft,
+  calculateSmsSegments,
+  lintDraftNumbers,
+} from "./draft-hardening";
 import { evaluateDeterministicMatches } from "./matching";
 import {
   buildMatchRationales,
@@ -1763,28 +1773,30 @@ function extractDollarAmounts(text: string): number[] {
 }
 
 function collectAllowedDollarAmounts(
-  promptClient: Pick<ClientRecord, "full_name" | "move_in_date" | "budget_max">,
-  topMatches: Array<{
-    property_name: string;
-    city: string;
-    verification_status: string;
-    verification_date?: string | null;
-  }>
+  promptClient: FollowUpClientContext,
+  topMatches: readonly FollowUpMatchRecord[]
 ): Set<number> {
   const allowed = new Set<number>();
-  if (
-    typeof promptClient.budget_max === "number" &&
-    Number.isFinite(promptClient.budget_max)
-  ) {
-    allowed.add(Math.round(promptClient.budget_max * 100) / 100);
-  }
+  const addNum = (n: number | null | undefined) => {
+    if (typeof n === "number" && Number.isFinite(n)) {
+      allowed.add(Math.round(n * 100) / 100);
+    }
+  };
+  addNum(promptClient.budget_min);
+  addNum(promptClient.budget_max);
+  addNum(promptClient.budget_soft);
+
   const textFields: Array<string | null | undefined> = [
     promptClient.full_name,
     promptClient.move_in_date,
     ...topMatches.flatMap((m) => [
       m.property_name,
       m.city,
+      m.neighborhood,
       m.verification_status,
+      m.verified_fee_notes,
+      m.active_special,
+      ...(m.price_records ?? []).map((pr) => pr.special_offer),
     ]),
   ];
   for (const field of textFields) {
@@ -1792,6 +1804,27 @@ function collectAllowedDollarAmounts(
     for (const amount of extractDollarAmounts(field)) {
       if (Number.isFinite(amount)) {
         allowed.add(amount);
+      }
+    }
+  }
+  for (const m of topMatches) {
+    addNum(m.min_rent);
+    addNum(m.max_rent);
+    for (const pr of m.price_records ?? []) {
+      addNum(pr.minimum_price);
+      addNum(pr.maximum_price);
+    }
+    for (const fee of m.fee_entries ?? []) {
+      addNum(fee.amount);
+    }
+    if (m.fee_schedule && typeof m.fee_schedule === "object") {
+      for (const value of Object.values(m.fee_schedule)) {
+        if (typeof value === "number") addNum(value);
+      }
+      if (Array.isArray(m.fee_schedule.other_fees)) {
+        for (const item of m.fee_schedule.other_fees) {
+          addNum(item?.amount);
+        }
       }
     }
   }
@@ -1809,45 +1842,49 @@ function hasOnlyGroundedDollarAmounts(
 
 /**
  * 8. draftClientFollowUp
- * Drafts an agent follow-up SMS or Email referencing grounded property matches
- * with clear verification caveats.
+ * Drafts an editable, unsent agent follow-up SMS or Email referencing grounded
+ * property matches, price/fee records with authoritative verification dates,
+ * field citations, pre-render number linting, and SMS segment metrics.
  */
 export async function draftClientFollowUp(
-  clientRecord: Pick<ClientRecord, "full_name" | "move_in_date" | "budget_max">,
-  topMatches: Array<{
-    property_name: string;
-    city: string;
-    verification_status: string;
-    verification_date?: string | null;
-  }>,
-  channel: "sms" | "email" = "sms"
-): Promise<{ draft: string; provider: AiProviderMode }> {
-  const firstName = clientRecord.full_name.split(" ")[0] || "there";
-  const propList =
-    topMatches.length > 0
-      ? topMatches
-          .slice(0, 3)
-          .map(
-            (m) =>
-              `${m.property_name} (${m.city} — ${formatVerificationStatus(m.verification_status, m.verification_date)})`
-          )
-          .join(", ")
-      : "several Dallas–Fort Worth options matching your criteria";
-
-  const deterministicDraft =
-    channel === "email"
-      ? `Hi ${firstName},\n\nI put together your DFW apartment shortlist based on${clientRecord.budget_max ? ` your ${formatGroundedValue(clientRecord.budget_max)} budget` : " your housing preferences"}${clientRecord.move_in_date ? ` and ${clientRecord.move_in_date} move-in target` : ""}. Top communities to review include: ${propList}.\n\nPlease note that apartment rates and specials update daily and any non-verified items will be confirmed directly with the leasing desk before we tour. Which days work best to schedule tours?\n\nBest,`
-      : `Hi ${firstName}! I pulled your top DFW apartment matches (${propList}). Rates are subject to daily leasing confirmation — want me to lock in tour times for your favorites this week?`;
+  clientRecord: FollowUpClientContext,
+  topMatches: FollowUpMatchRecord[],
+  channel: "sms" | "email" = "sms",
+  options?: { agentName?: string | null }
+): Promise<{
+  draft: string;
+  provider: AiProviderMode;
+  citations: DraftFieldCitation[];
+  lint: DraftNumberLintResult;
+  metrics: DraftChannelMetrics;
+}> {
+  const baseline = buildChannelFollowUpDraft(
+    clientRecord,
+    topMatches,
+    channel,
+    options
+  );
 
   const client = getOpenAiClient();
   if (!client) {
-    return { draft: deterministicDraft, provider: "deterministic-fallback" };
+    return {
+      draft: baseline.draft,
+      provider: "deterministic-fallback",
+      citations: baseline.citations,
+      lint: baseline.lint,
+      metrics: baseline.metrics,
+    };
   }
 
-  const promptClient = {
+  const promptClient: FollowUpClientContext = {
     full_name: clientRecord.full_name,
     move_in_date: clientRecord.move_in_date,
+    budget_min: clientRecord.budget_min ?? null,
     budget_max: clientRecord.budget_max,
+    budget_soft: clientRecord.budget_soft ?? null,
+    bedroom_count: clientRecord.bedroom_count ?? null,
+    move_in_month: clientRecord.move_in_month ?? null,
+    move_in_year: clientRecord.move_in_year ?? null,
   };
 
   try {
@@ -1862,7 +1899,9 @@ export async function draftClientFollowUp(
         {
           role: "system",
           content:
-            "Draft a concise, warm, professional follow-up from an independent Dallas–Fort Worth apartment locator to their client. Reference ONLY the provided matched property names and note that rates are subject to leasing office confirmation. Never invent prices. Preserve complete recorded-date/estimated monetary citations and dated verification labels from grounded_baseline.",
+            channel === "email"
+              ? "Draft a concise, warm, professional EMAIL follow-up from an independent Dallas–Fort Worth apartment locator to their client with 3 distinct sections separated by blank lines: greeting, body (citing recorded/estimated prices and fees with their verification dates and source fields from grounded_baseline), and signoff. Reference ONLY provided matched property records and note that rates are subject to leasing office confirmation. Never invent prices, fees, or unrecorded numbers."
+              : "Draft a short, warm, single-paragraph SMS follow-up strictly under 320 characters from an independent Dallas–Fort Worth apartment locator to their client. Reference ONLY provided matched property records, preserve complete recorded-date/estimated monetary citations and field citations from grounded_baseline, and note that rates are subject to leasing office confirmation. Never invent prices, fees, or unrecorded numbers.",
         },
         {
           role: "user",
@@ -1870,7 +1909,8 @@ export async function draftClientFollowUp(
             channel,
             client: promptClient,
             matched_properties: topMatches,
-            grounded_baseline: deterministicDraft,
+            citations: baseline.citations,
+            grounded_baseline: baseline.draft,
             grounded_budget: formatGroundedValue(clientRecord.budget_max),
           }),
         },
@@ -1880,20 +1920,54 @@ export async function draftClientFollowUp(
     const validated = getFollowUpDraftSchema(channel).safeParse(rawContent);
     if (!validated.success) {
       logOpenAiFallback("draftClientFollowUp", validated.error.message);
-      return { draft: deterministicDraft, provider: "deterministic-fallback" };
+      return {
+        draft: baseline.draft,
+        provider: "deterministic-fallback",
+        citations: baseline.citations,
+        lint: baseline.lint,
+        metrics: baseline.metrics,
+      };
     }
     const allowedAmounts = collectAllowedDollarAmounts(promptClient, topMatches);
-    if (!hasOnlyGroundedDollarAmounts(validated.data, allowedAmounts) || !hasGroundedProse(validated.data, [deterministicDraft, formatGroundedValue(clientRecord.budget_max)])) {
+    const lint = lintDraftNumbers(validated.data, promptClient, topMatches);
+    const groundedInputs = [
+      baseline.draft,
+      formatGroundedValue(clientRecord.budget_max),
+      ...baseline.citations.map((c) => c.formatted_value),
+    ];
+    if (
+      !hasOnlyGroundedDollarAmounts(validated.data, allowedAmounts) ||
+      !hasGroundedProse(validated.data, groundedInputs) ||
+      !lint.clean
+    ) {
       logOpenAiFallback(
         "draftClientFollowUp",
-        "Ungrounded dollar amount in draft"
+        "Ungrounded dollar amount or number in draft"
       );
-      return { draft: deterministicDraft, provider: "deterministic-fallback" };
+      return {
+        draft: baseline.draft,
+        provider: "deterministic-fallback",
+        citations: baseline.citations,
+        lint: baseline.lint,
+        metrics: baseline.metrics,
+      };
     }
-    return { draft: validated.data, provider: "openai" };
+    return {
+      draft: validated.data,
+      provider: "openai",
+      citations: baseline.citations,
+      lint,
+      metrics: calculateSmsSegments(validated.data),
+    };
   } catch (err) {
     logOpenAiFallback("draftClientFollowUp", err);
-    return { draft: deterministicDraft, provider: "deterministic-fallback" };
+    return {
+      draft: baseline.draft,
+      provider: "deterministic-fallback",
+      citations: baseline.citations,
+      lint: baseline.lint,
+      metrics: baseline.metrics,
+    };
   }
 }
 

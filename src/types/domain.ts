@@ -378,6 +378,92 @@ export interface MatchReasonChip {
   kind: MatchReasonChipKind;
 }
 
+export interface FollowUpClientContext {
+  full_name: string;
+  move_in_date: string | null;
+  budget_min?: number | null;
+  budget_max: number | null;
+  budget_soft?: number | null;
+  bedroom_count?: number | null;
+  move_in_month?: number | null;
+  move_in_year?: number | null;
+}
+
+export interface FollowUpPriceRecord {
+  floor_plan_name: string | null;
+  bedrooms: number | null;
+  bathrooms: number | null;
+  minimum_price: number | null;
+  maximum_price: number | null;
+  special_offer: string | null;
+  verification_status: VerificationStatus;
+  verification_date: string | null;
+  source_field: "floor_plans.pricing_min" | "property_pricing.minimum_price";
+}
+
+export interface FollowUpFeeEntry {
+  key: string;
+  label: string;
+  amount: number;
+  frequency: "one_time" | "monthly" | "conditional";
+  source_field: string;
+  verification_date: string | null;
+}
+
+export interface FollowUpMatchRecord {
+  property_id?: string;
+  property_name: string;
+  city: string;
+  neighborhood?: string | null;
+  verification_status: string;
+  verification_date?: string | null;
+  min_rent?: number | null;
+  max_rent?: number | null;
+  rent_source_field?:
+    | "floor_plans.pricing_min"
+    | "property_pricing.minimum_price"
+    | null;
+  price_records?: FollowUpPriceRecord[];
+  fee_schedule?: FeeSchedule | null;
+  fee_entries?: FollowUpFeeEntry[];
+  verified_fee_notes?: string | null;
+  fee_verification_date?: string | null;
+  active_special?: string | null;
+}
+
+export interface DraftFieldCitation {
+  property_name: string | null;
+  label: string;
+  formatted_value: string;
+  source_field: string;
+  marker: string;
+  verification_date: string | null;
+}
+
+export interface UngroundedNumberFlag {
+  id: string;
+  raw: string;
+  value: number;
+  start: number;
+  end: number;
+  isCurrency: boolean;
+  reason: string;
+}
+
+export interface DraftNumberLintResult {
+  clean: boolean;
+  flags: UngroundedNumberFlag[];
+}
+
+export interface DraftChannelMetrics {
+  charCount: number;
+  encoding: "GSM-7" | "UCS-2";
+  unitCount: number;
+  segmentCount: number;
+  perSegmentLimit: number;
+  warnsAboveLimit: boolean;
+}
+
 export interface ComparisonPropertySnapshot {
   min_rent: number | null;
   max_rent: number | null;
