@@ -508,4 +508,62 @@ describe("intake extraction fixes", () => {
       );
     });
   });
+
+  describe("budget_min guard", () => {
+    it("clears hallucinated budget_min of 0 or duplicated budget_max on single-amount utterances while preserving ranges", async () => {
+      stubOpenAiResponse({
+        preferred_cities: ["Dallas"],
+        bedroom_count: 1,
+        budget_min: 0,
+        budget_max: 1500,
+        budget_soft: null,
+        move_in_date: "June 2027",
+        move_in_month: 6,
+        move_in_year: 2027,
+        pets_required: "none",
+      });
+      const zeroMinRes = await extractRenterPreferences(
+        "1br in Dallas, 15 hundo max, moving June 2027, no pets"
+      );
+      expect(zeroMinRes.provider).toBe("openai");
+      expect(zeroMinRes.preferences.budget_min).toBeNull();
+      expect(zeroMinRes.preferences.budget_max).toBe(1500);
+
+      stubOpenAiResponse({
+        preferred_cities: ["McKinney"],
+        bedroom_count: 2,
+        budget_min: 1750,
+        budget_max: 1750,
+        budget_soft: null,
+        move_in_date: "06/01/2027",
+        move_in_month: 6,
+        move_in_year: 2027,
+        pets_required: "dog",
+      });
+      const duplicatedMinRes = await extractRenterPreferences(
+        "2br in McKinney, $1,750/mo, moving 06/01/2027, 1 dog"
+      );
+      expect(duplicatedMinRes.provider).toBe("openai");
+      expect(duplicatedMinRes.preferences.budget_min).toBeNull();
+      expect(duplicatedMinRes.preferences.budget_max).toBe(1750);
+
+      stubOpenAiResponse({
+        preferred_cities: ["Dallas"],
+        bedroom_count: 1,
+        budget_min: 1400,
+        budget_max: 1750,
+        budget_soft: null,
+        move_in_date: "May 2027",
+        move_in_month: 5,
+        move_in_year: 2027,
+        pets_required: "none",
+      });
+      const rangeRes = await extractRenterPreferences(
+        "Looking for a 1br in Dallas between $1,400 and $1,750, moving May 2027, no pets"
+      );
+      expect(rangeRes.provider).toBe("openai");
+      expect(rangeRes.preferences.budget_min).toBe(1400);
+      expect(rangeRes.preferences.budget_max).toBe(1750);
+    });
+  });
 });

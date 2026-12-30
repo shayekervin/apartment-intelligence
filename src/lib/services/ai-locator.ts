@@ -1355,7 +1355,8 @@ Rules:
 - Preserve all already-confirmed values from existing_criteria unless the renter explicitly updates them.
 - Always return JSON arrays ([] when empty, never null) for preferred_cities, preferred_neighborhoods, and amenities, and plain numbers (not currency strings) for numeric fields.
 - Never expand budget_soft on firm budget language ("max", "under", "up to", "can't go over", "ceiling", or bare numbers); soft language only is expanded server-side.
-- Return compact single-line JSON (no pretty-printing) and include field_provenance entries ONLY for fields explicitly stated or updated in renter_message.
+- Keep JSON compact and include field_provenance entries ONLY for fields explicitly stated or updated in renter_message.
+- Use null (never 0) for omitted numeric fields: set bedroom_count to 0 ONLY when "studio" or "0 bed" is explicitly stated, and set budget_min ONLY when an explicit range or minimum rent is stated.
 - Fair Housing compliance: NEVER extract or infer protected characteristics (race, religion, national origin, sex, familial status, disability). Never invent requirements not stated by the renter.`,
         },
         {
@@ -1381,12 +1382,27 @@ Rules:
       return { preferences: baseline, provider: "deterministic-fallback" };
     }
 
-    // Deterministic soft-budget guard: model output may never expand firm language
-    // or invent a soft budget ceiling outside T1 rules.
+    // Deterministic soft-budget and budget_min guard: model output may never expand firm
+    // language, invent a soft budget ceiling outside T1 rules, or default budget_min to 0.
     const detectedBudget = detectBudgetLanguage(conversationInput);
     const guardProvenance: CriteriaFieldProvenance = {
       ...(merged.field_provenance ?? {}),
     };
+    let guardedBudgetMin = merged.budget_min;
+    const hasExplicitMinCue =
+      /\b(?:at\s+least|min(?:imum)?(?:\s+(?:budget|rent))?|no\s+less\s+than|starting\s+at)\b/i.test(
+        conversationInput
+      );
+    if (
+      (detectedBudget?.kind === "single" &&
+        !hasExplicitMinCue &&
+        (existingCriteria?.budget_min === null ||
+          existingCriteria?.budget_min === undefined)) ||
+      (guardedBudgetMin === 0 && existingCriteria?.budget_min !== 0)
+    ) {
+      guardedBudgetMin = null;
+      delete guardProvenance.budget_min;
+    }
     let guardedBudgetSoft: number | null;
     if (detectedBudget) {
       if (detectedBudget.soft && merged.budget_max !== null) {
@@ -1564,6 +1580,7 @@ Rules:
 
     const guarded = extractedPreferencesSchema.parse({
       ...merged,
+      budget_min: guardedBudgetMin,
       budget_soft: guardedBudgetSoft,
       move_in_month: guardedMoveInMonth,
       move_in_year: guardedMoveInYear,
