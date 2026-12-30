@@ -10,6 +10,7 @@ import {
 } from "@/lib/config/completeness";
 import type {
   ApartmentMatchResult,
+  MatchCounts,
   ExtractedSearchCriteria,
 } from "@/types/domain";
 import {
@@ -19,7 +20,7 @@ import {
   generateFollowUpQuestions,
   summarizeClientConversation,
 } from "./ai-locator";
-import { renterMatches } from "./renter-choices";
+import { renterMatches, renterMatchesWithCounts } from "./renter-choices";
 
 export async function runPublicConciergeTurn(input: {
   agentSlug: string;
@@ -29,6 +30,7 @@ export async function runPublicConciergeTurn(input: {
   now?: Date;
 }): Promise<{
   assistantReply: string;
+  matchCounts: MatchCounts;
   criteria: ExtractedSearchCriteria;
   followUpQuestions: string[];
   matches: ApartmentMatchResult[];
@@ -60,7 +62,7 @@ export async function runPublicConciergeTurn(input: {
   const missingRequiredFields = getMissingRequiredFields(preferences);
   const gated = missingRequiredFields.length > 0;
   const followUps = await generateFollowUpQuestions(preferences, priorHistory);
-  const matches = gated ? [] : await renterMatches(preferences);
+  const { matches, matchCounts } = gated ? { matches: [], matchCounts: { evaluated_count: 0, in_budget_count: 0 } } : await renterMatchesWithCounts(preferences);
 
   const replyResult = await generateConciergeReply({
     agent: {
@@ -84,6 +86,7 @@ export async function runPublicConciergeTurn(input: {
 
   return {
     assistantReply: replyResult.reply,
+    matchCounts,
     criteria: preferences,
     followUpQuestions: followUps.questions,
     matches,

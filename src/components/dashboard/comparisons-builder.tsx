@@ -1,5 +1,7 @@
 "use client";
 
+import { GroundedValue } from "@/components/ui/grounded-value";
+import { getAuthoritativeVerificationDate } from "@/lib/provenance";
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -32,7 +34,7 @@ import {
   PageHeader,
   StatusBanner,
 } from "@/components/ui/workspace-primitives";
-import { cn, formatCurrency, formatDateShort } from "@/lib/utils";
+import { cn, formatDateShort } from "@/lib/utils";
 import type {
   ClientRecord,
   ComparisonReportRecord,
@@ -215,8 +217,8 @@ export function ComparisonsBuilder({
                             </span>
                             <span className="text-xs text-muted-foreground">
                               {p.neighborhood ? `${p.neighborhood}, ` : ""}
-                              {p.city} · Est. from{" "}
-                              {formatCurrency(p.min_rent)}/mo
+                              {p.city} · {" "}
+                              <GroundedValue value={p.min_rent} verifiedAt={getAuthoritativeVerificationDate(p.sources)} />
                             </span>
                           </div>
                         </label>

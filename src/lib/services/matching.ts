@@ -1,4 +1,5 @@
 import { computeStretchDelta } from "@/lib/config/budget";
+import { getAuthoritativeVerificationDate, groundRecordedProse, formatGroundedValue } from "@/lib/provenance";
 import type {
   ApartmentMatchResult,
   ExtractedSearchCriteria,
@@ -166,7 +167,7 @@ export function evaluateDeterministicMatches(
         hardPassed = false;
         const overBy = relevantMinRent - effectiveBudgetCap;
         mismatchReasons.push(
-          `Starting rate ($${relevantMinRent.toLocaleString()}/mo) exceeds $${effectiveBudgetCap.toLocaleString()}/mo max budget by $${overBy.toLocaleString()}/mo`
+          `Starting rate (${formatGroundedValue(relevantMinRent, getAuthoritativeVerificationDate(property.sources))}) exceeds ${formatGroundedValue(effectiveBudgetCap)} max budget by ${formatGroundedValue(overBy)}`
         );
         breakdown.budget = overBy <= 150 ? 10 : 2;
       }
@@ -432,9 +433,9 @@ export function evaluateDeterministicMatches(
 
     const bestPlan = candidatePlans[0];
     const priceText = bestPlan?.pricing_min
-      ? `starting at $${bestPlan.pricing_min.toLocaleString()}/mo (${bestPlan.floor_plan_name})`
+      ? `starting at ${formatGroundedValue(bestPlan.pricing_min, getAuthoritativeVerificationDate(property.sources))} (${bestPlan.floor_plan_name})`
       : property.min_rent
-      ? `starting around $${property.min_rent.toLocaleString()}/mo`
+      ? `starting at ${formatGroundedValue(property.min_rent, getAuthoritativeVerificationDate(property.sources))}`
       : "pricing requires confirmation";
 
     const explanationParts: string[] = [
@@ -453,8 +454,8 @@ export function evaluateDeterministicMatches(
       property,
       matching_floor_plans: candidatePlans,
       match_score: totalScore,
-      match_explanation: explanationParts.join(" "),
-      mismatch_reasons: mismatchReasons,
+      match_explanation: groundRecordedProse(explanationParts.join(" "), getAuthoritativeVerificationDate(property.sources)),
+      mismatch_reasons: mismatchReasons.map((reason) => groundRecordedProse(reason, getAuthoritativeVerificationDate(property.sources))),
       hard_requirement_passed: hardPassed,
       is_stretch: isStretch,
       stretch_over_by: stretchOverBy,

@@ -1,5 +1,8 @@
 "use client";
 
+import type { MatchCounts } from "@/types/domain";
+import { GroundedValue } from "@/components/ui/grounded-value";
+import { getAuthoritativeVerificationDate } from "@/lib/provenance";
 import React, { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -60,6 +63,7 @@ export function LocatorAiAssistant({
   const [criteria, setCriteria] = useState<ExtractedSearchCriteria | null>(null);
   const [followUps, setFollowUps] = useState<string[]>([]);
   const [matches, setMatches] = useState<ApartmentMatchResult[]>([]);
+  const [matchCounts, setMatchCounts] = useState<MatchCounts | null>(null);
   const [gated, setGated] = useState(false);
   const [provisional, setProvisional] = useState(false);
   const [missingRequiredFields, setMissingRequiredFields] = useState<
@@ -134,6 +138,7 @@ export function LocatorAiAssistant({
         setProvisional(Boolean(data.provisional));
         setMissingRequiredFields(data.missingRequiredFields || []);
         setMatches(data.matches || []);
+        setMatchCounts(data.matchCounts ?? null);
         setProviderMode(data.provider || null);
         if (mode === "execute_search" && !data.gated) {
           router.refresh();
@@ -466,6 +471,11 @@ export function LocatorAiAssistant({
                 </div>
               ) : null}
 
+              {matchCounts && !gated && matches.length === 0 && criteria?.budget_max != null && (
+                <p className="type-supporting" aria-live="polite">
+                  {matchCounts.in_budget_count} of {matchCounts.evaluated_count} in your budget
+                </p>
+              )}
               {matches.length > 0 ? (
                 <div className="space-y-3">
                   {provisional && missingRequiredFields.length > 0 ? (
@@ -475,7 +485,7 @@ export function LocatorAiAssistant({
                   ) : null}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="type-subheading">
-                      Top Grounded Matches ({matches.length})
+                      Top Grounded Matches{matchCounts && criteria?.budget_max != null ? ` · ${matchCounts.in_budget_count} of ${matchCounts.evaluated_count} in your budget` : ""}
                     </h3>
                     <div className="flex items-center gap-2">
                       <Link
@@ -519,9 +529,7 @@ export function LocatorAiAssistant({
                                 : ""}
                               {m.property.city} ·{" "}
                               <span className="tabular-nums font-medium text-brand-charcoal">
-                                {m.property.min_rent !== null
-                                  ? `From ${formatCurrency(m.property.min_rent)}/mo`
-                                  : "Pricing unconfirmed"}
+                                <GroundedValue value={m.property.min_rent} verifiedAt={getAuthoritativeVerificationDate(m.property.sources)} />
                               </span>
                             </p>
                           </div>

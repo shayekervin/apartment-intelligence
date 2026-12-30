@@ -335,6 +335,11 @@ export interface PropertyWithIntelligence {
   locator_notes?: PropertyLocatorNotesRecord | null;
 }
 
+export interface MatchCounts {
+  evaluated_count: number;
+  in_budget_count: number;
+}
+
 export interface MatchScoreBreakdown {
   budget: number;
   geography: number;

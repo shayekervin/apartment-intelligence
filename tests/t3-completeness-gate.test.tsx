@@ -211,6 +211,7 @@ describe("T3 completeness gate, year inference, banner, and parking", () => {
         expect(blocked.provisional).toBe(false);
         expect(blocked.matches).toEqual([]);
         expect(blocked.search).toBeNull();
+        expect(blocked.matchCounts).toEqual({ evaluated_count: 0, in_budget_count: 0 });
         expect(blocked.missingRequiredFields).toEqual([c.field]);
         expect(blocked.followUpQuestions).toHaveLength(1);
         expect(blocked.followUpQuestions[0]).toMatch(c.questionRegex);
@@ -225,6 +226,7 @@ describe("T3 completeness gate, year inference, banner, and parking", () => {
         expect(conciergeBlocked.gated).toBe(true);
         expect(conciergeBlocked.provisional).toBe(false);
         expect(conciergeBlocked.matches).toEqual([]);
+        expect(conciergeBlocked.matchCounts).toEqual({ evaluated_count: 0, in_budget_count: 0 });
         expect(conciergeBlocked.missingRequiredFields).toEqual([c.field]);
         expect(conciergeBlocked.followUpQuestions).toHaveLength(1);
         expect(conciergeBlocked.followUpQuestions[0]).toMatch(c.questionRegex);

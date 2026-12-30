@@ -8,7 +8,7 @@ import {
   generateFollowUpQuestions,
 } from "@/lib/services/ai-locator";
 import { runPublicConciergeTurn } from "@/lib/services/concierge";
-import { renterMatches, renterChoice } from "@/lib/services/renter-choices";
+import { renterMatchesWithCounts, renterChoice } from "@/lib/services/renter-choices";
 import { getPublicAgentBySlug } from "@/lib/auth/service";
 import {
   conciergeChatSchema,
@@ -98,6 +98,7 @@ export async function POST(
         return NextResponse.json({
           criteria,
           matches: [],
+          matchCounts: { evaluated_count: 0, in_budget_count: 0 },
           gated: true,
           provisional: false,
           missingRequiredFields,
@@ -105,9 +106,10 @@ export async function POST(
         });
       }
 
-      const matches = await renterMatches(criteria);
+      const { matches, matchCounts } = await renterMatchesWithCounts(criteria);
       return NextResponse.json({
         criteria,
+        matchCounts,
         matches: matches.map((m) => renterChoice(m, criteria)),
         gated: false,
         provisional: false,

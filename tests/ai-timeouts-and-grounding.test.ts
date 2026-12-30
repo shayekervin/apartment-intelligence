@@ -100,6 +100,7 @@ describe("M4 OpenAI timeouts and output validation", () => {
       property_name: "Uptown Test Court",
       city: "Dallas",
       verification_status: "VERIFIED",
+      verification_date: "2026-12-28T12:00:00Z",
     },
   ];
 
@@ -307,6 +308,8 @@ describe("M4 OpenAI timeouts and output validation", () => {
 
   describe("draftClientFollowUp Zod validation and dollar grounding", () => {
     it.each([
+      ["bare known budget", "Uptown Test Court fits your $1,800/mo budget."],
+      ["undated verification", "Uptown Test Court (VERIFIED) is ready to tour."],
       ["invented rent", "Uptown Test Court starts at $1,450/mo; rates need confirmation."],
       ["k shorthand", "Uptown Test Court has units around $1.4k/mo; confirm live rates."],
       ["tight range", "Uptown Test Court is around $1,800–2,200/mo; confirm live rates."],
@@ -355,8 +358,8 @@ describe("M4 OpenAI timeouts and output validation", () => {
 
     it("accepts grounded drafts referencing budget_max, year punctuation, or no dollar amounts", async () => {
       const validDrafts = [
-        "Hi Jordan, Uptown Test Court fits under $1,800 - 2027 move-in. Rates require leasing confirmation.",
-        "Hi Jordan, Uptown Test Court fits your $1800 target. Confirm daily rates with the leasing desk.",
+        "Hi Jordan, Uptown Test Court fits under $1,800/mo (estimated) - 2027 move-in. Rates require leasing confirmation.",
+        "Hi Jordan, Uptown Test Court fits your $1,800/mo (estimated) target. Confirm daily rates with the leasing desk.",
         "Hi Jordan, I pulled Uptown Test Court for your tour list. Rates are subject to leasing office confirmation.",
       ];
       let idx = 0;
@@ -370,6 +373,36 @@ describe("M4 OpenAI timeouts and output validation", () => {
         expect(result.draft).toBe(expected);
       }
     });
+  });
+
+  describe("T4 model provenance enforcement", () => {
+    it.each(["explanation", "comparison", "concierge"])(
+      "rejects a bare price and undated verification in %s output", async (surface) => {
+        const unsafe = "The community starts at $1,800/mo (VERIFIED).";
+        const payload = surface === "explanation"
+          ? JSON.stringify({ explanation: unsafe })
+          : surface === "comparison"
+            ? JSON.stringify({ summary_note: unsafe, items: [{
+                property_id: prop1.id, pros: [unsafe], cons: [],
+                estimated_monthly_note: unsafe, verified_move_in_fees_note: "Confirm fees.",
+              }] })
+            : unsafe;
+        stubClientFetch("sk-test-provenance", async () => mockChatCompletionResponse(payload));
+        const criteria = extractedPreferencesSchema.parse({ budget_max: 1800 });
+        const match = makeMatch(prop1);
+        const result = surface === "explanation"
+          ? await explainPropertyMatch(criteria, match)
+          : surface === "comparison"
+            ? await generateComparisonReport(criteria, [prop1])
+            : await generateConciergeReply({
+                agent: { full_name: "Demo locator", market_focus: "DFW" },
+                message: "Show my matches", history: [], criteria,
+                matches: [match], followUpQuestions: [],
+              });
+        expect(result.provider).toBe("deterministic-fallback");
+        expect(JSON.stringify(result)).not.toContain(unsafe);
+      }
+    );
   });
 
   describe("generateComparisonReport property ID reconciliation and persistence", () => {
@@ -494,7 +527,7 @@ describe("M4 OpenAI timeouts and output validation", () => {
     });
   });
 
-  describe("Deterministic fallback unchanged when OPENAI_API_KEY is unset", () => {
+  describe("Deterministic fallback with T4 provenance when OPENAI_API_KEY is unset", () => {
     it("returns deterministic outputs without calling fetch", async () => {
       const fetchSpy = vi.fn();
       vi.stubGlobal("fetch", fetchSpy);
@@ -504,13 +537,13 @@ describe("M4 OpenAI timeouts and output validation", () => {
       const sms = await draftClientFollowUp(baseClient, baseTopMatches, "sms");
       expect(sms.provider).toBe("deterministic-fallback");
       expect(sms.draft).toBe(
-        "Hi Jordan! I pulled your top DFW apartment matches (Uptown Test Court (Dallas — VERIFIED)). Rates are subject to daily leasing confirmation — want me to lock in tour times for your favorites this week?"
+        "Hi Jordan! I pulled your top DFW apartment matches (Uptown Test Court (Dallas — VERIFIED · Dec 28, 2026)). Rates are subject to daily leasing confirmation — want me to lock in tour times for your favorites this week?"
       );
 
       const email = await draftClientFollowUp(baseClient, baseTopMatches, "email");
       expect(email.provider).toBe("deterministic-fallback");
-      expect(email.draft).toContain("your $1,800/mo budget and 2027-03-01 move-in target");
-      expect(email.draft).toContain("Uptown Test Court (Dallas — VERIFIED)");
+      expect(email.draft).toContain("your $1,800/mo (estimated) budget and 2027-03-01 move-in target");
+      expect(email.draft).toContain("Uptown Test Court (Dallas — VERIFIED · Dec 28, 2026)");
 
       const report = await generateComparisonReport(null, [prop1, prop2]);
       expect(report.provider).toBe("deterministic-fallback");

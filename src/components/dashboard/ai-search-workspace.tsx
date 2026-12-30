@@ -1,5 +1,8 @@
 "use client";
 
+import type { MatchCounts } from "@/types/domain";
+import { GroundedValue } from "@/components/ui/grounded-value";
+import { getAuthoritativeVerificationDate } from "@/lib/provenance";
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -38,7 +41,7 @@ import {
   type RequiredMatchField,
 } from "@/lib/config/completeness";
 import { inferMoveInWindow } from "@/lib/config/move-in";
-import { cn, formatCurrency, formatDateShort } from "@/lib/utils";
+import { cn, formatDateShort } from "@/lib/utils";
 import type {
   ApartmentMatchResult,
   ClientRecord,
@@ -142,6 +145,7 @@ export function AiSearchWorkspace({
   const [searching, setSearching] = useState(false);
   const [followUps, setFollowUps] = useState<string[]>([]);
   const [matches, setMatches] = useState<ApartmentMatchResult[]>([]);
+  const [matchCounts, setMatchCounts] = useState<MatchCounts | null>(null);
   const [gated, setGated] = useState(false);
   const [provisional, setProvisional] = useState(false);
   const [missingRequiredFields, setMissingRequiredFields] = useState<
@@ -264,6 +268,7 @@ export function AiSearchWorkspace({
         setProvisional(Boolean(data.provisional));
         setMissingRequiredFields(data.missingRequiredFields || []);
         setMatches(data.matches || []);
+        setMatchCounts(data.matchCounts ?? null);
         setProviderMode(data.provider);
         setSelectedPropertyIds(
           (data.matches || [])
@@ -640,6 +645,11 @@ export function AiSearchWorkspace({
       </form>
 
       {/* Matched Apartment Results */}
+      {matchCounts && !gated && matches.length === 0 && budgetMax !== "" && (
+        <p className="type-supporting" aria-live="polite">
+          {matchCounts.in_budget_count} of {matchCounts.evaluated_count} in your budget
+        </p>
+      )}
       {matches.length > 0 ? (
         <div className="space-y-4">
           {provisional && missingRequiredFields.length > 0 ? (
@@ -648,7 +658,7 @@ export function AiSearchWorkspace({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-brand-blue-border bg-brand-blue-subtle/80 p-4">
             <div>
               <h2 className="text-base font-semibold text-brand-charcoal">
-                Grounded Property Matches ({matches.length} evaluated)
+                Grounded Property Matches{matchCounts && budgetMax !== "" ? ` · ${matchCounts.in_budget_count} of ${matchCounts.evaluated_count} in your budget` : ""}
               </h2>
               <p className="text-xs text-brand-slate">
                 Fit Index reflects heuristic alignment with stated criteria. Always confirm non-verified rates before quoting.
@@ -767,12 +777,7 @@ export function AiSearchWorkspace({
                             · {fp.bedrooms}BR/{fp.bathrooms}BA
                             {fp.square_feet ? ` · ${fp.square_feet} sf` : ""} ·{" "}
                             <span className="font-semibold text-brand-blue-hover tabular-nums">
-                              {formatCurrency(fp.pricing_min)}
-                              {fp.pricing_max &&
-                              fp.pricing_max !== fp.pricing_min
-                                ? `–${formatCurrency(fp.pricing_max)}`
-                                : ""}
-                              /mo est.
+                              <GroundedValue value={fp.pricing_min} max={fp.pricing_max} verifiedAt={getAuthoritativeVerificationDate(m.property.sources)} />
                             </span>{" "}
                             ({fp.availability_status})
                           </div>
