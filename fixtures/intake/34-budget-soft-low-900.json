@@ -1,0 +1,17 @@
+{
+  "id": "34-budget-soft-low-900",
+  "utterance": "Studio in Arlington around $900, moving next month, no pets",
+  "reference_date": "2026-12-15T18:00:00Z",
+  "expected": {
+    "budget_max": 900,
+    "budget_soft": 1000,
+    "bedroom_count": 0,
+    "move_in_month": 1,
+    "move_in_year": 2027,
+    "pets_required": "none",
+    "preferred_cities": [
+      "Arlington"
+    ]
+  },
+  "notes": "Category: firm-vs-soft-budget. Low-end soft cap ('around $900' -> round_up_25(990) = 1000) with relative 'next month' anchored to 2026-12-15 America/Chicago."
+}

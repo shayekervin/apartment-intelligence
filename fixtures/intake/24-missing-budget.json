@@ -1,0 +1,23 @@
+{
+  "id": "24-missing-budget",
+  "utterance": "Need a 2br in Uptown Dallas moving June 2027, I have a small dog and want a pool",
+  "expected": {
+    "budget_min": null,
+    "budget_max": null,
+    "budget_soft": null,
+    "bedroom_count": 2,
+    "move_in_month": 6,
+    "move_in_year": 2027,
+    "pets_required": "dog",
+    "preferred_cities": [
+      "Dallas"
+    ],
+    "preferred_neighborhoods": [
+      "Uptown"
+    ],
+    "amenities": [
+      "Pool"
+    ]
+  },
+  "notes": "Category: missing-fields. Budget omitted; extractor must leave budget_min, budget_max, and budget_soft null."
+}

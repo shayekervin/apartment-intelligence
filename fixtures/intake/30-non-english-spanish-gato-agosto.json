@@ -1,0 +1,16 @@
+{
+  "id": "30-non-english-spanish-gato-agosto",
+  "utterance": "Studio en Fort Worth, presupuesto max $1,400, agosto 2027, tengo un gato",
+  "expected": {
+    "budget_max": 1400,
+    "budget_soft": null,
+    "bedroom_count": 0,
+    "move_in_month": 8,
+    "move_in_year": 2027,
+    "pets_required": "cat",
+    "preferred_cities": [
+      "Fort Worth"
+    ]
+  },
+  "notes": "Category: non-english-fragments. Spanish month 'agosto 2027', 'presupuesto max', and 'tengo un gato'."
+}

@@ -29,3 +29,6 @@ supabase/.temp/
 .env.*
 !.env.example
 supabase/.branches/
+
+# AI eval harness outputs
+eval-results/

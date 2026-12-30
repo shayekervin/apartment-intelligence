@@ -1,0 +1,37 @@
+{
+  "id": "19-midthread-soft-raised-to-firm",
+  "utterance": "Actually bump my budget up to $1,800 max, hard cap.",
+  "existing_criteria": {
+    "preferred_cities": [
+      "Dallas"
+    ],
+    "bedroom_count": 1,
+    "budget_max": 1400,
+    "budget_soft": 1550,
+    "move_in_month": 5,
+    "move_in_year": 2027,
+    "pets_required": "none"
+  },
+  "history": [
+    {
+      "role": "renter",
+      "content": "1br in Dallas around $1,400, moving May 2027, no pets."
+    },
+    {
+      "role": "assistant",
+      "content": "Got it — searching 1br options in Dallas around $1,400 for May 2027 with no pets."
+    }
+  ],
+  "expected": {
+    "budget_max": 1800,
+    "budget_soft": null,
+    "bedroom_count": 1,
+    "move_in_month": 5,
+    "move_in_year": 2027,
+    "pets_required": "none",
+    "preferred_cities": [
+      "Dallas"
+    ]
+  },
+  "notes": "Category: mid-thread-budget-change. Prior soft budget ($1,400 / soft $1,550) replaced by higher firm cap ($1,800)."
+}

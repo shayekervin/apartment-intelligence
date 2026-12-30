@@ -1,0 +1,17 @@
+{
+  "id": "11-range-between-1400-1750",
+  "utterance": "Looking for a 1br in Dallas between $1,400 and $1,750, moving May 2027, no pets",
+  "expected": {
+    "budget_min": 1400,
+    "budget_max": 1750,
+    "budget_soft": null,
+    "bedroom_count": 1,
+    "move_in_month": 5,
+    "move_in_year": 2027,
+    "pets_required": "none",
+    "preferred_cities": [
+      "Dallas"
+    ]
+  },
+  "notes": "Category: ranges. Explicit 'between X and Y' range keeps budget_soft null."
+}

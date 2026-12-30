@@ -1,0 +1,18 @@
+{
+  "id": "25-missing-beds-and-move-in",
+  "utterance": "Looking in Addison under $1,700, no pets, need covered parking",
+  "expected": {
+    "budget_max": 1700,
+    "budget_soft": null,
+    "bedroom_count": null,
+    "move_in_month": null,
+    "move_in_year": null,
+    "move_in_flexible": false,
+    "pets_required": "none",
+    "preferred_cities": [
+      "Addison"
+    ],
+    "parking_required": true
+  },
+  "notes": "Category: missing-fields. Bedrooms and move-in date omitted; must remain null rather than defaulted."
+}

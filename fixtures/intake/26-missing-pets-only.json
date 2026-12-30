@@ -1,0 +1,18 @@
+{
+  "id": "26-missing-pets-only",
+  "utterance": "1br in Fort Worth under $1,550, moving in March 2027, work in Downtown Fort Worth within 20 minutes",
+  "expected": {
+    "budget_max": 1550,
+    "budget_soft": null,
+    "bedroom_count": 1,
+    "move_in_month": 3,
+    "move_in_year": 2027,
+    "pets_required": "unknown",
+    "preferred_cities": [
+      "Fort Worth"
+    ],
+    "commute_destination": "Downtown Fort Worth",
+    "maximum_commute_minutes": 20
+  },
+  "notes": "Category: missing-fields. Pets never mentioned; pets_required must stay 'unknown' so the completeness gate asks."
+}

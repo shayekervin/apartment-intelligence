@@ -1,0 +1,20 @@
+{
+  "id": "35-budget-soft-high-3000-cap",
+  "utterance": "3br in Legacy West Plano, somewhere near $3,000, moving in 2 months, 1 dog",
+  "reference_date": "2026-12-15T18:00:00Z",
+  "expected": {
+    "budget_max": 3000,
+    "budget_soft": 3200,
+    "bedroom_count": 3,
+    "move_in_month": 2,
+    "move_in_year": 2027,
+    "pets_required": "dog",
+    "preferred_cities": [
+      "Plano"
+    ],
+    "preferred_neighborhoods": [
+      "Legacy West"
+    ]
+  },
+  "notes": "Category: firm-vs-soft-budget. High-end soft cap hits +$200 ceiling ('somewhere near $3,000' -> 3200, not 3300) with 'in 2 months' anchored to 2026-12-15 America/Chicago."
+}

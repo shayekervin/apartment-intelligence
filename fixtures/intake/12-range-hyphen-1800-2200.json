@@ -1,0 +1,17 @@
+{
+  "id": "12-range-hyphen-1800-2200",
+  "utterance": "2br in Addison, $1,800-$2,200/mo, moving August 2027, 1 dog",
+  "expected": {
+    "budget_min": 1800,
+    "budget_max": 2200,
+    "budget_soft": null,
+    "bedroom_count": 2,
+    "move_in_month": 8,
+    "move_in_year": 2027,
+    "pets_required": "dog",
+    "preferred_cities": [
+      "Addison"
+    ]
+  },
+  "notes": "Category: ranges. Hyphenated numeric range '$1,800-$2,200/mo' keeps budget_soft null."
+}

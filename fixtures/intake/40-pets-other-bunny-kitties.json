@@ -1,0 +1,17 @@
+{
+  "id": "40-pets-other-bunny-kitties",
+  "utterance": "1br in Irving under $1,550 for October 2027, moving with my small indoor pet rabbit, no parking needed",
+  "expected": {
+    "budget_max": 1550,
+    "budget_soft": null,
+    "bedroom_count": 1,
+    "move_in_month": 10,
+    "move_in_year": 2027,
+    "pets_required": "other",
+    "preferred_cities": [
+      "Irving"
+    ],
+    "parking_required": false
+  },
+  "notes": "Category: pet-phrasing. Non-dog/non-cat companion animal ('pet rabbit') maps to pets_required: 'other'; explicit 'no parking needed'."
+}

@@ -1,0 +1,37 @@
+{
+  "id": "21-midthread-currency-word-bump",
+  "utterance": "Talked to my roommate, we can go up to 2.1k max now.",
+  "existing_criteria": {
+    "preferred_cities": [
+      "Frisco"
+    ],
+    "bedroom_count": 2,
+    "budget_max": 1600,
+    "budget_soft": null,
+    "move_in_month": 6,
+    "move_in_year": 2027,
+    "pets_required": "none"
+  },
+  "history": [
+    {
+      "role": "renter",
+      "content": "Looking for a 2br in Frisco under $1,600 for June 2027, no pets."
+    },
+    {
+      "role": "assistant",
+      "content": "Noted — 2br in Frisco under $1,600 for June 2027, no pets."
+    }
+  ],
+  "expected": {
+    "budget_max": 2100,
+    "budget_soft": null,
+    "bedroom_count": 2,
+    "move_in_month": 6,
+    "move_in_year": 2027,
+    "pets_required": "none",
+    "preferred_cities": [
+      "Frisco"
+    ]
+  },
+  "notes": "Category: mid-thread-budget-change. Budget increased mid-thread using '2.1k max' shorthand while preserving other criteria."
+}

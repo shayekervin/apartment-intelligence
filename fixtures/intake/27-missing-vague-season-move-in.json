@@ -1,0 +1,17 @@
+{
+  "id": "27-missing-vague-season-move-in",
+  "utterance": "Looking for a 1br in Dallas around $1,600, moving sometime this summer, no pets",
+  "expected": {
+    "budget_max": 1600,
+    "budget_soft": 1775,
+    "bedroom_count": 1,
+    "move_in_month": null,
+    "move_in_year": null,
+    "move_in_flexible": true,
+    "pets_required": "none",
+    "preferred_cities": [
+      "Dallas"
+    ]
+  },
+  "notes": "Category: missing-fields. Vague season ('sometime this summer') leaves move_in_month/year null with move_in_flexible true."
+}

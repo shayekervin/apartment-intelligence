@@ -1,0 +1,17 @@
+{
+  "id": "06-currency-15-hundo-firm",
+  "utterance": "Need a 1br in Dallas, 15 hundo max, moving June 2027, no pets",
+  "expected": {
+    "budget_min": null,
+    "budget_max": 1500,
+    "budget_soft": null,
+    "bedroom_count": 1,
+    "move_in_month": 6,
+    "move_in_year": 2027,
+    "pets_required": "none",
+    "preferred_cities": [
+      "Dallas"
+    ]
+  },
+  "notes": "Category: currency-words. Slang '15 hundo' with firm 'max' qualifier."
+}

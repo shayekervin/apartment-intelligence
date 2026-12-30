@@ -1,0 +1,18 @@
+{
+  "id": "05-typo-plano-mckiney-novmber",
+  "utterance": "1bd in Plnao or McKiney roughly $1,500, mid Novmber 2027, have a golden retrever",
+  "expected": {
+    "budget_max": 1500,
+    "budget_soft": 1650,
+    "bedroom_count": 1,
+    "move_in_month": 11,
+    "move_in_year": 2027,
+    "move_in_flexible": true,
+    "pets_required": "dog",
+    "preferred_cities": [
+      "Plano",
+      "McKinney"
+    ]
+  },
+  "notes": "Category: typos. Multiple misspelled cities, month, and dog breed with soft budget and flexible move qualifier."
+}

@@ -1,0 +1,16 @@
+{
+  "id": "31-non-english-french-irving",
+  "utterance": "1 bed in Irving, around $1,600, moving September 2027, pas d'animaux",
+  "expected": {
+    "budget_max": 1600,
+    "budget_soft": 1775,
+    "bedroom_count": 1,
+    "move_in_month": 9,
+    "move_in_year": 2027,
+    "pets_required": "none",
+    "preferred_cities": [
+      "Irving"
+    ]
+  },
+  "notes": "Category: non-english-fragments. French fragment 'pas d'animaux' -> pets_required: 'none'."
+}

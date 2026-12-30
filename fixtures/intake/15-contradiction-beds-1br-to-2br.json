@@ -1,0 +1,16 @@
+{
+  "id": "15-contradiction-beds-1br-to-2br",
+  "utterance": "Looking for a 1br in Dallas under $2,100 for July 2027, actually make that a 2br since I work from home and need an office, no pets",
+  "expected": {
+    "budget_max": 2100,
+    "budget_soft": null,
+    "bedroom_count": 2,
+    "move_in_month": 7,
+    "move_in_year": 2027,
+    "pets_required": "none",
+    "preferred_cities": [
+      "Dallas"
+    ]
+  },
+  "notes": "Category: contradictions. Same-utterance bedroom revision from 1br to 2br; latest stated preference wins."
+}
