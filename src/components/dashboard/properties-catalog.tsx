@@ -452,10 +452,14 @@ export function PropertiesCatalog({
                       {p.neighborhood ? ` · ${p.neighborhood}` : ""}
                     </p>
                   </div>
-                  <VerificationBadge
-                    status={p.effective_verification_status}
-                    daysSinceVerified={p.days_since_verified}
-                  />
+                  {p.catalog_research_only ? (
+                    <Badge variant="slate">Research only</Badge>
+                  ) : (
+                    <VerificationBadge
+                      status={p.effective_verification_status}
+                      daysSinceVerified={p.days_since_verified}
+                    />
+                  )}
                 </div>
               </CardHeader>
 

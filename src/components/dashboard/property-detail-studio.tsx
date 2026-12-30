@@ -306,6 +306,9 @@ export function PropertyDetailStudio({
               status={property.effective_verification_status}
               daysSinceVerified={property.days_since_verified}
             />
+            {property.catalog_research_only ? (
+              <Badge variant="slate">Research only</Badge>
+            ) : null}
             {property.is_demo_seed ? (
               <Badge variant="slate">DEMO SEED</Badge>
             ) : null}
@@ -344,6 +347,11 @@ export function PropertyDetailStudio({
       />
 
       {/* Prominent Accuracy Disclaimer */}
+      {property.catalog_research_only ? (
+        <StatusBanner variant="warning" title="Research only">
+          The community identity is verified. Leasing terms, rents, layouts and current availability are not confirmed. This property is not eligible for AI matching or tour scheduling.
+        </StatusBanner>
+      ) : null}
       {property.effective_verification_status !== "VERIFIED" ? (
         <StatusBanner
           variant="warning"

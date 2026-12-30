@@ -247,11 +247,16 @@ it("restores the exact prior policies, RLS flags and grants on rollback, then re
   const later = "20261228020000_provider_publication_rights.sql";
   const laterMigration = fs.readFileSync(path.join("supabase/migrations", later), "utf8");
   const laterRollback = fs.readFileSync(path.join("supabase/rollbacks", later), "utf8");
+  const directory = fs.readdirSync("supabase/migrations").find(f => f.endsWith("_directory_identity_catalog.sql"));
+  if (!directory) throw new Error("Directory identity migration missing");
+  const directoryMigration = fs.readFileSync(path.join("supabase/migrations", directory), "utf8");
+  const directoryRollback = fs.readFileSync(path.join("supabase/rollbacks", directory), "utf8");
   try {
-    for (const file of fs.readdirSync("supabase/migrations").filter(f => f.endsWith(".sql") && f !== migration && f !== later).sort()) {
+    for (const file of fs.readdirSync("supabase/migrations").filter(f => f.endsWith(".sql") && f !== migration && f !== later && f !== directory).sort()) {
       await before.exec(fs.readFileSync(path.join("supabase/migrations", file), "utf8"));
     }
     const secure = await catalog(db);
+    await db.transaction(tx => tx.exec(directoryRollback));
     await db.transaction(tx => tx.exec(laterRollback));
     await db.transaction(tx => tx.exec(fs.readFileSync(rollback, "utf8")));
     expect(await catalog(db)).toEqual(await catalog(before));
@@ -266,6 +271,7 @@ it("restores the exact prior policies, RLS flags and grants on rollback, then re
     await db.exec("GRANT TRUNCATE, REFERENCES, TRIGGER ON public.clients TO authenticated");
     await db.transaction(tx => tx.exec(fs.readFileSync(path.join("supabase/migrations", migration), "utf8")));
     await db.transaction(tx => tx.exec(laterMigration));
+    await db.transaction(tx => tx.exec(directoryMigration));
     expect(await catalog(db)).toEqual(secure);
   } finally { await before.close(); }
 });

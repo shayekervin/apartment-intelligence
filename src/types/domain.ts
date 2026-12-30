@@ -316,6 +316,7 @@ export interface PropertyWithIntelligence {
   parking_information: string | null;
   amenities: string[];
   property_status: PropertyStatus;
+  catalog_research_only?: boolean;
   is_demo_seed: boolean;
   created_at: string;
   updated_at: string;
