@@ -215,3 +215,76 @@ it("changes only the two RPC bodies, preserves their response shapes except agen
     await pg.exec(readFileSync(migration, "utf8"));
   }
 });
+
+it("suppresses expression for unmapped, pre-backfill, A and C rows on comparisons and tour passports", async () => {
+  const pg = await getPgDatabase();
+  const { client, token } = await fixture();
+  await pg.exec(`
+    -- Simulate a live media column as well as photos stored on older snapshots.
+    alter table public.properties add column if not exists photos jsonb;
+    insert into intake.official_community_staging
+      (site_key,property_name,address,city,state,postal_code,phone,website_url,operator_brand,source_url,source_type,checked_on,phone_type)
+    values ('75201:10fixturest','Passport Test Court','10 Fixture St','Dallas','TX','75201',
+      '+12145550100','https://other.invalid','Test','https://cortland.com','official_community_website',
+      current_date,'published leasing contact; not phone-confirmed');
+    insert into intake.independent_directory_release(site_key,batch) values ('75201:10fixturest','link-test');
+    insert into intake.directory_fact_evidence(site_key,fact,value,verification_url,access_review_url,verified_on,basis,decision_note)
+      select s.site_key,f,v,'https://other.invalid/check','https://other.invalid/review',current_date,
+        'independent_public_source','Independent test evidence'
+      from intake.official_community_staging s cross join lateral
+      (values('name',property_name),('street',address),('city',city),('zip',postal_code)) x(f,v)
+      where site_key='75201:10fixturest';
+  `);
+  await pg.query(`update public.properties set directory_site_key='75201:10fixturest',
+    description='Copied marketing description', photos='["Copied live photo"]' where id=$1`, [propertyId]);
+  await pg.query(`insert into public.floor_plans(property_id,floor_plan_name,bedrooms,bathrooms,pricing_min,availability_status)
+    values ($1,'Copied plan title',2,1,1725,'AVAILABLE')`, [propertyId]);
+  await pg.query(`update public.property_sources set source_name='Copied name',
+    verification_notes='Copied notes' where property_id=$1`, [propertyId]);
+  await pg.query(`insert into public.property_pricing(property_id,minimum_price,special_offer)
+    values ($1,1725,'Copied special')`, [propertyId]);
+  const report = await createComparisonReportRecord(agent.authUserId, agent.profile.id, {
+    client_id: client.id, title: "Link test", status: "SHARED", properties: [{ property_id: propertyId }],
+  });
+  await pg.query(`update public.comparison_properties set shared_snapshot =
+    shared_snapshot || '{"photos":["Copied image"],"description":"Copied prose","active_special":"Copied deal"}'::jsonb
+    where comparison_id=$1`, [report.id]);
+  async function expectFactsOnly() {
+    const item = (await getPublicComparisonByShareToken(report.share_token))?.items[0];
+    expect(item?.property.property_name).toBe("Passport Test Court");
+    expect(item?.property.floor_plans[0]).toMatchObject({ bedrooms: 2, bathrooms: 1, pricing_min: 1725 });
+    expect(item?.shared_snapshot?.floor_plans[0]).toMatchObject({ bedrooms: 2, bathrooms: 1, pricing_min: 1725 });
+    expect(item?.property.description).toBeNull();
+    expect(item?.property).not.toHaveProperty("photos");
+    expect(item?.shared_snapshot).not.toHaveProperty("photos");
+    expect(item?.property.sources[0].verification_notes).toBeNull();
+    expect(item?.property.active_special).toBeNull();
+    expect(item?.property.pricing_records[0].special_offer).toBeNull();
+    expect(JSON.stringify(item)).not.toContain("Copied");
+    const passport = await getPublicTourPassportByToken(token);
+    expect(passport?.property.property_name).toBe("Passport Test Court");
+    expect(passport?.property).not.toHaveProperty("description");
+    expect(passport?.property).not.toHaveProperty("photos");
+    expect(JSON.stringify(passport)).not.toContain("Copied");
+  }
+  for (const [host, tier] of [["cortland.com", "A"], ["www.greystar.com", "C"], ["unmapped.invalid", null]]) {
+    const updated = await pg.query(`update intake.official_community_staging
+      set source_url=$1, expression_blocked=false where site_key='75201:10fixturest'
+      returning source_tier, expression_blocked`, ["https://" + host]);
+    expect(updated.rows).toEqual([{ source_tier: tier, expression_blocked: true }]);
+    await expectFactsOnly();
+  }
+  await pg.exec(`
+    alter table intake.official_community_staging disable trigger classify_directory_source;
+    update intake.official_community_staging set expression_blocked=null where site_key='75201:10fixturest';
+    alter table intake.official_community_staging enable trigger classify_directory_source;
+  `);
+  await expectFactsOnly();
+  // Inventory created before directory identity imports has no explicit key.
+  await pg.query("update public.properties set directory_site_key=null where id=$1", [propertyId]);
+  const legacy = (await getPublicComparisonByShareToken(report.share_token))?.items[0];
+  expect(legacy?.property.property_name).toBe("Passport Test Court");
+  expect(JSON.stringify(legacy)).not.toContain("Copied");
+  expect((await pg.query<{description: string}>("select description from public.properties where id=$1", [propertyId])).rows[0].description)
+    .toBe("Copied marketing description");
+});
