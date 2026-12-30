@@ -589,4 +589,75 @@ describe("T3 completeness gate, year inference, banner, and parking", () => {
         ?.hard_requirement_passed
     ).toBe(true);
   });
+
+  it("renders T3 UI and forces provisional search when pets_required provenance has source_span: null", async () => {
+    process.env.OPENAI_API_KEY = "sk-test-t3";
+    resetOpenAiClientForTests();
+    openAiState.create.mockResolvedValue({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              preferred_cities: ["Dallas"],
+              bedroom_count: 2,
+              budget_max: 1800,
+              move_in_date: "June 2027",
+              move_in_month: 6,
+              move_in_year: 2027,
+              pets_required: "dog",
+            }),
+          },
+        },
+      ],
+    });
+
+    const res = await extractRenterPreferences(
+      "2br in Dallas under $1,800 for June 2027, dog-friendly",
+      undefined,
+      undefined,
+      { now: FIXED_DEC }
+    );
+    expect(res.provider).toBe("openai");
+    expect(res.preferences.pets_required).toBe("unknown");
+    expect(res.preferences.field_provenance?.pets_required).toEqual({
+      source_span: null,
+      confidence: 0,
+      method: "default",
+    });
+
+    expect(() =>
+      renderToStaticMarkup(
+        <RenterPreferencesForm criteria={res.preferences} onSearch={() => {}} />
+      )
+    ).not.toThrow();
+
+    expect(() =>
+      renderToStaticMarkup(
+        <AiSearchWorkspace
+          clients={[]}
+          recentSearches={[]}
+          initialCriteria={res.preferences}
+        />
+      )
+    ).not.toThrow();
+
+    const bannerHtml = renderToStaticMarkup(
+      <ProvisionalMatchBanner
+        missingFields={getMissingRequiredFields(res.preferences)}
+      />
+    );
+    expect(bannerHtml).toContain("Provisional \u2014 missing: pets");
+
+    const forced = await executeAndPersistAgentSearch(
+      agentAuthUserId,
+      agentProfileId,
+      {
+        criteriaOverrides: res.preferences,
+        forceMatch: true,
+        now: FIXED_DEC,
+      }
+    );
+    expect(forced.provisional).toBe(true);
+    expect(forced.missingRequiredFields).toEqual(["pets_required"]);
+  });
 });
