@@ -1,6 +1,7 @@
 import { listAgentCommissions } from "@/lib/services/commissions";
 import React from "react";
 import { requireAgentSession } from "@/lib/auth/service";
+import { canEditCatalog } from "@/lib/auth/catalog-ui-permission";
 import { listClients, listTours } from "@/lib/services/crm";
 import { listSharedPropertiesForAgent } from "@/lib/services/properties";
 import { ToursManager } from "@/components/dashboard/tours-manager";
@@ -23,6 +24,7 @@ export default async function ToursPage() {
 
   return (
     <ToursManager
+      canEdit={await canEditCatalog()}
       linkedDeals={Object.fromEntries(
         deals.filter((d) => d.tour_id).map((d) => [d.tour_id!, d.id]),
       )}

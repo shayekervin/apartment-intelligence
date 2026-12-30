@@ -236,7 +236,7 @@ describe("T10 small fixes bundle", () => {
       expect(clientFilled).toContain("border-solid");
 
       const catalogEmpty = renderToStaticMarkup(
-        <PropertiesCatalog initialProperties={[]} startAdding={true} />
+        <PropertiesCatalog initialProperties={[]} startAdding={true} canEdit={true} />
       );
       expect(catalogEmpty).toContain('id="p_neighborhood"');
       expect(catalogEmpty).toContain('data-field-state="placeholder"');

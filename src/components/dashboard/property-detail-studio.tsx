@@ -13,6 +13,7 @@ import {
   ChevronUp,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CatalogReadOnlyNote, CatalogWriteFields } from "@/components/dashboard/catalog-write-gate";
 import {
   Card,
   CardContent,
@@ -41,9 +42,11 @@ import type {
 export function PropertyDetailStudio({
   initialProperty,
   googleMapsApiKey,
+  canEdit = false,
 }: {
   initialProperty: PropertyWithIntelligence;
   googleMapsApiKey?: string;
+  canEdit?: boolean;
 }) {
   const router = useRouter();
   const [property, setProperty] = useState(initialProperty);
@@ -159,6 +162,7 @@ export function PropertyDetailStudio({
 
   async function handleSaveLocatorNotes(e: React.FormEvent) {
     e.preventDefault();
+    if (canEdit !== true) return;
     setSavingLocatorNotes(true);
     try {
       const res = await fetch(
@@ -202,6 +206,7 @@ export function PropertyDetailStudio({
 
   async function handleSaveCore(e: React.FormEvent) {
     e.preventDefault();
+    if (canEdit !== true) return;
     setSavingCore(true);
     try {
       const res = await fetch(`/api/properties/${property.id}`, {
@@ -230,6 +235,7 @@ export function PropertyDetailStudio({
 
   async function handleAddFloorPlan(e: React.FormEvent) {
     e.preventDefault();
+    if (canEdit !== true) return;
     if (!fpName.trim()) return;
     const res = await fetch(`/api/properties/${property.id}/floor-plans`, {
       method: "POST",
@@ -261,6 +267,7 @@ export function PropertyDetailStudio({
 
   async function handleRecordVerification(e: React.FormEvent) {
     e.preventDefault();
+    if (canEdit !== true) return;
     setVerifying(true);
     try {
       const res = await fetch(`/api/properties/${property.id}/verify`, {
@@ -361,7 +368,7 @@ export function PropertyDetailStudio({
               : "Pricing & Availability Require Confirmation"
           }
         >
-          Do not represent recorded pricing as guaranteed rates. Contact the leasing office ({property.phone || "see official site"}) and log a fresh verification audit below before quoting move-in totals.
+          Do not represent recorded pricing as guaranteed rates. Contact the leasing office ({property.phone || "see official site"}) {canEdit === true ? "and log a fresh verification audit below before quoting move-in totals." : "to confirm current information before quoting move-in totals."}
         </StatusBanner>
       ) : null}
 
@@ -379,7 +386,7 @@ export function PropertyDetailStudio({
             <CardContent className="space-y-5">
               {property.floor_plans.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  No floor plans recorded yet. Add one below.
+                  {canEdit === true ? "No floor plans recorded yet. Add one below." : "No floor plans recorded yet."}
                 </p>
               ) : (
                 <>
@@ -493,6 +500,8 @@ export function PropertyDetailStudio({
                 onSubmit={handleAddFloorPlan}
                 className="rounded-xl border border-border bg-brand-gray-canvas p-4 space-y-3"
               >
+                {canEdit !== true ? <CatalogReadOnlyNote /> : null}
+                <CatalogWriteFields canEdit={canEdit} className="space-y-3">
                 <p className="text-xs font-semibold text-brand-charcoal">
                   Add Floor Plan Record
                 </p>
@@ -577,6 +586,7 @@ export function PropertyDetailStudio({
                     Add Plan
                   </Button>
                 </div>
+                </CatalogWriteFields>
               </form>
             </CardContent>
           </Card>
@@ -599,6 +609,8 @@ export function PropertyDetailStudio({
               ) : null}
 
               <form onSubmit={handleSaveCore} className="space-y-4">
+                {canEdit !== true ? <CatalogReadOnlyNote /> : null}
+                <CatalogWriteFields canEdit={canEdit} className="space-y-4">
                 <div>
                   <Label htmlFor="pd_website">Official Website URL</Label>
                   <Input
@@ -640,6 +652,7 @@ export function PropertyDetailStudio({
                     {savingCore ? "Saving..." : "Save Community Details"}
                   </Button>
                 </div>
+                </CatalogWriteFields>
               </form>
             </CardContent>
           </Card>
@@ -659,6 +672,8 @@ export function PropertyDetailStudio({
             </CardHeader>
             <CardContent>
               <form onSubmit={handleRecordVerification} className="space-y-3">
+                {canEdit !== true ? <CatalogReadOnlyNote /> : null}
+                <CatalogWriteFields canEdit={canEdit} className="space-y-3">
                 <div>
                   <Label htmlFor="pv_status">Verification Status</Label>
                   <Select
@@ -761,6 +776,7 @@ export function PropertyDetailStudio({
                 <Button type="submit" className="w-full" disabled={verifying}>
                   {verifying ? "Recording Audit..." : "Stamp Verification Record"}
                 </Button>
+                </CatalogWriteFields>
               </form>
             </CardContent>
           </Card>
@@ -780,6 +796,8 @@ export function PropertyDetailStudio({
             </CardHeader>
             <CardContent>
               <form onSubmit={handleSaveLocatorNotes} className="space-y-3">
+                {canEdit !== true ? <CatalogReadOnlyNote /> : null}
+                <CatalogWriteFields canEdit={canEdit} className="space-y-3">
                 <div>
                   <Label htmlFor="ln_mgmt">Management Company</Label>
                   <Input
@@ -881,6 +899,8 @@ export function PropertyDetailStudio({
                   />
                 </div>
 
+                </CatalogWriteFields>
+
                 {/* Progressive Disclosure for Screening Criteria */}
                 <div className="border-t border-border pt-2">
                   <button
@@ -901,6 +921,7 @@ export function PropertyDetailStudio({
                       </>
                     )}
                   </button>
+                  <CatalogWriteFields canEdit={canEdit}>
 
                   {showScreening ? (
                     <div className="mt-3 space-y-3">
@@ -983,8 +1004,10 @@ export function PropertyDetailStudio({
                       </div>
                     </div>
                   ) : null}
+                  </CatalogWriteFields>
                 </div>
 
+                <CatalogWriteFields canEdit={canEdit}>
                 <Button
                   type="submit"
                   variant="secondary"
@@ -996,6 +1019,7 @@ export function PropertyDetailStudio({
                     ? "Saving Commission Intel..."
                     : "Save Private Locator Rules"}
                 </Button>
+                </CatalogWriteFields>
               </form>
             </CardContent>
           </Card>
