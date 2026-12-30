@@ -322,7 +322,7 @@ export function assignRanksAndReasonChips(
     // Tier 1: Set-level deltas (kind: "delta")
     // -------------------------------------------------------------------------
     const { total, comparison } = effectiveMonthlyCost(
-      property, { pricing_min: rent }, criteria.budget_basis
+      property, { pricing_min: rent }, criteria.budget_basis, criteria
     );
     const cap = criteria.budget_max;
     const unknownBasis = (criteria.budget_basis ?? "unknown") === "unknown";

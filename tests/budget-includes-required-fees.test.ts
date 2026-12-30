@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { effectiveMonthlyCost } from "@/lib/config/budget";
 import { afterEach, expect, it, vi } from "vitest";
 import { executeAndPersistAgentSearch, extractRenterPreferences, matchApartments } from "@/lib/services/ai-locator";
 import { evaluateDeterministicMatches } from "@/lib/services/matching";
@@ -109,4 +110,71 @@ it("defaults to unknown and keeps a confirmed basis across turns", async () => {
   const updated = await extractRenterPreferences("including fees", preferences);
   const next = await extractRenterPreferences("two bedrooms", updated.preferences);
   expect(next.preferences.budget_basis).toBe("total_monthly");
+});
+
+const monthlyExtras = { pet_rent: 30, parking_fee: 65 };
+const plan = { pricing_min: 1575 };
+
+it.each(["dog", "cat", "other"] as const)("includes pet rent for %s", pets_required => {
+  const cost = effectiveMonthlyCost({ fee_schedule: monthlyExtras }, plan, "total_monthly", {
+    pets_required,
+  });
+  expect(cost.total).toBe(1605);
+  expect(cost.conditional).toEqual(["parking"]);
+});
+
+it.each(["none", "unknown"] as const)("keeps pet rent conditional for %s", pets_required => {
+  const cost = effectiveMonthlyCost({ fee_schedule: monthlyExtras }, plan, "total_monthly", {
+    pets_required, parking_required: true,
+  });
+  expect(cost.total).toBe(1640);
+  expect(cost.conditional).toEqual(["pet rent"]);
+});
+
+it("charges required parking exactly once", () => {
+  const cost = effectiveMonthlyCost({ fee_schedule: monthlyExtras }, plan, "total_monthly", {
+    parking_required: true,
+  });
+  expect(cost.total).toBe(1640);
+  expect(cost.conditional).toEqual(["pet rent"]);
+});
+
+it.each([false, null])("keeps parking conditional for parking_required=%s", parking_required => {
+  const cost = effectiveMonthlyCost({ fee_schedule: monthlyExtras }, plan, "total_monthly", {
+    pets_required: "dog", parking_required,
+  });
+  expect(cost.total).toBe(1605);
+  expect(cost.conditional).toEqual(["parking"]);
+});
+
+it("keeps both charges conditional when criteria are unavailable", () => {
+  const cost = effectiveMonthlyCost({ fee_schedule: monthlyExtras }, plan, "total_monthly");
+  expect(cost.total).toBe(1575);
+  expect(cost.conditional).toEqual(["pet rent", "parking"]);
+});
+
+it("keeps Aviata at $1,695 even when a conditional entry is labeled Pet", () => {
+  const cost = effectiveMonthlyCost({ fee_schedule: fees }, plan, "total_monthly", {
+    pets_required: "dog", parking_required: true,
+  });
+  expect(cost.total).toBe(1695);
+  expect(cost.conditional).toEqual(["Pet", "Optional"]);
+});
+
+it("uses the renter's combined charges in matching, explanations and plan stretch", () => {
+  const property = match("total_monthly", monthlyExtras).result.property;
+  const criteria = extractedPreferencesSchema.parse({
+    budget_max: 1650, budget_basis: "total_monthly", pets_required: "dog", parking_required: true,
+  });
+  const [hard] = evaluateDeterministicMatches(criteria, [property]);
+  expect(hard.score_breakdown.budget).toBe(10);
+  expect(hard.hard_requirement_passed).toBe(false);
+  const stretch = { ...criteria, budget_soft: 1800 };
+  const [result] = evaluateDeterministicMatches(stretch, [property]);
+  expect(result.stretch_over_by).toBe(20);
+  expect(renterChoice(result, stretch).plans[0].stretch_over_by).toBe(20);
+  expect(result.rationale.criterion_results.find(c => c.field === "budget")?.actual).toContain("$1,670");
+  expect(JSON.stringify(result.rationale.caveats)).not.toMatch(/conditional fees/i);
+  const [unknown] = evaluateDeterministicMatches({ ...criteria, budget_basis: "unknown" }, [property]);
+  expect(unknown.reason_chips.some(c => c.label.includes("$1,670"))).toBe(true);
 });
