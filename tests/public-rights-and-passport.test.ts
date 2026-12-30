@@ -216,29 +216,18 @@ it("changes only the two RPC bodies, preserves their response shapes except agen
   }
 });
 
-it("suppresses expression for unmapped, pre-backfill, A and C rows on comparisons and tour passports", async () => {
+it("suppresses expression with no staging row and with unmapped, pre-backfill, A and C rows on comparisons and tour passports", async () => {
   const pg = await getPgDatabase();
   const { client, token } = await fixture();
   await pg.exec(`
     -- Simulate a live media column as well as photos stored on older snapshots.
     alter table public.properties add column if not exists photos jsonb;
-    insert into intake.official_community_staging
-      (site_key,property_name,address,city,state,postal_code,phone,website_url,operator_brand,source_url,source_type,checked_on,phone_type)
-    values ('75201:10fixturest','Passport Test Court','10 Fixture St','Dallas','TX','75201',
-      '+12145550100','https://other.invalid','Test','https://cortland.com','official_community_website',
-      current_date,'published leasing contact; not phone-confirmed');
-    insert into intake.independent_directory_release(site_key,batch) values ('75201:10fixturest','link-test');
-    insert into intake.directory_fact_evidence(site_key,fact,value,verification_url,access_review_url,verified_on,basis,decision_note)
-      select s.site_key,f,v,'https://other.invalid/check','https://other.invalid/review',current_date,
-        'independent_public_source','Independent test evidence'
-      from intake.official_community_staging s cross join lateral
-      (values('name',property_name),('street',address),('city',city),('zip',postal_code)) x(f,v)
-      where site_key='75201:10fixturest';
+    alter table public.floor_plans add column if not exists artwork_url text;
   `);
-  await pg.query(`update public.properties set directory_site_key='75201:10fixturest',
+  await pg.query(`update public.properties set
     description='Copied marketing description', photos='["Copied live photo"]' where id=$1`, [propertyId]);
-  await pg.query(`insert into public.floor_plans(property_id,floor_plan_name,bedrooms,bathrooms,pricing_min,availability_status)
-    values ($1,'Copied plan title',2,1,1725,'AVAILABLE')`, [propertyId]);
+  await pg.query(`insert into public.floor_plans(property_id,floor_plan_name,bedrooms,bathrooms,pricing_min,availability_status,artwork_url)
+    values ($1,'Copied plan title',2,1,1725,'AVAILABLE','Copied artwork')`, [propertyId]);
   await pg.query(`update public.property_sources set source_name='Copied name',
     verification_notes='Copied notes' where property_id=$1`, [propertyId]);
   await pg.query(`insert into public.property_pricing(property_id,minimum_price,special_offer)
@@ -246,11 +235,18 @@ it("suppresses expression for unmapped, pre-backfill, A and C rows on comparison
   const report = await createComparisonReportRecord(agent.authUserId, agent.profile.id, {
     client_id: client.id, title: "Link test", status: "SHARED", properties: [{ property_id: propertyId }],
   });
-  await pg.query(`update public.comparison_properties set shared_snapshot =
-    shared_snapshot || '{"photos":["Copied image"],"description":"Copied prose","active_special":"Copied deal"}'::jsonb
-    where comparison_id=$1`, [report.id]);
+  const locator = {
+    agent_notes: "Ask for a courtyard unit", pros: ["Near transit"], cons: ["Limited parking"],
+    estimated_monthly_note: "Estimate includes parking", verified_move_in_fees_note: "Deposit confirmed",
+  };
+  await pg.query(`update public.comparison_properties set
+    agent_notes=$2, pros=$3, cons=$4, estimated_monthly_note=$5, verified_move_in_fees_note=$6,
+    shared_snapshot = jsonb_set(shared_snapshot, '{floor_plans,0,artwork_url}', '"Copied snapshot artwork"') || '{"photos":["Copied image"],"description":"Copied prose","active_special":"Copied deal"}'::jsonb
+    where comparison_id=$1`, [report.id, locator.agent_notes, locator.pros, locator.cons,
+      locator.estimated_monthly_note, locator.verified_move_in_fees_note]);
   async function expectFactsOnly() {
     const item = (await getPublicComparisonByShareToken(report.share_token))?.items[0];
+    expect(item).toMatchObject(locator);
     expect(item?.property.property_name).toBe("Passport Test Court");
     expect(item?.property.floor_plans[0]).toMatchObject({ bedrooms: 2, bathrooms: 1, pricing_min: 1725 });
     expect(item?.shared_snapshot?.floor_plans[0]).toMatchObject({ bedrooms: 2, bathrooms: 1, pricing_min: 1725 });
@@ -267,6 +263,30 @@ it("suppresses expression for unmapped, pre-backfill, A and C rows on comparison
     expect(passport?.property).not.toHaveProperty("photos");
     expect(JSON.stringify(passport)).not.toContain("Copied");
   }
+  // Exercise an existing share before any staging identity exists, even by address.
+  expect((await pg.query("select 1 from intake.official_community_staging where site_key='75201:10fixturest'")).rows).toHaveLength(0);
+  const raw = await withAnonDb(async tx => (await tx.query(
+    "select public.get_public_comparison_by_token($1)->'raw_items'->0 as item", [report.share_token]
+  )).rows[0].item);
+  expect(raw).toMatchObject({ ...locator, expression_blocked: true });
+  expect(JSON.stringify(raw)).not.toContain("Copied");
+  await expectFactsOnly();
+
+  await pg.exec(`
+    insert into intake.official_community_staging
+      (site_key,property_name,address,city,state,postal_code,phone,website_url,operator_brand,source_url,source_type,checked_on,phone_type)
+    values ('75201:10fixturest','Passport Test Court','10 Fixture St','Dallas','TX','75201',
+      '+12145550100','https://other.invalid','Test','https://cortland.com','official_community_website',
+      current_date,'published leasing contact; not phone-confirmed');
+    insert into intake.independent_directory_release(site_key,batch) values ('75201:10fixturest','link-test');
+    insert into intake.directory_fact_evidence(site_key,fact,value,verification_url,access_review_url,verified_on,basis,decision_note)
+      select s.site_key,f,v,'https://other.invalid/check','https://other.invalid/review',current_date,
+        'independent_public_source','Independent test evidence'
+      from intake.official_community_staging s cross join lateral
+      (values('name',property_name),('street',address),('city',city),('zip',postal_code)) x(f,v)
+      where site_key='75201:10fixturest';
+  `);
+  await pg.query("update public.properties set directory_site_key='75201:10fixturest' where id=$1", [propertyId]);
   for (const [host, tier] of [["cortland.com", "A"], ["www.greystar.com", "C"], ["unmapped.invalid", null]]) {
     const updated = await pg.query(`update intake.official_community_staging
       set source_url=$1, expression_blocked=false where site_key='75201:10fixturest'
