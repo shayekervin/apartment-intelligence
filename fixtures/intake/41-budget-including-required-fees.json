@@ -1,0 +1,10 @@
+{
+  "id": "41-budget-including-required-fees",
+  "utterance": "$1,650 including required fees",
+  "expected": {
+    "budget_max": 1650,
+    "budget_basis": "total_monthly",
+    "budget_soft": null
+  },
+  "notes": "Category: firm-vs-soft-budget. The firm ceiling includes required monthly fees."
+}

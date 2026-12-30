@@ -17,7 +17,7 @@ export const DEFAULT_HARD_THRESHOLD = 0.9;
 export const DEFAULT_CONCURRENCY = 4;
 
 export const HARD_FIELD_GROUPS = {
-  budget: ["budget_min", "budget_max", "budget_soft"],
+  budget: ["budget_min", "budget_max", "budget_soft", "budget_basis"],
   beds: ["bedroom_count"],
   move_window: ["move_in_month", "move_in_year", "move_in_flexible"],
   pets: ["pets_required"],
@@ -29,6 +29,7 @@ export const HARD_EVAL_FIELDS = [
   "budget_min",
   "budget_max",
   "budget_soft",
+  "budget_basis",
   "bedroom_count",
   "move_in_month",
   "move_in_year",
@@ -79,6 +80,7 @@ export const intakeExpectedSchema = z
   .object({
     budget_min: z.number().int().min(0).max(50000).nullable().optional(),
     budget_max: z.number().int().min(0).max(50000).nullable().optional(),
+    budget_basis: z.enum(["base_rent", "total_monthly", "unknown"]).optional(),
     budget_soft: z
       .number()
       .min(0)

@@ -1,4 +1,4 @@
-import { computeStretchDelta } from "@/lib/config/budget";
+import { computeStretchDelta, effectiveMonthlyCost } from "@/lib/config/budget";
 import {
   extractCriteriaRecordFields,
   extractPropertyRecordFields,
@@ -185,26 +185,32 @@ export function evaluateDeterministicMatches(
       .filter((n): n is number => typeof n === "number");
     const relevantMinRent =
       planMins.length > 0 ? Math.min(...planMins) : property.min_rent;
+    const { comparison: price } = effectiveMonthlyCost(
+      property, { pricing_min: relevantMinRent }, criteria.budget_basis
+    );
     const effectiveBudgetCap = criteria.budget_soft ?? criteria.budget_max;
     const stretchOverBy = computeStretchDelta(
-      relevantMinRent,
+      price,
       criteria.budget_max,
       criteria.budget_soft
     );
     const isStretch = stretchOverBy !== null;
 
     if (effectiveBudgetCap !== null && effectiveBudgetCap !== undefined) {
-      if (relevantMinRent === null) {
+      if (price === null) {
         breakdown.budget = 12;
+        if (relevantMinRent != null && relevantMinRent > effectiveBudgetCap) hardPassed = false;
         mismatchReasons.push(
-          "Pricing is missing on record — must call leasing office before quoting"
+          relevantMinRent == null
+            ? "Pricing is missing on record — must call leasing office before quoting"
+            : "Monthly fees not recorded — confirm total with leasing"
         );
-      } else if (relevantMinRent <= effectiveBudgetCap) {
+      } else if (price <= effectiveBudgetCap) {
         // Reward comfortable margin while honoring min budget if specified
         if (
           criteria.budget_min !== null &&
           criteria.budget_min !== undefined &&
-          relevantMinRent < criteria.budget_min * 0.8
+          price < criteria.budget_min * 0.8
         ) {
           breakdown.budget = 20;
         } else {
@@ -212,9 +218,9 @@ export function evaluateDeterministicMatches(
         }
       } else {
         hardPassed = false;
-        const overBy = relevantMinRent - effectiveBudgetCap;
+        const overBy = price - effectiveBudgetCap;
         mismatchReasons.push(
-          `Starting rate (${formatGroundedValue(relevantMinRent, getAuthoritativeVerificationDate(property.sources))}) exceeds ${formatGroundedValue(effectiveBudgetCap)} max budget by ${formatGroundedValue(overBy)}`
+          `${criteria.budget_basis === "total_monthly" ? "Total monthly cost" : "Starting rate"} (${formatGroundedValue(price, getAuthoritativeVerificationDate(property.sources))}) exceeds ${formatGroundedValue(effectiveBudgetCap)} max budget by ${formatGroundedValue(overBy)}`
         );
         breakdown.budget = overBy <= 150 ? 10 : 2;
       }

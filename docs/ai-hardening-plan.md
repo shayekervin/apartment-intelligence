@@ -12,6 +12,8 @@ T0 → T1 → T2 serially. T3 and T4 independent, parallel-safe. T5 depends on T
 
 ## Decisions (resolved)
 
+- Required monthly fees count toward a `total_monthly` cap. Compare the matching plan’s minimum rent plus required monthly charges. Report conditional charges separately. A `base_rent` cap compares rent alone. With an `unknown` basis, filter and score on base rent, but show the all-in cost and a warning instead of savings if required fees take it over the target. Label the basis of savings whenever required fees apply. A missing fee schedule leaves the total unknown, so show “Monthly fees not recorded” and no margin. Keep otherwise eligible listings pending confirmation when rent alone fits. The soft ceiling and all scoring weights remain unchanged.
+
 - RESOLVED (T1): soft budget expands the cap by 10%, rounded up to the nearest $25, absolute ceiling +$200. Firm language never expands. Constant names `SOFT_BUDGET_PCT`, `SOFT_BUDGET_CAP`. Locator override unchanged.
 - RESOLVED (T6): no numeric score on any renter-facing surface. `match_score` stays in the API response only. `?debug=score` renders the component breakdown, visible to the owning locator only. Weights unchanged.
 - RESOLVED (T4): the authoritative rendered verification date is the latest VERIFIED source's `last_checked_at`. `properties.last_verified_at` is observation history and is not rendered.

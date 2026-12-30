@@ -1,3 +1,4 @@
+import { effectiveMonthlyCost } from "@/lib/config/budget";
 import {
   extractCriteriaRecordFields,
   extractPropertyRecordFields,
@@ -320,10 +321,28 @@ export function assignRanksAndReasonChips(
     // -------------------------------------------------------------------------
     // Tier 1: Set-level deltas (kind: "delta")
     // -------------------------------------------------------------------------
+    const { total, comparison } = effectiveMonthlyCost(
+      property, { pricing_min: rent }, criteria.budget_basis
+    );
+    const cap = criteria.budget_max;
+    const unknownBasis = (criteria.budget_basis ?? "unknown") === "unknown";
+    const overWithFees = cap != null && total != null && total > cap;
+    const qualified = total != null && total !== rent;
+    const canClaim = cap != null && total != null && comparison != null &&
+      comparison <= cap && !(unknownBasis && overWithFees);
+    if (cap != null && property.fee_schedule == null) {
+      push("Monthly fees not recorded", "properties.fee_schedule", "record");
+    } else if (unknownBasis && overWithFees) {
+      push(
+        `All-in ${formatGroundedValue(total, authDate, undefined, "/mo")} exceeds budget with required fees`,
+        "floor_plans.pricing_min + properties.fee_schedule",
+        "delta"
+      );
+    }
     let emittedLowestRent = false;
     if (!item.isStretch && rent !== null && minRent !== null && rent === minRent) {
       emittedLowestRent = true;
-      const inBudgetScope = criteria.budget_max != null;
+      const inBudgetScope = canClaim && !qualified;
       const label =
         minRentCount === 1
           ? inBudgetScope
@@ -379,17 +398,13 @@ export function assignRanksAndReasonChips(
       );
     }
 
-    if (
-      !emittedLowestRent &&
-      !item.isStretch &&
-      criteria.budget_max != null &&
-      rent !== null &&
-      rent < criteria.budget_max
-    ) {
-      const savings = criteria.budget_max - rent;
+    if ((!emittedLowestRent || qualified) && !item.isStretch && canClaim && comparison < cap) {
+      const savings = cap - comparison;
+      const allIn = criteria.budget_basis === "total_monthly";
+      const basis = qualified ? (allIn ? " (all-in)" : " (base rent)") : "";
       push(
-        `${formatGroundedValue(savings, authDate, undefined, "/mo")} under budget`,
-        rentSourceField,
+        `${formatGroundedValue(savings, authDate, undefined, "/mo")} under budget${basis}`,
+        allIn ? "floor_plans.pricing_min + properties.fee_schedule" : rentSourceField,
         "delta"
       );
     }

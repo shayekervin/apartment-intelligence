@@ -84,7 +84,11 @@ export interface FieldProvenanceEntry {
   method: ProvenanceMethod;
 }
 
-export type CriteriaFieldProvenance = Record<string, FieldProvenanceEntry>;
+export type BudgetBasis = "base_rent" | "total_monthly" | "unknown";
+
+export type CriteriaFieldProvenance = Record<string, FieldProvenanceEntry> & {
+  budget_basis?: FieldProvenanceEntry;
+};
 
 export type VerificationSource =
   | "leasing_office"
@@ -93,6 +97,7 @@ export type VerificationSource =
   | "manual";
 
 export interface FeeScheduleItem {
+  required?: boolean;
   label: string;
   amount: number;
   frequency: "one_time" | "monthly" | "conditional";
@@ -213,6 +218,7 @@ export interface RenterPreferencesRecord {
   budget_min: number | null;
   budget_max: number | null;
   budget_soft?: number | null;
+  budget_basis?: BudgetBasis;
   bedroom_count: number | null;
   bathroom_count: number | null;
   amenities: string[];
@@ -239,6 +245,7 @@ export interface ExtractedSearchCriteria {
   budget_min: number | null;
   budget_max: number | null;
   budget_soft?: number | null;
+  budget_basis?: BudgetBasis;
   bedroom_count: number | null;
   bathroom_count: number | null;
   amenities: string[];

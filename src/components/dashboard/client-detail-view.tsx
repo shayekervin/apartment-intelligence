@@ -269,6 +269,7 @@ export function ClientDetailView({
           maximum_commute_minutes: commuteMax ? Number(commuteMax) : null,
           budget_min: budgetMin ? Number(budgetMin) : null,
           budget_max: budgetMax ? Number(budgetMax) : null,
+          budget_basis: pref?.budget_basis ?? "unknown",
           budget_soft: pref?.budget_soft ?? null,
           bedroom_count: bedrooms !== "" ? Number(bedrooms) : null,
           bathroom_count: bathrooms !== "" ? Number(bathrooms) : null,

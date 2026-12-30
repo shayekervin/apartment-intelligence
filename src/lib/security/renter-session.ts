@@ -38,6 +38,7 @@ const sessionPayloadSchema = z.object({
   preferred_neighborhoods: z.array(z.string().max(80)).max(20).default([]),
   budget_min: z.number().int().min(0).max(50000).nullable().default(null),
   budget_max: z.number().int().min(0).max(50000).nullable().default(null),
+  budget_basis: z.enum(["base_rent", "total_monthly", "unknown"]).default("unknown"),
   budget_soft: z.number().min(0).max(55000).nullable().default(null),
   bedroom_count: z.number().min(0).max(10).nullable().default(null),
   bathroom_count: z.number().min(0).max(10).nullable().default(null),
@@ -175,6 +176,7 @@ export async function createRenterSessionToken(input: {
       typeof c.budget_max === "number" && Number.isFinite(c.budget_max)
         ? Math.round(c.budget_max)
         : null,
+    budget_basis: c.budget_basis ?? "unknown",
     budget_soft:
       typeof c.budget_soft === "number" && Number.isFinite(c.budget_soft)
         ? c.budget_soft
@@ -282,6 +284,7 @@ export async function verifyRenterSessionToken(
       maximum_commute_minutes: d.maximum_commute_minutes,
       budget_min: d.budget_min,
       budget_max: d.budget_max,
+      budget_basis: d.budget_basis,
       budget_soft: d.budget_soft,
       bedroom_count: d.bedroom_count,
       bathroom_count: d.bathroom_count,

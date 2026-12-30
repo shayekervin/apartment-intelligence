@@ -261,7 +261,8 @@ describe("T6 rank plus reason chips, score retired from UI", () => {
     const allLabels = dallasMatches.flatMap((m) =>
       m.reason_chips.map((c) => c.label.toLowerCase())
     );
-    expect(allLabels).toContain("lowest rent in your budget");
+    expect(allLabels).toContain("monthly fees not recorded");
+    expect(allLabels).toContain("lowest rent in results");
     expect(allLabels).toContain("closest to downtown");
     expect(allLabels).toContain("gym on record");
   });

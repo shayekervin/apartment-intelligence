@@ -234,6 +234,7 @@ export function AiSearchWorkspace({
   const [budgetMax, setBudgetMax] = useState(
     initialCriteria?.budget_max ? String(initialCriteria.budget_max) : ""
   );
+  const [budgetBasis, setBudgetBasis] = useState(initialCriteria?.budget_basis ?? "unknown");
   const [budgetSoft, setBudgetSoft] = useState<number | null>(
     initialCriteria?.budget_soft ?? null
   );
@@ -310,6 +311,7 @@ export function AiSearchWorkspace({
         .filter(Boolean),
       commute_destination: commuteDest.trim() || null,
       budget_max: budgetMax ? Number(budgetMax) : null,
+      budget_basis: budgetBasis,
       budget_soft: budgetSoft,
       bedroom_count: bedrooms !== "" ? Number(bedrooms) : null,
       bathroom_count: bathrooms !== "" ? Number(bathrooms) : null,
@@ -334,6 +336,7 @@ export function AiSearchWorkspace({
     setNeighborhoods(c.preferred_neighborhoods.join(", "));
     setCommuteDest(c.commute_destination || "");
     setBudgetMax(c.budget_max !== null ? String(c.budget_max) : "");
+    setBudgetBasis(c.budget_basis ?? "unknown");
     setBudgetSoft(c.budget_soft ?? null);
     setBedrooms(c.bedroom_count !== null ? String(c.bedroom_count) : "");
     setBathrooms(c.bathroom_count !== null ? String(c.bathroom_count) : "");
