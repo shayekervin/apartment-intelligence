@@ -673,3 +673,50 @@ export interface LeadRecord {
   intake_transcript: string | null;
   created_at: string;
 }
+
+export type LeadSummaryFieldKey =
+  | "criteria"
+  | "consent"
+  | "renter_pick"
+  | "renter_reaction"
+  | "tour"
+  | "last_activity"
+  | "verification_gaps";
+
+export interface LeadSummaryField {
+  key: LeadSummaryFieldKey;
+  label: string;
+  value: string;
+  source_field: string;
+}
+
+export type LeadNextActionRuleId =
+  | "unverified_rate"
+  | "renter_picked"
+  | "no_response_48h"
+  | "initial_follow_up";
+
+export type LeadNextActionLabel = "confirm rate" | "book tour" | "follow up";
+
+export interface LeadSuggestedNextAction {
+  ruleId: LeadNextActionRuleId;
+  actionLabel: LeadNextActionLabel;
+  reason: string;
+  source_field: string;
+  taskTitle: string;
+  taskDescription: string;
+  dueDateIso: string;
+}
+
+export interface LeadReactionSummary {
+  property_name: string;
+  reaction: RenterReaction;
+  reacted_at: string | null;
+}
+
+export interface LeadVerificationGap {
+  property_name: string;
+  gap_type: "unverified_rate" | "stale_verification" | "missing_fee_schedule";
+  detail: string;
+  source_field: string;
+}

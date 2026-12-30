@@ -3,8 +3,8 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Inbox, ShieldCheck } from "lucide-react";
-import { buttonVariants } from "@/components/ui/button";
+import { ArrowRight, CheckCircle2, CheckSquare, Inbox, ShieldCheck } from "lucide-react";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge, Select, Input } from "@/components/ui/primitives";
 import { EmptyState, PageHeader } from "@/components/ui/workspace-primitives";
@@ -118,11 +118,17 @@ function LeadCard({
   lead: LeadListItem;
   statusChanged: (id: string, status: LeadStatus) => Promise<void>;
 }) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [statusError, setStatusError] = useState(false);
+  const [creatingTask, setCreatingTask] = useState(false);
+  const [taskCreated, setTaskCreated] = useState(false);
+  const [taskError, setTaskError] = useState(false);
+  const [openTasks, setOpenTasks] = useState(lead.openTaskCount ?? 0);
   const name = lead.client_name || "Renter lead";
   const concierge = lead.source === "RENTER_CONCIERGE";
+  const nextAction = lead.suggestedNextAction ?? null;
   async function change(status: LeadStatus) {
     setSaving(true);
     setStatusError(false);
@@ -132,6 +138,31 @@ function LeadCard({
       setStatusError(true);
     } finally {
       setSaving(false);
+    }
+  }
+  async function createSuggestedTask() {
+    if (!nextAction || creatingTask) return;
+    setCreatingTask(true);
+    setTaskError(false);
+    try {
+      const response = await fetch("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          client_id: lead.client_id,
+          title: nextAction.taskTitle,
+          description: nextAction.taskDescription,
+          due_date: nextAction.dueDateIso,
+        }),
+      });
+      if (!response.ok) throw new Error();
+      setTaskCreated(true);
+      setOpenTasks((count) => count + 1);
+      router.refresh();
+    } catch {
+      setTaskError(true);
+    } finally {
+      setCreatingTask(false);
     }
   }
   return (
@@ -151,6 +182,12 @@ function LeadCard({
               ) : null}
               {CONSENT[lead.consent_status]}
             </Badge>
+            {openTasks > 0 ? (
+              <Badge variant="slate" className="tabular-nums">
+                <CheckSquare className="h-3 w-3" aria-hidden="true" />
+                {openTasks} open {openTasks === 1 ? "task" : "tasks"}
+              </Badge>
+            ) : null}
           </div>
           <p className="mt-1 break-words text-xs text-muted-foreground">
             {formatDateShort(lead.created_at)}
@@ -240,6 +277,62 @@ function LeadCard({
             </p>
           ) : null}
         </div>
+        {nextAction ? (
+          <div
+            data-testid="lead-next-action"
+            data-rule-id={nextAction.ruleId}
+            data-source-field={nextAction.source_field}
+            className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand-blue-border bg-brand-blue-subtle/70 px-3 py-2 text-xs"
+          >
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <Badge
+                variant={
+                  nextAction.ruleId === "unverified_rate"
+                    ? "amber"
+                    : nextAction.ruleId === "renter_picked"
+                      ? "blue"
+                      : "charcoal"
+                }
+                className="shrink-0"
+              >
+                {nextAction.actionLabel}
+              </Badge>
+              <span className="text-brand-charcoal break-words">
+                {nextAction.reason}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {taskCreated ? (
+                <span
+                  role="status"
+                  className="inline-flex items-center gap-1 font-semibold text-emerald-800"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  Task created
+                </span>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="default"
+                  disabled={creatingTask}
+                  aria-label={`Create task: ${nextAction.actionLabel} for ${name}`}
+                  onClick={() => void createSuggestedTask()}
+                >
+                  <CheckSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                  {creatingTask
+                    ? "Creating task…"
+                    : `Create task: ${nextAction.actionLabel}`}
+                </Button>
+              )}
+              {taskError ? (
+                <span role="alert" className="font-medium text-red-700">
+                  Couldn’t create task.
+                </span>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Link
             href={`/dashboard/search?clientId=${lead.client_id}`}

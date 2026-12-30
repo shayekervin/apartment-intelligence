@@ -5,7 +5,12 @@ import {
   createSupabaseServerClient,
   isSupabaseServerConfigured,
 } from "@/lib/supabase/server";
-import { summarizeLeadIntake, type LeadListItem } from "@/lib/services/lead-intake";
+import { type LeadListItem } from "@/lib/services/lead-intake";
+import {
+  buildLeadSummary,
+  evaluateLeadNextAction,
+  type LeadMatchVerificationInput,
+} from "@/lib/services/lead-summary";
 import {
   matchRationaleSchema,
   matchReasonChipsSchema,
@@ -17,6 +22,7 @@ import type {
   ComparisonReportRecord,
   ExtractedSearchCriteria,
   InteractionRecord,
+  LeadReactionSummary,
   LeadRecord,
   LeadStatus,
   MatchRationale,
@@ -24,6 +30,7 @@ import type {
   MatchScoreBreakdown,
   PublicTourPassport,
   RenterPreferencesRecord,
+  RenterReaction,
   SearchRecord,
   TaskRecord,
   TaskStatus,
@@ -189,6 +196,23 @@ export async function createClientRecord(
       }), "insert", "interactions");
     }
 
+    const autoAction = evaluateLeadNextAction({
+      clientName: client.full_name,
+      leadStatus: "NEW",
+      consentStatus: "GRANTED",
+      createdAt: client.created_at ?? new Date().toISOString(),
+    });
+    if (autoAction) {
+      assertSupabaseWrite(await supabase.from("tasks").insert({
+        agent_id: agentId,
+        client_id: client.id,
+        title: autoAction.taskTitle,
+        description: autoAction.taskDescription,
+        due_date: autoAction.dueDateIso,
+        status: "PENDING",
+      }), "insert", "tasks");
+    }
+
     return client as ClientRecord;
   }
 
@@ -249,6 +273,27 @@ export async function createClientRecord(
            agent_id, client_id, interaction_type, content
          ) VALUES ($1, $2, 'NOTE', $3)`,
         [agentId, client.id, input.notes.trim()]
+      );
+    }
+
+    const autoAction = evaluateLeadNextAction({
+      clientName: client.full_name,
+      leadStatus: "NEW",
+      consentStatus: "GRANTED",
+      createdAt: client.created_at ?? new Date().toISOString(),
+    });
+    if (autoAction) {
+      await tx.query(
+        `INSERT INTO public.tasks (
+           agent_id, client_id, title, description, due_date, status
+         ) VALUES ($1, $2, $3, $4, $5, 'PENDING')`,
+        [
+          agentId,
+          client.id,
+          autoAction.taskTitle,
+          autoAction.taskDescription,
+          autoAction.dueDateIso,
+        ]
       );
     }
 
@@ -1158,27 +1203,144 @@ export async function addInteractionRecord(
 
 const leadListColumns = "id, agent_id, client_id, source, status, consent_status, created_at, shortlist_names";
 const leadClientColumns = "full_name, email, phone, move_in_date, budget_min, budget_max, preferred_locations, bedroom_count, bathroom_count";
-const leadPreferenceColumns = "preferred_cities, preferred_neighborhoods, budget_min, budget_max, bedroom_count, bathroom_count, move_in_date, commute_destination, maximum_commute_minutes, amenities, pet_requirements, parking_requirements, additional_requirements";
+const leadPreferenceColumns = "preferred_cities, preferred_neighborhoods, budget_min, budget_max, budget_soft, bedroom_count, bathroom_count, move_in_date, move_in_month, move_in_year, move_in_flexible, commute_destination, maximum_commute_minutes, amenities, pet_requirements, pets_required, parking_requirements, parking_required, additional_requirements";
+
+type LeadListTourRow = {
+  status: string;
+  created_at?: string | Date;
+  properties?: { property_name?: string | null } | null;
+};
+
+type LeadListInteractionRow = {
+  interaction_type: string;
+  interaction_date: string | Date;
+};
+
+type LeadListReactionRow = {
+  renter_reaction: RenterReaction | null;
+  renter_reacted_at: string | Date | null;
+  properties?: { property_name?: string | null } | null;
+};
+
+type LeadListMatchRow = {
+  property_id?: string;
+  verification_status: string;
+  properties?: {
+    property_name?: string | null;
+    fee_schedule?: Record<string, unknown> | null;
+    property_sources?: Array<{
+      verification_status: string;
+      last_checked_at: string | Date;
+    }>;
+  } | null;
+};
+
+type LeadListTaskRow = {
+  id: string;
+  status: string;
+};
+
+function toSortableMs(value: string | Date | null | undefined): number {
+  if (!value) return 0;
+  const ms = value instanceof Date ? value.getTime() : Date.parse(value);
+  return Number.isFinite(ms) ? ms : 0;
+}
 
 function mapLeadListRow(row: Pick<LeadRecord, "id"|"agent_id"|"client_id"|"source"|"status"|"consent_status"|"created_at"> & {
   shortlist_names?: string[];
-  client: (Pick<ClientRecord, "full_name"|"email"|"phone"> & Parameters<typeof summarizeLeadIntake>[0]) | null;
-  prefs: Parameters<typeof summarizeLeadIntake>[1];
-  tours: { status: string; created_at?: string; properties?: { property_name?: string | null } | null }[];
-}): LeadListItem {
-  const tour = row.tours.filter(t => t.status === "REQUESTED" || t.status === "CONFIRMED")
-    .sort((a,b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""))[0];
+  client: (Pick<ClientRecord, "full_name"|"email"|"phone"> & Record<string, unknown>) | null;
+  prefs: Record<string, unknown> | null | undefined;
+  tours: LeadListTourRow[];
+  interactions?: LeadListInteractionRow[];
+  reactions?: LeadListReactionRow[];
+  matches?: LeadListMatchRow[];
+  tasks?: LeadListTaskRow[];
+}): { item: LeadListItem; totalTaskCount: number } {
+  const activeTour = row.tours
+    .filter((t) => t.status === "REQUESTED" || t.status === "CONFIRMED")
+    .sort((a, b) => toSortableMs(b.created_at) - toSortableMs(a.created_at))[0];
+  const latestTour = [...row.tours].sort(
+    (a, b) => toSortableMs(b.created_at) - toSortableMs(a.created_at)
+  )[0];
+  const latestInteraction = [...(row.interactions ?? [])].sort(
+    (a, b) => toSortableMs(b.interaction_date) - toSortableMs(a.interaction_date)
+  )[0];
+  const reactions: LeadReactionSummary[] = (row.reactions ?? [])
+    .filter(
+      (r): r is LeadListReactionRow & { renter_reaction: RenterReaction } =>
+        Boolean(r.renter_reaction && r.properties?.property_name)
+    )
+    .map((r) => ({
+      property_name: r.properties!.property_name!,
+      reaction: r.renter_reaction,
+      reacted_at: r.renter_reacted_at
+        ? r.renter_reacted_at instanceof Date
+          ? r.renter_reacted_at.toISOString()
+          : r.renter_reacted_at
+        : null,
+    }));
+  const matches: LeadMatchVerificationInput[] = (row.matches ?? [])
+    .filter((m) => Boolean(m.properties?.property_name))
+    .map((m) => ({
+      property_name: m.properties!.property_name!,
+      verification_status: m.verification_status,
+      sources: m.properties?.property_sources,
+      fee_schedule: m.properties?.fee_schedule,
+    }));
+
+  const tasks = row.tasks ?? [];
+  const totalTaskCount = tasks.length;
+  const openTaskCount = tasks.filter((t) => t.status !== "COMPLETED").length;
+
+  const tourStatus: "REQUESTED" | "CONFIRMED" | null =
+    activeTour?.status === "REQUESTED" || activeTour?.status === "CONFIRMED"
+      ? activeTour.status
+      : null;
+  const tourPropertyName = activeTour?.properties?.property_name ?? null;
+
+  const summaryInput = {
+    clientName: row.client?.full_name ?? null,
+    leadStatus: row.status,
+    consentStatus: row.consent_status,
+    createdAt: row.created_at,
+    client: row.client ?? {},
+    preferences: row.prefs ?? {},
+    shortlistNames: row.shortlist_names ?? [],
+    reactions,
+    tourStatus,
+    tourPropertyName,
+    latestTourCreatedAt: latestTour?.created_at ?? null,
+    lastInteractionType: latestInteraction?.interaction_type ?? null,
+    lastInteractionAt: latestInteraction?.interaction_date ?? null,
+    matches,
+  };
+
+  const built = buildLeadSummary(summaryInput);
+  const suggestedNextAction = evaluateLeadNextAction(summaryInput);
+
   return {
-    id: row.id, agent_id: row.agent_id, client_id: row.client_id, source: row.source,
-    status: row.status, consent_status: row.consent_status, created_at: row.created_at,
-    client_name: row.client?.full_name ?? null, client_email: row.client?.email ?? null,
-    client_phone: row.client?.phone ?? null,
-    summary: [
-      ...summarizeLeadIntake(row.client ?? {}, row.prefs),
-      ...(row.shortlist_names?.length ? [{label: "Renter picks", value: row.shortlist_names.join(" · ")}] : []),
-    ],
-    tourStatus: tour?.status === "REQUESTED" || tour?.status === "CONFIRMED" ? tour.status : null,
-    tourPropertyName: tour?.properties?.property_name ?? null,
+    totalTaskCount,
+    item: {
+      id: row.id,
+      agent_id: row.agent_id,
+      client_id: row.client_id,
+      source: row.source,
+      status: row.status,
+      consent_status: row.consent_status,
+      created_at: row.created_at,
+      client_name: row.client?.full_name ?? null,
+      client_email: row.client?.email ?? null,
+      client_phone: row.client?.phone ?? null,
+      summary: built.summary,
+      structuredSummary: built.fields,
+      suggestedNextAction,
+      openTaskCount,
+      lastActivityAt: built.lastActivityAt,
+      lastActivityType: built.lastActivityType,
+      verificationGaps: built.verificationGaps,
+      tourStatus,
+      tourPropertyName,
+    },
   };
 }
 type LeadListRow = Parameters<typeof mapLeadListRow>[0];
@@ -1187,30 +1349,143 @@ export async function listLeads(authUserId: string): Promise<LeadListItem[]> {
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (!supabase) return [];
-    const { data } = await supabase.from("leads")
-      .select(`${leadListColumns}, clients(${leadClientColumns}, renter_preferences(${leadPreferenceColumns}), tours(status, created_at, properties(property_name)))`)
+    const { data } = await supabase
+      .from("leads")
+      .select(
+        `${leadListColumns}, clients(${leadClientColumns}, renter_preferences(${leadPreferenceColumns}), tours(status, created_at, properties(property_name)), interactions(interaction_type, interaction_date), tasks(id, status), comparisons(created_at, comparison_properties(renter_reaction, renter_reacted_at, properties(property_name))), searches(created_at, matches(property_id, verification_status, properties(property_name, fee_schedule, property_sources(verification_status, last_checked_at)))))`
+      )
       .order("created_at", { ascending: false });
-    return (data ?? []).map(row => {
-      const r = row as unknown as LeadListRow & { clients: (NonNullable<LeadListRow["client"]> & {
-        renter_preferences?: LeadListRow["prefs"] | LeadListRow["prefs"][];
-        tours?: LeadListRow["tours"];
-      }) | null };
+
+    const items: LeadListItem[] = [];
+    for (const row of data ?? []) {
+      const r = row as unknown as LeadListRow & {
+        clients: (NonNullable<LeadListRow["client"]> & {
+          renter_preferences?: LeadListRow["prefs"] | LeadListRow["prefs"][];
+          tours?: LeadListTourRow[];
+          interactions?: LeadListInteractionRow[];
+          tasks?: LeadListTaskRow[];
+          comparisons?: Array<{
+            created_at?: string;
+            comparison_properties?: LeadListReactionRow[];
+          }>;
+          searches?: Array<{
+            created_at?: string;
+            matches?: LeadListMatchRow[];
+          }>;
+        }) | null;
+      };
       const c = r.clients;
       const prefs = c?.renter_preferences;
-      return mapLeadListRow({ ...r, client: c, prefs: Array.isArray(prefs) ? prefs[0] : prefs, tours: c?.tours ?? [] });
-    });
+      const latestSearch = [...(c?.searches ?? [])].sort(
+        (a, b) => toSortableMs(b.created_at) - toSortableMs(a.created_at)
+      )[0];
+      const reactions = (c?.comparisons ?? []).flatMap(
+        (comp) => comp.comparison_properties ?? []
+      );
+      const { item, totalTaskCount } = mapLeadListRow({
+        ...r,
+        client: c,
+        prefs: Array.isArray(prefs) ? prefs[0] : prefs,
+        tours: c?.tours ?? [],
+        interactions: c?.interactions ?? [],
+        reactions,
+        matches: latestSearch?.matches ?? [],
+        tasks: c?.tasks ?? [],
+      });
+
+      if (
+        item.status === "NEW" &&
+        totalTaskCount === 0 &&
+        item.suggestedNextAction
+      ) {
+        assertSupabaseWrite(
+          await supabase.from("tasks").insert({
+            agent_id: item.agent_id,
+            client_id: item.client_id,
+            title: item.suggestedNextAction.taskTitle,
+            description: item.suggestedNextAction.taskDescription,
+            due_date: item.suggestedNextAction.dueDateIso,
+            status: "PENDING",
+          }),
+          "insert",
+          "tasks"
+        );
+        item.openTaskCount = 1;
+      }
+
+      items.push(item);
+    }
+    return items;
   }
-  return withTenantDb(authUserId, async tx => {
+
+  return withTenantDb(authUserId, async (tx) => {
     const result = await tx.query<LeadListRow>(
-      `SELECT ${leadListColumns.split(", ").map(c => "l."+c).join(", ")},
+      `SELECT ${leadListColumns.split(", ").map((col) => "l." + col).join(", ")},
         (SELECT to_jsonb(x) FROM (SELECT ${leadClientColumns}) x) AS client,
-        (SELECT to_jsonb(x) FROM (SELECT ${leadPreferenceColumns} FROM public.renter_preferences WHERE client_id=c.id AND agent_id=l.agent_id) x) AS prefs,
+        (SELECT to_jsonb(x) FROM (SELECT ${leadPreferenceColumns} FROM public.renter_preferences WHERE client_id=c.id AND agent_id=l.agent_id LIMIT 1) x) AS prefs,
         COALESCE((SELECT jsonb_agg(jsonb_build_object('status',t.status,'created_at',t.created_at,'properties',jsonb_build_object('property_name',p.property_name)))
           FROM public.tours t LEFT JOIN public.properties p ON p.id=t.property_id
-          WHERE t.client_id=c.id AND t.agent_id=l.agent_id AND t.status IN ('REQUESTED','CONFIRMED')), '[]'::jsonb) AS tours
+          WHERE t.client_id=c.id AND t.agent_id=l.agent_id), '[]'::jsonb) AS tours,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object('interaction_type',i.interaction_type,'interaction_date',i.interaction_date) ORDER BY i.interaction_date DESC)
+          FROM (SELECT interaction_type, interaction_date FROM public.interactions WHERE client_id=c.id AND agent_id=l.agent_id ORDER BY interaction_date DESC LIMIT 1) i), '[]'::jsonb) AS interactions,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object('renter_reaction',cp.renter_reaction,'renter_reacted_at',cp.renter_reacted_at,'properties',jsonb_build_object('property_name',p.property_name)))
+          FROM public.comparisons comp
+          JOIN public.comparison_properties cp ON cp.comparison_id=comp.id
+          LEFT JOIN public.properties p ON p.id=cp.property_id
+          WHERE comp.client_id=c.id AND comp.agent_id=l.agent_id AND cp.renter_reaction IS NOT NULL), '[]'::jsonb) AS reactions,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object(
+            'property_id', m.property_id,
+            'verification_status', m.verification_status,
+            'properties', jsonb_build_object(
+              'property_name', p.property_name,
+              'fee_schedule', p.fee_schedule,
+              'property_sources', COALESCE((
+                SELECT jsonb_agg(jsonb_build_object('verification_status', ps.verification_status, 'last_checked_at', ps.last_checked_at))
+                FROM public.property_sources ps WHERE ps.property_id = p.id
+              ), '[]'::jsonb)
+            )
+          ))
+          FROM public.matches m
+          LEFT JOIN public.properties p ON p.id=m.property_id
+          WHERE m.search_id = (
+            SELECT s.id FROM public.searches s
+            WHERE s.client_id=c.id AND s.agent_id=l.agent_id
+            ORDER BY s.created_at DESC LIMIT 1
+          )), '[]'::jsonb) AS matches,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object('id',tk.id,'status',tk.status))
+          FROM public.tasks tk WHERE tk.client_id=c.id AND tk.agent_id=l.agent_id), '[]'::jsonb) AS tasks
        FROM public.leads l JOIN public.clients c ON c.id=l.client_id AND c.agent_id=l.agent_id ORDER BY l.created_at DESC`
     );
-    return result.rows.map(r => mapLeadListRow({ ...r, prefs: r.prefs ?? undefined }));
+
+    const items: LeadListItem[] = [];
+    for (const r of result.rows) {
+      const { item, totalTaskCount } = mapLeadListRow({
+        ...r,
+        prefs: r.prefs ?? undefined,
+      });
+
+      if (
+        item.status === "NEW" &&
+        totalTaskCount === 0 &&
+        item.suggestedNextAction
+      ) {
+        await tx.query(
+          `INSERT INTO public.tasks (agent_id, client_id, title, description, due_date, status)
+           VALUES ($1, $2, $3, $4, $5, 'PENDING')`,
+          [
+            item.agent_id,
+            item.client_id,
+            item.suggestedNextAction.taskTitle,
+            item.suggestedNextAction.taskDescription,
+            item.suggestedNextAction.dueDateIso,
+          ]
+        );
+        item.openTaskCount = 1;
+      }
+
+      items.push(item);
+    }
+    return items;
   });
 }
 
