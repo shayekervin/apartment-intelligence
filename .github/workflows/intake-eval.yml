@@ -1,0 +1,39 @@
+name: Intake Eval
+
+on:
+  schedule:
+    - cron: "0 13 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: intake-eval
+  cancel-in-progress: false
+
+jobs:
+  intake-eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PAI_TEST_DB_URI: memory://
+      LOCAL_AUTH_JWT_SECRET: ci-only-dummy-jwt-secret-not-for-production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm eval:intake
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          EVAL_INTAKE_THRESHOLD: "0.9"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results-${{ github.run_id }}
+          path: eval-results/
+          if-no-files-found: ignore
