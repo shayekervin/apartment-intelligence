@@ -92,8 +92,9 @@ export default function Inventory({
           communities · {list.reduce((n, x) => n + x.plans, 0)} eligible plans
         </p>
         <p className="text-sm text-brand-slate">
-          Confirm available plans with leasing. Matches stop after seven days or
-          when authorization ends, whichever comes first.
+          Confirm available plans with leasing. Verified matches stay in the
+          primary tier for seven days, move to the unconfirmed tier through 30
+          days, and stop after 30 days or when authorization ends.
         </p>
         <div className="flex flex-wrap gap-2">
           <input

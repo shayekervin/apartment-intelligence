@@ -251,11 +251,15 @@ it("restores the exact prior policies, RLS flags and grants on rollback, then re
   if (!directory) throw new Error("Directory identity migration missing");
   const directoryMigration = fs.readFileSync(path.join("supabase/migrations", directory), "utf8");
   const directoryRollback = fs.readFileSync(path.join("supabase/rollbacks", directory), "utf8");
+  const tiered = "20270105000000_tiered_inventory_matching.sql";
+  const tieredMigration = fs.readFileSync(path.join("supabase/migrations", tiered), "utf8");
+  const tieredRollback = fs.readFileSync(path.join("supabase/rollbacks", tiered), "utf8");
   try {
-    for (const file of fs.readdirSync("supabase/migrations").filter(f => f.endsWith(".sql") && f !== migration && f !== later && f !== directory).sort()) {
+    for (const file of fs.readdirSync("supabase/migrations").filter(f => f.endsWith(".sql") && f !== migration && f !== later && f !== directory && f !== tiered).sort()) {
       await before.exec(fs.readFileSync(path.join("supabase/migrations", file), "utf8"));
     }
     const secure = await catalog(db);
+    await db.transaction(tx => tx.exec(tieredRollback));
     await db.transaction(tx => tx.exec(directoryRollback));
     await db.transaction(tx => tx.exec(laterRollback));
     await db.transaction(tx => tx.exec(fs.readFileSync(rollback, "utf8")));
@@ -272,6 +276,7 @@ it("restores the exact prior policies, RLS flags and grants on rollback, then re
     await db.transaction(tx => tx.exec(fs.readFileSync(path.join("supabase/migrations", migration), "utf8")));
     await db.transaction(tx => tx.exec(laterMigration));
     await db.transaction(tx => tx.exec(directoryMigration));
+    await db.transaction(tx => tx.exec(tieredMigration));
     expect(await catalog(db)).toEqual(secure);
   } finally { await before.close(); }
 });

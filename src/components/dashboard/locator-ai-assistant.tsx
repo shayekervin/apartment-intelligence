@@ -8,7 +8,10 @@ import {
   MatchRankAndChips,
   ScoreDebugBreakdown,
 } from "@/components/ui/match-rank-chips";
-import { getAuthoritativeVerificationDate } from "@/lib/provenance";
+import {
+  formatMatchDenominator,
+  getAuthoritativeVerificationDate,
+} from "@/lib/provenance";
 import React, { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -506,7 +509,7 @@ export function LocatorAiAssistant({
 
               {matchCounts && !gated && matches.length === 0 && criteria?.budget_max != null && (
                 <p className="type-supporting" aria-live="polite">
-                  {matchCounts.in_budget_count} of {matchCounts.evaluated_count} in your budget
+                  {formatMatchDenominator(matchCounts)}
                 </p>
               )}
               {matches.length > 0 ? (
@@ -518,7 +521,7 @@ export function LocatorAiAssistant({
                   ) : null}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="type-subheading">
-                      Top Grounded Matches{matchCounts && criteria?.budget_max != null ? ` · ${matchCounts.in_budget_count} of ${matchCounts.evaluated_count} in your budget` : ""}
+                      Top Grounded Matches{matchCounts && criteria?.budget_max != null ? ` · ${formatMatchDenominator(matchCounts)}` : ""}
                     </h3>
                     <div className="flex items-center gap-2">
                       <Link

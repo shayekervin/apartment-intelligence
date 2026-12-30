@@ -8,6 +8,7 @@ import {
   warnFairHousingProse,
 } from "@/lib/fair-housing-lint";
 import {
+  emptyMatchCounts,
   getAuthoritativeVerificationDate,
   formatGroundedValue,
   formatVerificationStatus,
@@ -58,7 +59,7 @@ import {
   calculateSmsSegments,
   lintDraftNumbers,
 } from "./draft-hardening";
-import { evaluateDeterministicMatches } from "./matching";
+import { classifyMatchTier, evaluateDeterministicMatches } from "./matching";
 import {
   buildMatchRationales,
   buildPropertyCaveats,
@@ -2089,8 +2090,9 @@ export async function generateFollowUpQuestions(
  */
 export async function searchProperties(
   criteria: ExtractedSearchCriteria,
-  options?: { authUserId?: string; counts?: MatchCounts }
+  options?: { authUserId?: string; counts?: MatchCounts; now?: Date }
 ): Promise<PropertyWithIntelligence[]> {
+  const now = options?.now ?? new Date();
   let properties: PropertyWithIntelligence[];
   let allowed: Record<string,string>;
   if (isSupabaseServerConfigured()) {
@@ -2112,6 +2114,8 @@ export async function searchProperties(
   return properties.flatMap(p=>{
     const demo = p.is_demo_seed && Boolean(process.env.PAI_TEST_DB_URI);
     if (p.is_demo_seed && !demo) return [];
+    const tier = classifyMatchTier(p, now);
+    if (tier === null) return [];
     // Count eligible communities before budget filtering, scoring, and top-N slicing.
     const eligiblePlans = p.floor_plans.filter(f => (demo || allowed[f.id] === p.id) &&
       f.availability_status === "AVAILABLE" && f.pricing_min != null &&
@@ -2120,9 +2124,17 @@ export async function searchProperties(
     const cost = (plan: (typeof eligiblePlans)[number]) =>
       effectiveMonthlyCost(p, plan, criteria.budget_basis, criteria).comparison;
     const inRequestedCity = !criteria.preferred_cities.length || criteria.preferred_cities.some(c => c.trim().toLowerCase() === p.city.toLowerCase());
-    if (options?.counts && eligiblePlans.length && inRequestedCity && (demo || p.effective_verification_status === "VERIFIED")) {
+    if (options?.counts && eligiblePlans.length && inRequestedCity) {
+      const inBudget = criteria.budget_max != null && eligiblePlans.some(f => (cost(f) ?? Infinity) <= criteria.budget_max!);
+      if (tier === "verified") {
+        options.counts.verified_evaluated_count++;
+        if (inBudget) options.counts.verified_in_budget_count++;
+      } else {
+        options.counts.unconfirmed_evaluated_count++;
+        if (inBudget) options.counts.unconfirmed_in_budget_count++;
+      }
       options.counts.evaluated_count++;
-      if (criteria.budget_max != null && eligiblePlans.some(f => (cost(f) ?? Infinity) <= criteria.budget_max!)) options.counts.in_budget_count++;
+      if (inBudget) options.counts.in_budget_count++;
     }
     if (demo) return [p];
     // Keep cost, layout and availability on the same checked floor plan.
@@ -2131,7 +2143,7 @@ export async function searchProperties(
     const plans = eligiblePlans.filter(f =>
       effectiveBudgetCap == null || (cost(f) ?? f.pricing_min!) <= effectiveBudgetCap
     );
-    if(!plans.length || p.effective_verification_status!=="VERIFIED") return [];
+    if(!plans.length) return [];
     return [{...p,floor_plans:plans,min_rent:Math.min(...plans.map(f=>f.pricing_min!)),
       max_rent:Math.max(...plans.map(f=>f.pricing_max??f.pricing_min!)),
       pricing_records:[],active_special:null,verified_fee_notes:null}];
@@ -2258,15 +2270,21 @@ STRICT RULES:
 export async function matchApartments(
   criteria: ExtractedSearchCriteria,
   candidateProperties: PropertyWithIntelligence[],
-  options?: { limit?: number }
+  options?: { limit?: number; now?: Date }
 ): Promise<{
   matches: ApartmentMatchResult[];
   provider: AiProviderMode;
 }> {
-  const scored = evaluateDeterministicMatches(criteria, candidateProperties);
-  const passed = scored.filter((m) => m.hard_requirement_passed);
+  const scored = evaluateDeterministicMatches(criteria, candidateProperties, {
+    now: options?.now,
+  });
+  const passed = scored.filter(
+    (m) => m.hard_requirement_passed && m.match_tier !== null
+  );
   const top = passed.slice(0, options?.limit ?? 8);
-  const rationalized = buildMatchRationales(criteria, top);
+  const rationalized = buildMatchRationales(criteria, top, {
+    now: options?.now,
+  });
   const ranked = assignRanksAndReasonChips(criteria, rationalized);
 
   return { matches: ranked, provider: "deterministic-fallback" };
@@ -3161,7 +3179,7 @@ export async function executeAndPersistAgentSearch(
   if (missingRequiredFields.length > 0 && !allowMatchWithGaps) {
     return {
       search: null,
-      matchCounts: { evaluated_count: 0, in_budget_count: 0 },
+      matchCounts: emptyMatchCounts(),
       criteria: mergedCriteria,
       followUpQuestions: followUps.questions,
       matches: [],
@@ -3173,10 +3191,15 @@ export async function executeAndPersistAgentSearch(
   }
 
   const provisional = missingRequiredFields.length > 0;
-  const matchCounts: MatchCounts = { evaluated_count: 0, in_budget_count: 0 };
-  const candidates = await searchProperties(mergedCriteria, { authUserId, counts: matchCounts });
+  const matchCounts: MatchCounts = emptyMatchCounts();
+  const candidates = await searchProperties(mergedCriteria, {
+    authUserId,
+    counts: matchCounts,
+    now: input.now,
+  });
   const matched = await matchApartments(mergedCriteria, candidates, {
     limit: 8,
+    now: input.now,
   });
 
   const autoTitleParts: string[] = [];

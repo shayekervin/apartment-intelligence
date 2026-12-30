@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { GroundedValue } from "@/components/ui/grounded-value";
 import { RenterChoiceCard } from "@/components/concierge/renter-concierge-experience";
 import {
+  emptyMatchCounts,
   formatCurrencyRange, formatGroundedValue, formatVerificationStatus,
   getAuthoritativeVerificationDate, groundRecordedProse, hasGroundedProse,
 } from "@/lib/provenance";
@@ -88,7 +89,8 @@ describe("T4 seeded render and search integration", () => {
   });
 
   it("uses source dates despite conflicting observation history across renter cards and generated prose", async () => {
-    const property = { ...properties[0], sources, last_verified_at: "2099-01-01T12:00:00Z" };
+    const verifiedBase = properties.find((p) => p.effective_verification_status === "VERIFIED")!;
+    const property = { ...verifiedBase, sources, last_verified_at: "2099-01-01T12:00:00Z" };
     const criteria = extractedPreferencesSchema.parse({ budget_max: 1800 });
     const matches = evaluateDeterministicMatches(criteria, [property]);
     const choice = renterChoice(matches[0], criteria);
@@ -121,11 +123,27 @@ describe("T4 seeded render and search integration", () => {
     } as unknown as NonNullable<Awaited<ReturnType<typeof supabaseService.createSupabaseServerClient>>>);
     vi.spyOn(propertiesService, "hydratePropertiesFromSupabase").mockResolvedValue(inventory);
     const criteria = extractedPreferencesSchema.parse({ budget_max: 1400 });
-    const eligible = inventory.filter(p => p.effective_verification_status === "VERIFIED" && p.floor_plans.some(f => f.availability_status === "AVAILABLE" && f.pricing_min != null));
-    const affordable = eligible.filter(p => p.floor_plans.some(f => f.availability_status === "AVAILABLE" && f.pricing_min != null && f.pricing_min <= criteria.budget_max!));
-    const counts: MatchCounts = { evaluated_count: 0, in_budget_count: 0 };
+    const hasOpenPlan = (p: PropertyWithIntelligence) =>
+      p.floor_plans.some(f => f.availability_status === "AVAILABLE" && f.pricing_min != null);
+    const hasAffordablePlan = (p: PropertyWithIntelligence) =>
+      p.floor_plans.some(f => f.availability_status === "AVAILABLE" && f.pricing_min != null && f.pricing_min <= criteria.budget_max!);
+    const verifiedEligible = inventory.filter(p => p.effective_verification_status === "VERIFIED" && hasOpenPlan(p));
+    const verifiedAffordable = verifiedEligible.filter(hasAffordablePlan);
+    const unconfirmedEligible = inventory.filter(p => p.effective_verification_status === "NEEDS_CONFIRMATION" && hasOpenPlan(p));
+    const unconfirmedAffordable = unconfirmedEligible.filter(hasAffordablePlan);
+    const outdated = inventory.filter(p => p.effective_verification_status === "OUTDATED");
+    expect(outdated.length).toBeGreaterThan(0);
+    const counts: MatchCounts = emptyMatchCounts();
     const candidates = await searchProperties(criteria, { counts });
-    expect(counts).toEqual({ evaluated_count: eligible.length, in_budget_count: affordable.length });
+    expect(counts).toEqual({
+      verified_evaluated_count: verifiedEligible.length,
+      verified_in_budget_count: verifiedAffordable.length,
+      unconfirmed_evaluated_count: unconfirmedEligible.length,
+      unconfirmed_in_budget_count: unconfirmedAffordable.length,
+      evaluated_count: verifiedEligible.length + unconfirmedEligible.length,
+      in_budget_count: verifiedAffordable.length + unconfirmedAffordable.length,
+    });
+    expect(candidates.some(p => p.effective_verification_status === "OUTDATED")).toBe(false);
     expect(counts.evaluated_count).toBeGreaterThan(candidates.length);
     const result = await matchApartments(criteria, candidates, { limit: 1 });
     expect(result.matches).toHaveLength(1);
@@ -133,7 +151,7 @@ describe("T4 seeded render and search integration", () => {
     const renterResult = await renterMatchesWithCounts(criteria);
     expect(renterResult.matchCounts).toEqual(counts);
     // Soft-budget stretch expands candidates but never changes the hard-budget numerator.
-    const softCounts: MatchCounts = { evaluated_count: 0, in_budget_count: 0 };
+    const softCounts: MatchCounts = emptyMatchCounts();
     await searchProperties({ ...criteria, budget_soft: 1600 }, { counts: softCounts });
     expect(softCounts).toEqual(counts);
   });

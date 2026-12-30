@@ -1,5 +1,8 @@
-import { getAuthoritativeVerificationDate } from "@/lib/provenance";
-import type { MatchCounts } from "@/types/domain";
+import {
+  emptyMatchCounts,
+  getAuthoritativeVerificationDate,
+} from "@/lib/provenance";
+import type { MatchCounts, MatchTier } from "@/types/domain";
 import { computeStretchDelta, effectiveMonthlyCost } from "@/lib/config/budget";
 import type {
   ApartmentMatchResult,
@@ -11,24 +14,39 @@ import { buildMatchRationales } from "./rationale";
 import { assignRanksAndReasonChips } from "./reason-chips";
 
 // Both intake modes and the final consent submission use the same inventory gate.
-export async function renterMatches(criteria: ExtractedSearchCriteria) {
-  return (await renterMatchesWithCounts(criteria)).matches;
+export async function renterMatches(
+  criteria: ExtractedSearchCriteria,
+  options?: { now?: Date }
+) {
+  return (await renterMatchesWithCounts(criteria, options)).matches;
 }
 
-export async function renterMatchesWithCounts(criteria: ExtractedSearchCriteria) {
-  const matchCounts: MatchCounts = { evaluated_count: 0, in_budget_count: 0 };
+export async function renterMatchesWithCounts(
+  criteria: ExtractedSearchCriteria,
+  options?: { now?: Date }
+) {
+  const matchCounts: MatchCounts = emptyMatchCounts();
   const cities = criteria.preferred_cities
     .map((c) => c.trim().toLowerCase())
     .filter(Boolean);
-  const candidates = (await searchProperties(criteria, { counts: matchCounts })).filter(
+  const candidates = (
+    await searchProperties(criteria, { counts: matchCounts, now: options?.now })
+  ).filter(
     (p) => !cities.length || cities.includes(p.city.toLowerCase()),
   );
-  const filtered = evaluateDeterministicMatches(criteria, candidates)
-    .filter((m) => m.hard_requirement_passed && m.matching_floor_plans.length)
+  const filtered = evaluateDeterministicMatches(criteria, candidates, {
+    now: options?.now,
+  })
+    .filter(
+      (m) =>
+        m.hard_requirement_passed &&
+        m.match_tier !== null &&
+        m.matching_floor_plans.length
+    )
     .slice(0, 5);
   const matches = assignRanksAndReasonChips(
     criteria,
-    buildMatchRationales(criteria, filtered)
+    buildMatchRationales(criteria, filtered, { now: options?.now })
   );
   return { matches, matchCounts };
 }
@@ -47,11 +65,18 @@ export function renterChoice(
     .map((f) => f.pricing_min)
     .filter((n): n is number => typeof n === "number");
   const minPlanRent = planMins.length > 0 ? Math.min(...planMins) : null;
+  const tier: MatchTier | null = m.match_tier;
+  if (tier !== "verified" && tier !== "unconfirmed") {
+    throw new Error(
+      `Cannot project ineligible match (${m.property_id}) without a valid match_tier.`
+    );
+  }
   return {
     id: m.property_id,
     name: p.property_name,
     rank: m.rank,
     reason_chips: m.reason_chips,
+    match_tier: tier,
     verification_date: getAuthoritativeVerificationDate(p.sources),
     city: p.city,
     address: p.address,

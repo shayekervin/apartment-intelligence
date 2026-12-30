@@ -23,6 +23,8 @@ export const CLIENT_STATUSES: ClientStatus[] = [
 
 export type VerificationStatus = "VERIFIED" | "NEEDS_CONFIRMATION" | "OUTDATED";
 
+export type MatchTier = "verified" | "unconfirmed";
+
 export type PropertyStatus = "ACTIVE" | "LEASE_UP" | "INACTIVE";
 
 export type FloorPlanAvailability = "AVAILABLE" | "LIMITED" | "WAITLIST" | "UNKNOWN";
@@ -344,6 +346,10 @@ export interface PropertyWithIntelligence {
 }
 
 export interface MatchCounts {
+  verified_evaluated_count: number;
+  verified_in_budget_count: number;
+  unconfirmed_evaluated_count: number;
+  unconfirmed_in_budget_count: number;
   evaluated_count: number;
   in_budget_count: number;
 }
@@ -513,6 +519,7 @@ export interface ApartmentMatchResult {
   stretch_over_by?: number | null;
   score_breakdown: MatchScoreBreakdown;
   verification_status: VerificationStatus;
+  match_tier: MatchTier | null;
   ai_provider?: "openai" | "deterministic-fallback";
 }
 

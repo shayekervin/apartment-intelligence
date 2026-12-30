@@ -5,7 +5,22 @@ import {
   mergeRecordFields,
   warnFairHousingProse,
 } from "@/lib/fair-housing-lint";
-import { getAuthoritativeVerificationDate, groundRecordedProse, formatGroundedValue } from "@/lib/provenance";
+import {
+  UNCONFIRMED_TIER_MAX_AGE_DAYS,
+  VERIFIED_TIER_MAX_AGE_DAYS,
+  classifyMatchTier,
+  formatGroundedValue,
+  getAuthoritativeVerificationDate,
+  getLatestSourceCheckDate,
+  groundRecordedProse,
+} from "@/lib/provenance";
+
+export {
+  UNCONFIRMED_TIER_MAX_AGE_DAYS,
+  VERIFIED_TIER_MAX_AGE_DAYS,
+  classifyMatchTier,
+  getLatestSourceCheckDate,
+};
 import {
   DFW_HUBS,
   buildMatchRationales,
@@ -23,14 +38,22 @@ import type {
   ExtractedSearchCriteria,
   FloorPlanRecord,
   MatchScoreBreakdown,
+  MatchTier,
   PropertyWithIntelligence,
 } from "@/types/domain";
+
+function tierOrder(tier: MatchTier | null | undefined): number {
+  if (tier === "verified") return 0;
+  if (tier === "unconfirmed") return 1;
+  return 2;
+}
 
 /**
  * Documented deterministic tie-break chain applied after:
  * 1. hard_requirement_passed (desc)
- * 2. is_stretch (asc — in-budget before stretch)
- * 3. match_score (desc)
+ * 2. match_tier (verified before unconfirmed before excluded, regardless of score/stretch)
+ * 3. is_stretch (asc — in-budget before stretch)
+ * 4. match_score (desc)
  *
  * Tie-break chain:
  * 1. price asc (lowest matching floor plan pricing_min, fallback property.min_rent; nulls last)
@@ -52,6 +75,10 @@ export function compareMatches(
 ): number {
   if (a.hard_requirement_passed !== b.hard_requirement_passed) {
     return a.hard_requirement_passed ? -1 : 1;
+  }
+  const tierDiff = tierOrder(a.match_tier) - tierOrder(b.match_tier);
+  if (tierDiff !== 0) {
+    return tierDiff;
   }
   if (Boolean(a.is_stretch) !== Boolean(b.is_stretch)) {
     return a.is_stretch ? 1 : -1;
@@ -114,8 +141,10 @@ export function compareMatches(
  */
 export function evaluateDeterministicMatches(
   criteria: ExtractedSearchCriteria,
-  properties: PropertyWithIntelligence[]
+  properties: PropertyWithIntelligence[],
+  options?: { now?: Date }
 ): ApartmentMatchResult[] {
+  const now = options?.now ?? new Date();
   const results: ApartmentMatchResult[] = [];
 
   for (const property of properties) {
@@ -513,6 +542,7 @@ export function evaluateDeterministicMatches(
       stretch_over_by: stretchOverBy,
       score_breakdown: breakdown,
       verification_status: property.effective_verification_status,
+      match_tier: classifyMatchTier(property, now),
       ai_provider: "deterministic-fallback",
     });
   }
@@ -521,6 +551,6 @@ export function evaluateDeterministicMatches(
 
   return assignRanksAndReasonChips(
     criteria,
-    buildMatchRationales(criteria, sorted)
+    buildMatchRationales(criteria, sorted, { now })
   );
 }
