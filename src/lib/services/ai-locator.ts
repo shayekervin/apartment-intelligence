@@ -516,14 +516,11 @@ const PET_REMOVAL_PATTERN = `\\b(?:(?:re-?homed|gave\\s+away|not\\s+bringing|no\
 const PET_REMOVAL_REGEX = new RegExp(PET_REMOVAL_PATTERN, "i");
 const PET_REMOVAL_GLOBAL_REGEX = new RegExp(PET_REMOVAL_PATTERN, "gi");
 
-function isPetTypeGroundedInText(
-  petType: PetsRequired,
-  groundingText: string
-): boolean {
-  if (petType === "dog") return DOG_MENTION_REGEX.test(groundingText);
-  if (petType === "cat") return CAT_MENTION_REGEX.test(groundingText);
-  if (petType === "other") return OTHER_PET_MENTION_REGEX.test(groundingText);
-  return true;
+function petMention(petType: PetsRequired, text: string): string | null {
+  if (petType === "dog") return text.match(DOG_MENTION_REGEX)?.[0] ?? null;
+  if (petType === "cat") return text.match(CAT_MENTION_REGEX)?.[0] ?? null;
+  if (petType === "other") return text.match(OTHER_PET_MENTION_REGEX)?.[0] ?? null;
+  return null;
 }
 
 function formatPetAllergyRestriction(match: RegExpMatchArray): string {
@@ -649,6 +646,16 @@ function setProvenance(
   };
 }
 
+function conflictsWithMoveIn(
+  date: string | null,
+  month: number | null,
+  year: number | null
+): boolean {
+  const parsed = parseMoveInDateText(date);
+  return (parsed.month !== null && month !== null && parsed.month !== month) ||
+    (parsed.year !== null && year !== null && parsed.year !== year);
+}
+
 export function normalizeAndMergeCriteria(
   raw: unknown,
   existing?: Partial<ExtractedSearchCriteria>
@@ -750,6 +757,21 @@ export function normalizeAndMergeCriteria(
     mergedProvenance[key] = entry;
   }
 
+  if (
+    mergedPetsRequired !== "unknown" &&
+    classifyPetsRequired(rawPetText) === mergedPetsRequired &&
+    mergedProvenance.pets_required?.method !== "literal"
+  ) {
+    setProvenance(mergedProvenance, "pets_required", {
+      source_span: mergedProvenance.pet_requirements?.source_span ?? rawPetText,
+      confidence: 1,
+      method: "literal",
+    });
+  }
+
+  const staleDate = conflictsWithMoveIn(rawMoveInDate, mergedMoveInMonth, mergedMoveInYear);
+  if (staleDate) delete mergedProvenance.move_in_date;
+
   const candidate = {
     preferred_cities: unionStringLists(
       existing?.preferred_cities,
@@ -821,7 +843,7 @@ export function normalizeAndMergeCriteria(
       cleanNullableString(r.lifestyle_preferences) ??
       existing?.lifestyle_preferences ??
       null,
-    move_in_date: rawMoveInDate,
+    move_in_date: staleDate ? null : rawMoveInDate,
     move_in_month: mergedMoveInMonth,
     move_in_year: mergedMoveInYear,
     move_in_flexible: mergedMoveInFlexible,
@@ -1470,12 +1492,9 @@ function deterministicExtractPreferences(
     }
   }
 
-  if (petsRequired === "unknown" && !provenance.pets_required) {
-    setProvenance(provenance, "pets_required", {
-      source_span: null,
-      confidence: 0,
-      method: "default",
-    });
+  if (conflictsWithMoveIn(moveInDate, moveInMonth, moveInYear)) {
+    moveInDate = null;
+    delete provenance.move_in_date;
   }
 
   return extractedPreferencesSchema.parse({
@@ -1507,6 +1526,52 @@ function deterministicExtractPreferences(
   });
 }
 
+// Validate both model citations and synthesized fallback spans against renter words.
+function groundSourceSpans(
+  preferences: ExtractedSearchCriteria,
+  message: string,
+  history?: ChatHistoryItem[],
+  baseline?: ExtractedSearchCriteria
+): void {
+  const provenance = (preferences.field_provenance ??= {});
+  const renterTexts = [
+    message,
+    ...(history ?? []).filter((item) => item.role === "renter").map((item) => item.content),
+  ];
+  function quote(span?: string | null): string | null {
+    if (!span?.trim()) return null;
+    for (const text of renterTexts) {
+      const index = text.toLowerCase().indexOf(span.toLowerCase());
+      if (index >= 0) return text.slice(index, index + span.length);
+    }
+    return null;
+  }
+
+  for (const [field, entry] of Object.entries(provenance)) {
+    const key = field as keyof ExtractedSearchCriteria;
+    const fallback = baseline && baseline[key] === preferences[key]
+      ? baseline.field_provenance?.[field]?.source_span
+      : null;
+    entry.source_span = quote(entry.source_span) ?? quote(fallback);
+  }
+
+  const pets = preferences.pets_required;
+  if (pets === "unknown") {
+    setProvenance(provenance, "pets_required", {
+      method: "default", confidence: 0, source_span: null,
+    });
+  } else if (pets && classifyPetsRequired(preferences.pet_requirements) === pets) {
+    const span = provenance.pets_required?.source_span ??
+      provenance.pet_requirements?.source_span ??
+      quote(preferences.pet_requirements);
+    if (span) {
+      setProvenance(provenance, "pets_required", {
+        method: "literal", confidence: 1, source_span: span,
+      });
+    }
+  }
+}
+
 /**
  * 1. extractRenterPreferences
  * Transforms conversational renter input into schema-validated housing criteria.
@@ -1526,6 +1591,7 @@ export async function extractRenterPreferences(
     history,
     options
   );
+  groundSourceSpans(baseline, conversationInput, history);
   const client = getOpenAiClient();
 
   if (!client) {
@@ -1551,6 +1617,7 @@ Rules:
 - Set budget_basis to total_monthly for "including fees", "including required fees", "all-in", "with fees", "plus fees", or "total monthly". Use base_rent for "rent only", "base rent", or "before fees". Otherwise preserve an explicit previous basis or use unknown. Cite the exact phrase in field_provenance.budget_basis.
 - Never expand budget_soft on firm budget language ("max", "under", "up to", "can't go over", "ceiling", or bare numbers); soft language only is expanded server-side.
 - Return compact single-line JSON (no pretty-printing) and include field_provenance entries ONLY for fields explicitly stated or updated in renter_message.
+- Copy source_span verbatim from renter text, including typos, or use null. Never cite a field name. For stated pets including no pets, cite the same phrase for pets_required with method literal and confidence 1.
 - Use null (never 0) for omitted numeric fields: set bedroom_count to 0 ONLY when "studio" or "0 bed" is explicitly stated, set budget_min ONLY when an explicit range or minimum rent is stated, and set pets_required to "unknown" when pets are not mentioned in renter_message or existing_criteria.
 - Fair Housing compliance: NEVER extract or infer protected characteristics (race, religion, national origin, sex, familial status, disability). Never invent requirements not stated by the renter.`,
         },
@@ -1828,7 +1895,7 @@ Rules:
     const isBaselinePetGrounded =
       baselinePetsRequired !== "unknown" &&
       baselinePetsRequired !== "none" &&
-      isPetTypeGroundedInText(baselinePetsRequired, petGroundingText) &&
+      petMention(baselinePetsRequired, petGroundingText) !== null &&
       (!(inputAllergyMatch || hasExplicitRemovalOrNoPets) ||
         hasOwnedPetOutsideAllergy);
     if (
@@ -1836,7 +1903,7 @@ Rules:
         guardedPetsRequired === "cat" ||
         guardedPetsRequired === "other") &&
       !isPreservedFromExisting &&
-      !isPetTypeGroundedInText(guardedPetsRequired, petGroundingText)
+      !petMention(guardedPetsRequired, petGroundingText)
     ) {
       if (isBaselinePetGrounded) {
         guardedPetsRequired = baselinePetsRequired;
@@ -1875,22 +1942,41 @@ Rules:
         }
       } else {
         guardedPetsRequired = existingCriteria?.pets_required ?? "unknown";
-        if (guardedPetsRequired === "unknown") {
-          setProvenance(guardProvenance, "pets_required", {
-            source_span: null,
-            confidence: 0,
-            method: "default",
-          });
-        }
       }
+    }
+
+    // Breed names, misspellings and translations can ground a type even when
+    // the model omitted pet_requirements provenance or normalized the wording.
+    const mention = petMention(guardedPetsRequired, petGroundingText);
+    const petSpan = guardProvenance.pets_required?.source_span;
+    if (mention) {
+      setProvenance(guardProvenance, "pets_required", {
+        method: "literal",
+        confidence: 1,
+        source_span: petSpan && conversationInput.includes(petSpan) ? petSpan : mention,
+      });
     }
 
     // An explicit basis in the renter's message takes precedence over model guesses.
     const basisEvidence = baseline.field_provenance?.budget_basis;
     if (basisEvidence) guardProvenance.budget_basis = basisEvidence;
     else delete guardProvenance.budget_basis;
+
+    let guardedDate = merged.move_in_date;
+    if (
+      conflictsWithMoveIn(guardedDate, guardedMoveInMonth ?? null, guardedMoveInYear ?? null) ||
+      (!guardedDate && inferredMoveIn.moveInDateText)
+    ) {
+      guardedDate = inferredMoveIn.moveInDateText;
+      delete guardProvenance.move_in_date;
+      if (guardedDate && baseline.field_provenance?.move_in_date) {
+        guardProvenance.move_in_date = baseline.field_provenance.move_in_date;
+      }
+    }
+
     const guarded = extractedPreferencesSchema.parse({
       ...merged,
+      move_in_date: guardedDate,
       budget_basis: baseline.budget_basis,
       budget_min: guardedBudgetMin,
       budget_soft: guardedBudgetSoft,
@@ -1901,6 +1987,7 @@ Rules:
       pet_requirements: guardedPetRequirements,
       field_provenance: guardProvenance,
     });
+    groundSourceSpans(guarded, conversationInput, history, baseline);
     return { preferences: guarded, provider: "openai" };
   } catch (err) {
     logOpenAiFallback("extractRenterPreferences", err);
