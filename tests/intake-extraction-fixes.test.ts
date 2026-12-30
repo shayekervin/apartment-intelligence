@@ -57,6 +57,78 @@ describe("intake extraction fixes", () => {
     resetOpenAiClientForTests();
   });
 
+  describe("extraction provenance", () => {
+    it.each([
+      ["no petz", "No pets", "none"],
+      ["no pets", "No pets", "none"],
+      ["dog", "Dog", "dog"],
+    ])("quotes stated pets in %s despite default model metadata", async (phrase, text, value) => {
+      stubOpenAiResponse({
+        pet_requirements: text,
+        pets_required: value,
+        field_provenance: {
+          pet_requirements: { method: "literal", confidence: 1, source_span: phrase },
+          pets_required: { method: "default", confidence: 0, source_span: null },
+        },
+      });
+      const { preferences, provider } = await extractRenterPreferences("In Dallas, " + phrase);
+      expect(provider).toBe("openai");
+      expect(preferences.pets_required).toBe(value);
+      expect(preferences.field_provenance?.pets_required).toEqual({
+        method: "literal", confidence: 1, source_span: phrase,
+      });
+    });
+
+    it.each([
+      ["golden retrever", "Have a golden retriever"],
+      ["perro", "Dog"],
+    ])("grounds a normalized dog in %s", async (phrase, text) => {
+      stubOpenAiResponse({
+        pet_requirements: text,
+        pets_required: "dog",
+        field_provenance: {
+          pets_required: { method: "default", confidence: 0, source_span: null },
+        },
+      });
+      const { preferences, provider } = await extractRenterPreferences("Plano, " + phrase);
+      expect(provider).toBe("openai");
+      expect(preferences.pets_required).toBe("dog");
+      expect(preferences.field_provenance?.pets_required).toEqual({
+        method: "literal", confidence: 1, source_span: phrase,
+      });
+    });
+
+    it("reserves default for an unknown pet requirement", async () => {
+      vi.stubEnv("OPENAI_API_KEY", "");
+      const { preferences } = await extractRenterPreferences("Studio in Dallas");
+      expect(preferences.pets_required).toBe("unknown");
+      expect(preferences.field_provenance?.pets_required).toEqual({
+        method: "default", confidence: 0, source_span: null,
+      });
+    });
+
+    it("replaces placeholder citations with a renter quote or null", async () => {
+      const message = "Wait, let's bring the rent down to around $1,700 instead.";
+      stubOpenAiResponse({
+        budget_max: 1700,
+        field_provenance: {
+          budget_max: { method: "literal", confidence: 1, source_span: "renter_message" },
+          bedroom_count: { method: "literal", confidence: 1, source_span: "existing_criteria" },
+        },
+      });
+      const { provider, preferences } = await extractRenterPreferences(message, {
+        bedroom_count: 2, budget_max: 2200,
+      });
+      expect(provider).toBe("openai");
+      expect(preferences.budget_max).toBe(1700);
+      expect(preferences.field_provenance?.budget_max.source_span).toBe("around $1,700");
+      expect(preferences.field_provenance?.bedroom_count.source_span).toBeNull();
+      for (const entry of Object.values(preferences.field_provenance ?? {})) {
+        if (entry.source_span !== null) expect(message).toContain(entry.source_span);
+      }
+    });
+  });
+
   describe("FIX 1: fuzzy month fallback", () => {
     it.each([
       ["Febuary 2027", 2, 2027, false],
@@ -209,6 +281,16 @@ describe("intake extraction fixes", () => {
       },
     };
 
+    it("clears stale text and its citation on a year-only correction", () => {
+      const merged = normalizeAndMergeCriteria({ move_in_year: 2028 }, {
+        ...existingApril,
+        field_provenance: { move_in_date: existingApril.field_provenance.move_in_year },
+      });
+      expect(merged?.move_in_year).toBe(2028);
+      expect(merged?.move_in_date).toBeNull();
+      expect(merged?.field_provenance?.move_in_date).toBeUndefined();
+    });
+
     it("overrides existing April with current June when provenance is literal", () => {
       const merged = normalizeAndMergeCriteria(
         {
@@ -333,6 +415,7 @@ describe("intake extraction fixes", () => {
         { now: FIXED_DEC_2026 }
       );
       expect(fallbackRes.provider).toBe("deterministic-fallback");
+      expect(fallbackRes.preferences.move_in_date).toBe("June 2027");
       expect(fallbackRes.preferences.move_in_month).toBe(6);
       expect(fallbackRes.preferences.move_in_year).toBe(2027);
 
@@ -353,6 +436,8 @@ describe("intake extraction fixes", () => {
         { now: FIXED_DEC_2026 }
       );
       expect(openAiRes.provider).toBe("openai");
+      expect(openAiRes.preferences.move_in_date).toBe("June 2027");
+      expect(openAiRes.preferences.field_provenance?.move_in_date.source_span).toBe("June 2027");
       expect(openAiRes.preferences.move_in_month).toBe(6);
       expect(openAiRes.preferences.move_in_year).toBe(2027);
     });
