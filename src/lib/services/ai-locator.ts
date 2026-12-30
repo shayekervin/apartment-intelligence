@@ -36,7 +36,7 @@ import {
   getNextRequiredQuestion,
   type RequiredMatchField,
 } from "@/lib/config/completeness";
-import { inferMoveInWindow } from "@/lib/config/move-in";
+import { findMonthExpression, inferMoveInWindow } from "@/lib/config/move-in";
 import type {
   ApartmentMatchResult,
   ClientRecord,
@@ -161,33 +161,6 @@ function cleanNullableString(val: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-const MONTH_NAME_MAP: Record<string, number> = {
-  january: 1,
-  jan: 1,
-  february: 2,
-  feb: 2,
-  march: 3,
-  mar: 3,
-  april: 4,
-  apr: 4,
-  may: 5,
-  june: 6,
-  jun: 6,
-  july: 7,
-  jul: 7,
-  august: 8,
-  aug: 8,
-  september: 9,
-  sept: 9,
-  sep: 9,
-  october: 10,
-  oct: 10,
-  november: 11,
-  nov: 11,
-  december: 12,
-  dec: 12,
-};
-
 /**
  * Parses free-text move-in expressions into structured month/year/flexible fields
  * while leaving the original move_in_date free text intact.
@@ -227,16 +200,10 @@ export function parseMoveInDateText(
     };
   }
 
-  const monthMatch = trimmed.match(
-    /\b(?:(?:early|mid|late)[-\s]+)?(january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec)\.?(?:[-\s]+\d{1,2})?(?:,?[-\s]+(20[0-9]{2}))?\b/i
-  );
+  const monthMatch = findMonthExpression(trimmed, { requireFuzzyContext: false });
   const yearFallback = trimmed.match(/(?:^|[^0-9])(20[0-9]{2})(?:$|[^0-9])/);
-  const month = monthMatch ? MONTH_NAME_MAP[monthMatch[1].toLowerCase()] ?? null : null;
-  const year = monthMatch?.[2]
-    ? Number(monthMatch[2])
-    : yearFallback
-      ? Number(yearFallback[1])
-      : null;
+  const month = monthMatch?.month ?? null;
+  const year = monthMatch?.year ?? (yearFallback ? Number(yearFallback[1]) : null);
 
   return { month, year, flexible };
 }
@@ -257,6 +224,31 @@ type DetectedBudget =
     }
   | null;
 
+const SHORTHAND_AMOUNT_ATOM =
+  "\\d+(?:\\.\\d+)?\\s*(?:k|thousand|hundred|hundo)\\b(?!\\s*(?:sq\\.?\\s*ft|sqft|square\\s+feet|sf|feet|ft|lbs?|pounds?|miles?|mi)\\b)";
+const PLAIN_AMOUNT_ATOM = "\\d{1,2},?\\d{3}|\\d{3,5}";
+const BUDGET_AMOUNT_ATOM = `(?:${SHORTHAND_AMOUNT_ATOM}|${PLAIN_AMOUNT_ATOM})`;
+
+function parseBudgetAmount(raw: string): number | null {
+  const cleaned = raw.replace(/,/g, "").trim();
+  if (!cleaned) return null;
+  const shorthandMatch = cleaned.match(
+    /^(\d+(?:\.\d+)?)\s*(k|thousand|hundred|hundo)$/i
+  );
+  if (shorthandMatch) {
+    const base = Number(shorthandMatch[1]);
+    if (!Number.isFinite(base)) return null;
+    const unit = shorthandMatch[2].toLowerCase();
+    const multiplier = unit === "k" || unit === "thousand" ? 1000 : 100;
+    const resolved = Math.round(base * multiplier);
+    return resolved > 0 && resolved <= 50_000 ? resolved : null;
+  }
+  const plain = Number(cleaned);
+  if (!Number.isFinite(plain)) return null;
+  const resolved = Math.round(plain);
+  return resolved > 0 && resolved <= 50_000 ? resolved : null;
+}
+
 /**
  * Detects budget statements and classifies firm vs. soft language per T1 rules:
  * 1. Explicit ranges and firm phrases ("max", "under", "up to", "can't go over",
@@ -264,83 +256,168 @@ type DetectedBudget =
  * 2. Soft phrases ("around", "about", "roughly", "ideally", "budget is",
  *    "somewhere near") expand via computeSoftBudget.
  *
- * Firm language is evaluated before soft language so phrases like
- * "budget is $1,500 max", "budget is under $1,500", "max budget is $1,500",
+ * Shorthand amounts (e.g. "1.5k", "18 hundred", "15 hundo") are checked before
+ * plain numbers, and firm language is evaluated before soft language so phrases
+ * like "budget is $1,500 max", "budget is under $1,500", "max budget is $1,500",
  * and "ideally under $1,500" stay firm.
  */
 function detectBudgetLanguage(text: string): DetectedBudget {
-  const rangeMatch = text.match(
-    /(?:between|from)\s*\$?\s*(\d{1,2},?\d{3}|\d{3,5})\s*(?:and|to|-)\s*\$?\s*(\d{1,2},?\d{3}|\d{3,5})/i
+  const rangePattern = new RegExp(
+    `(?:(?:between|from)\\s*\\$?\\s*(${BUDGET_AMOUNT_ATOM})\\s*(?:and|to|-|–|—)\\s*\\$?\\s*(${BUDGET_AMOUNT_ATOM}))|(?:\\$?\\s*(${SHORTHAND_AMOUNT_ATOM})\\s*(?:to|-|–|—)\\s*\\$?\\s*(${BUDGET_AMOUNT_ATOM}))|(?:\\$\\s*(${PLAIN_AMOUNT_ATOM})\\s*(?:to|-|–|—)\\s*\\$?\\s*(${BUDGET_AMOUNT_ATOM}))`,
+    "i"
   );
+  const rangeMatch = text.match(rangePattern);
   if (rangeMatch) {
-    return {
-      kind: "range",
-      budgetMin: Number(rangeMatch[1].replace(/,/g, "")),
-      budgetMax: Number(rangeMatch[2].replace(/,/g, "")),
-      soft: false,
-      span: rangeMatch[0].trim(),
-    };
+    const rawMin = rangeMatch[1] ?? rangeMatch[3] ?? rangeMatch[5];
+    const rawMax = rangeMatch[2] ?? rangeMatch[4] ?? rangeMatch[6];
+    const budgetMin = parseBudgetAmount(rawMin);
+    const budgetMax = parseBudgetAmount(rawMax);
+    if (budgetMin !== null && budgetMax !== null && budgetMin <= budgetMax) {
+      return {
+        kind: "range",
+        budgetMin,
+        budgetMax,
+        soft: false,
+        span: rangeMatch[0].trim(),
+      };
+    }
   }
 
   const firmTrailingMatch = text.match(
-    /\$?\s*(\d{1,2},?\d{3}|\d{3,5})\s*(?:\/mo|per\s+month|a\s+month)?\s*(?:max(?:imum)?|ceiling|hard\s+cap|or\s+less)\b/i
+    new RegExp(
+      `\\$?\\s*(${BUDGET_AMOUNT_ATOM})\\s*(?:\\/mo|per\\s+month|a\\s+month)?\\s*(?:max(?:imum)?|ceiling|hard\\s+cap|or\\s+less)\\b`,
+      "i"
+    )
   );
   if (firmTrailingMatch) {
-    return {
-      kind: "single",
-      budgetMax: Number(firmTrailingMatch[1].replace(/,/g, "")),
-      soft: false,
-      span: firmTrailingMatch[0].trim(),
-    };
+    const budgetMax = parseBudgetAmount(firmTrailingMatch[1]);
+    if (budgetMax !== null) {
+      return {
+        kind: "single",
+        budgetMax,
+        soft: false,
+        span: firmTrailingMatch[0].trim(),
+      };
+    }
   }
 
   const firmPrefixMatch = text.match(
-    /\b(?:max(?:imum)?(?:\s+(?:budget|rent))?(?:\s+is|\s+of)?|under|below|up\s+to|at\s+most|less\s+than|no\s+more\s+than|can'?t\s+go\s+over|cannot\s+go\s+over|won'?t\s+go\s+over|ceiling(?:\s+is|\s+of)?|hard\s+cap(?:\s+is|\s+of)?|budget\s+of)\s*\$?\s*(\d{1,2},?\d{3}|\d{3,5})/i
+    new RegExp(
+      `\\b(?:max(?:imum)?(?:\\s+(?:budget|rent))?(?:\\s+is|\\s+of)?|under|below|up\\s+to|at\\s+most|less\\s+than|no\\s+more\\s+than|can'?t\\s+go\\s+over|cannot\\s+go\\s+over|won'?t\\s+go\\s+over|ceiling(?:\\s+is|\\s+of)?|hard\\s+cap(?:\\s+is|\\s+of)?|budget\\s+of)\\s*\\$?\\s*(${BUDGET_AMOUNT_ATOM})`,
+      "i"
+    )
   );
   if (firmPrefixMatch) {
-    return {
-      kind: "single",
-      budgetMax: Number(firmPrefixMatch[1].replace(/,/g, "")),
-      soft: false,
-      span: firmPrefixMatch[0].trim(),
-    };
+    const budgetMax = parseBudgetAmount(firmPrefixMatch[1]);
+    if (budgetMax !== null) {
+      return {
+        kind: "single",
+        budgetMax,
+        soft: false,
+        span: firmPrefixMatch[0].trim(),
+      };
+    }
   }
 
   const softMatch = text.match(
-    /\b(?:budget\s+is(?:\s+(?:around|about|roughly|ideally|somewhere\s+near))?|around|about|roughly|ideally|somewhere\s+near)(?:\s+(?:around|about|roughly|ideally|somewhere\s+near))?\s*\$?\s*(\d{1,2},?\d{3}|\d{3,5})/i
+    new RegExp(
+      `\\b(?:budget\\s+is(?:\\s+(?:around|about|roughly|ideally|somewhere\\s+near))?|around|about|roughly|ideally|somewhere\\s+near)(?:\\s+(?:around|about|roughly|ideally|somewhere\\s+near))?\\s*\\$?\\s*(${BUDGET_AMOUNT_ATOM})`,
+      "i"
+    )
   );
   if (softMatch) {
-    const hasHardBudgetQualifier =
-      /\b(?:ceiling|hard\s+cap|can'?t\s+go\s+over|cannot\s+go\s+over|won'?t\s+go\s+over|or\s+less)\b/i.test(
-        text
-      );
-    return {
-      kind: "single",
-      budgetMax: Number(softMatch[1].replace(/,/g, "")),
-      soft: !hasHardBudgetQualifier,
-      span: softMatch[0].trim(),
-    };
+    const budgetMax = parseBudgetAmount(softMatch[1]);
+    if (budgetMax !== null) {
+      const hasHardBudgetQualifier =
+        /\b(?:ceiling|hard\s+cap|can'?t\s+go\s+over|cannot\s+go\s+over|won'?t\s+go\s+over|or\s+less)\b/i.test(
+          text
+        );
+      return {
+        kind: "single",
+        budgetMax,
+        soft: !hasHardBudgetQualifier,
+        span: softMatch[0].trim(),
+      };
+    }
+  }
+
+  const bareShorthandMatch = text.match(
+    new RegExp(
+      `\\$?\\s*(${SHORTHAND_AMOUNT_ATOM})(?:\\s*(?:\\/mo|per\\s+month|a\\s+month))?`,
+      "i"
+    )
+  );
+  if (bareShorthandMatch) {
+    const budgetMax = parseBudgetAmount(bareShorthandMatch[1]);
+    if (budgetMax !== null) {
+      return {
+        kind: "single",
+        budgetMax,
+        soft: false,
+        span: bareShorthandMatch[0].trim(),
+      };
+    }
   }
 
   const bareMatch = text.match(
-    /\$\s*(\d{1,2},?\d{3}|\d{3,5})(?:\s*(?:\/mo|per\s+month|a\s+month))?|\b(\d{1,2},?\d{3}|\d{3,5})\s*(?:\/mo|per\s+month|a\s+month)\b/i
+    new RegExp(
+      `\\$\\s*(${PLAIN_AMOUNT_ATOM})(?:\\s*(?:\\/mo|per\\s+month|a\\s+month))?|\\b(${PLAIN_AMOUNT_ATOM})\\s*(?:\\/mo|per\\s+month|a\\s+month)\\b`,
+      "i"
+    )
   );
   if (bareMatch) {
     const rawNum = bareMatch[1] ?? bareMatch[2];
-    return {
-      kind: "single",
-      budgetMax: Number(rawNum.replace(/,/g, "")),
-      soft: false,
-      span: bareMatch[0].trim(),
-    };
+    const budgetMax = parseBudgetAmount(rawNum);
+    if (budgetMax !== null) {
+      return {
+        kind: "single",
+        budgetMax,
+        soft: false,
+        span: bareMatch[0].trim(),
+      };
+    }
   }
 
   return null;
 }
 
+const PET_ALLERGY_REGEX =
+  /\b(?:allergic to|allergy to|can'?t be around|cannot be around)\s+(cats?|dogs?|pets?)\b/i;
+const PET_ALLERGY_GLOBAL_REGEX =
+  /\b(?:allergic to|allergy to|can'?t be around|cannot be around)\s+(cats?|dogs?|pets?)(?:\s*[-–—]\s*no\s+(?:cats?|dogs?|pets?))?\b/gi;
+const NO_PETS_REGEX =
+  /\b(?:no\s+pets?|none|pet[- ]?free|don'?t\s+(?:have|own)\s+(?:any\s+)?(?:pets?|animals?))\b/i;
+
+function formatPetAllergyRestriction(match: RegExpMatchArray): string {
+  const allergen = match[1].toLowerCase();
+  const plural = allergen.endsWith("s") ? allergen : `${allergen}s`;
+  return `${match[0].trim().toLowerCase()} - no ${plural}`;
+}
+
 export function classifyPetsRequired(petText: string | null | undefined): PetsRequired {
   if (!petText) return "unknown";
-  if (/\b(?:no\s+pets?|none|pet[- ]?free|don'?t have (?:any )?pets?)\b/i.test(petText)) {
+
+  if (PET_ALLERGY_REGEX.test(petText)) {
+    const remaining = petText
+      .replace(PET_ALLERGY_GLOBAL_REGEX, " ")
+      .replace(/\bno\s+(?:cats?|dogs?|pets?)\b/gi, " ")
+      .trim();
+    if (!remaining || NO_PETS_REGEX.test(remaining)) {
+      return "none";
+    }
+    if (/\b(?:dogs?|pupp(?:y|ies)|golden retrievers?|labradors?|hounds?|terriers?|husk(?:y|ies)|poodles?|bulldogs?)\b/i.test(remaining)) {
+      return "dog";
+    }
+    if (/\b(?:cats?|kittens?)\b/i.test(remaining)) {
+      return "cat";
+    }
+    if (/\b(?:pets?|animals?|other)\b/i.test(remaining)) {
+      return "other";
+    }
+    return "none";
+  }
+
+  if (NO_PETS_REGEX.test(petText)) {
     return "none";
   }
   if (/\b(?:dogs?|pupp(?:y|ies)|golden retrievers?|labradors?|hounds?|terriers?|husk(?:y|ies)|poodles?|bulldogs?)\b/i.test(petText)) {
@@ -415,19 +492,81 @@ function setProvenance(
   };
 }
 
-function normalizeAndMergeCriteria(
+export function normalizeAndMergeCriteria(
   raw: unknown,
   existing?: Partial<ExtractedSearchCriteria>
 ): ExtractedSearchCriteria | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
 
+  const rawProvenance = cleanProvenanceMap(r.field_provenance);
+  const existingProvenance = cleanProvenanceMap(existing?.field_provenance);
+  const isCurrentMethod = (field: string) =>
+    rawProvenance[field]?.method === "literal" ||
+    rawProvenance[field]?.method === "inferred";
+  const isDefaultMethod = (field: string) =>
+    rawProvenance[field]?.method === "default";
+
   const rawMaxCommute = parseNullableInt(r.maximum_commute_minutes);
-  const rawMoveInDate =
-    cleanNullableString(r.move_in_date) ?? existing?.move_in_date ?? null;
-  const parsedMoveIn = parseMoveInDateText(rawMoveInDate);
+  const newMoveInDateText = cleanNullableString(r.move_in_date);
+  const rawMoveInDate = newMoveInDateText ?? existing?.move_in_date ?? null;
+  const parsedNewMoveIn = newMoveInDateText
+    ? parseMoveInDateText(newMoveInDateText)
+    : null;
+  const parsedExistingMoveIn = existing?.move_in_date
+    ? parseMoveInDateText(existing.move_in_date)
+    : null;
   const rawMoveInMonth = parseNullableInt(r.move_in_month);
+  const validRawMoveInMonth =
+    rawMoveInMonth !== null && rawMoveInMonth >= 1 && rawMoveInMonth <= 12
+      ? rawMoveInMonth
+      : null;
   const rawMoveInYear = parseNullableInt(r.move_in_year);
+  const validRawMoveInYear =
+    rawMoveInYear !== null && rawMoveInYear >= 1900 && rawMoveInYear <= 2100
+      ? rawMoveInYear
+      : null;
+  const validRawMoveInFlexible = parseNullableBool(r.move_in_flexible);
+
+  // Move-in corrections from the current message (literal/inferred or unannotated explicit value)
+  // override existing_criteria; "default" or absent values fall back to existing_criteria.
+  const mergedMoveInMonth =
+    validRawMoveInMonth !== null && !isDefaultMethod("move_in_month")
+      ? validRawMoveInMonth
+      : parsedNewMoveIn?.month !== null &&
+          parsedNewMoveIn?.month !== undefined &&
+          !isDefaultMethod("move_in_date")
+        ? parsedNewMoveIn.month
+        : existing?.move_in_month ?? parsedExistingMoveIn?.month ?? null;
+
+  const mergedMoveInYear =
+    validRawMoveInYear !== null && !isDefaultMethod("move_in_year")
+      ? validRawMoveInYear
+      : parsedNewMoveIn?.year !== null &&
+          parsedNewMoveIn?.year !== undefined &&
+          !isDefaultMethod("move_in_date")
+        ? parsedNewMoveIn.year
+        : existing?.move_in_year ?? parsedExistingMoveIn?.year ?? null;
+
+  const mergedMoveInFlexible =
+    validRawMoveInFlexible !== null && isCurrentMethod("move_in_flexible")
+      ? validRawMoveInFlexible
+      : validRawMoveInFlexible !== null && isDefaultMethod("move_in_flexible")
+        ? existing?.move_in_flexible ??
+          parsedNewMoveIn?.flexible ??
+          parsedExistingMoveIn?.flexible ??
+          false
+        : validRawMoveInFlexible === true
+          ? true
+          : parsedNewMoveIn?.flexible === true && !isDefaultMethod("move_in_date")
+            ? true
+            : existing?.move_in_flexible !== undefined
+              ? existing.move_in_flexible
+              : validRawMoveInFlexible ??
+                parsedNewMoveIn?.flexible ??
+                parsedExistingMoveIn?.flexible ??
+                false;
+
   const rawBudgetSoft = parseNullableNumber(r.budget_soft);
   const rawPetsEnum = normalizePetsRequired(r.pets_required);
   const rawPetText =
@@ -441,10 +580,18 @@ function normalizeAndMergeCriteria(
       : null) ??
     classifyPetsRequired(rawPetText);
 
-  const mergedProvenance: CriteriaFieldProvenance = {
-    ...cleanProvenanceMap(existing?.field_provenance),
-    ...cleanProvenanceMap(r.field_provenance),
-  };
+  const mergedProvenance: CriteriaFieldProvenance = { ...existingProvenance };
+  for (const [key, entry] of Object.entries(rawProvenance)) {
+    const existingEntry = existingProvenance[key];
+    if (
+      entry.method === "default" &&
+      (existingEntry?.method === "literal" ||
+        existingEntry?.method === "inferred")
+    ) {
+      continue;
+    }
+    mergedProvenance[key] = entry;
+  }
 
   const candidate = {
     preferred_cities: unionStringLists(
@@ -511,22 +658,9 @@ function normalizeAndMergeCriteria(
       existing?.lifestyle_preferences ??
       null,
     move_in_date: rawMoveInDate,
-    move_in_month:
-      (rawMoveInMonth !== null && rawMoveInMonth >= 1 && rawMoveInMonth <= 12
-        ? rawMoveInMonth
-        : null) ??
-      existing?.move_in_month ??
-      parsedMoveIn.month,
-    move_in_year:
-      (rawMoveInYear !== null && rawMoveInYear >= 1900 && rawMoveInYear <= 2100
-        ? rawMoveInYear
-        : null) ??
-      existing?.move_in_year ??
-      parsedMoveIn.year,
-    move_in_flexible:
-      parseNullableBool(r.move_in_flexible) ??
-      existing?.move_in_flexible ??
-      parsedMoveIn.flexible,
+    move_in_month: mergedMoveInMonth,
+    move_in_year: mergedMoveInYear,
+    move_in_flexible: mergedMoveInFlexible,
     additional_requirements:
       cleanNullableString(r.additional_requirements) ??
       existing?.additional_requirements ??
@@ -819,6 +953,14 @@ function deterministicExtractPreferences(
   if (inferredMoveIn.month !== null && inferredMoveIn.monthProvenance) {
     moveInMonth = inferredMoveIn.month;
     setProvenance(provenance, "move_in_month", inferredMoveIn.monthProvenance);
+    if (!inferredMoveIn.flexible) {
+      moveInFlexible = false;
+      setProvenance(provenance, "move_in_flexible", {
+        source_span: inferredMoveIn.matchedSpan ?? inferredMoveIn.moveInDateText,
+        confidence: 1,
+        method: "inferred",
+      });
+    }
   }
   if (inferredMoveIn.year !== null && inferredMoveIn.yearProvenance) {
     moveInYear = inferredMoveIn.year;
@@ -972,16 +1114,56 @@ function deterministicExtractPreferences(
     });
   }
 
-  // Pet extraction (strict word boundaries so words like "labeled" never match)
+  // Pet extraction (strict word boundaries so words like "labeled" never match;
+  // allergy guard runs before ownership match so "allergic to cats" never classifies as owning a cat)
   let petRequirements = existing?.pet_requirements ?? null;
   let petsRequired: PetsRequired =
     existing?.pets_required && existing.pets_required !== "unknown"
       ? existing.pets_required
       : classifyPetsRequired(petRequirements);
-  const noPetMatch = text.match(
-    /\bno\s+pets?\b|\bdon'?t have (?:any )?pets?\b/i
+  const allergyMatch = text.match(PET_ALLERGY_REGEX);
+  const textForPetOwnership = allergyMatch
+    ? text.replace(PET_ALLERGY_GLOBAL_REGEX, " ")
+    : text;
+  const noPetMatch = textForPetOwnership.match(
+    /\bno\s+pets?\b|\bdon'?t\s+(?:have|own)\s+(?:any\s+)?(?:pets?|animals?)\b/i
   );
-  if (noPetMatch) {
+  if (allergyMatch) {
+    const allergyNote = formatPetAllergyRestriction(allergyMatch);
+    const ownedPetMatch = !noPetMatch
+      ? textForPetOwnership.match(
+          /\b(?:\d+\s+)?(?:dogs?|cats?|pupp(?:y|ies)|golden retrievers?|labradors?|pets?)\b(?:\s*\([^)]+\)|\s+\d+\s*(?:lbs?|pounds?))?/i
+        )
+      : null;
+    if (ownedPetMatch) {
+      const ownedText = ownedPetMatch[0].trim();
+      petRequirements = `${ownedText} (${allergyNote})`.slice(0, 500);
+      petsRequired = classifyPetsRequired(ownedText);
+      setProvenance(provenance, "pet_requirements", {
+        source_span: `${ownedText}; ${allergyMatch[0]}`,
+        confidence: 1,
+        method: "literal",
+      });
+      setProvenance(provenance, "pets_required", {
+        source_span: ownedText,
+        confidence: 1,
+        method: "literal",
+      });
+    } else {
+      petRequirements = allergyNote;
+      petsRequired = "none";
+      setProvenance(provenance, "pet_requirements", {
+        source_span: allergyMatch[0],
+        confidence: 1,
+        method: "literal",
+      });
+      setProvenance(provenance, "pets_required", {
+        source_span: allergyMatch[0],
+        confidence: 1,
+        method: "literal",
+      });
+    }
+  } else if (noPetMatch) {
     petRequirements = "No pets";
     petsRequired = "none";
     setProvenance(provenance, "pet_requirements", {
@@ -1306,6 +1488,77 @@ Rules:
           inferredMoveIn.flexibleProvenance
         );
       }
+    } else if (
+      inferredMoveIn.month !== null &&
+      inferredMoveIn.year !== null &&
+      inferredMoveIn.month !== existingCriteria?.move_in_month
+    ) {
+      guardedMoveInFlexible = false;
+      setProvenance(guardProvenance, "move_in_flexible", {
+        source_span: inferredMoveIn.matchedSpan ?? inferredMoveIn.moveInDateText,
+        confidence: 1,
+        method: "inferred",
+      });
+    }
+
+    // Deterministic pet allergy guard: never classify "allergic to cats/dogs/pets"
+    // as owning that allergen, and always preserve the restriction in pet_requirements.
+    let guardedPetsRequired: PetsRequired = merged.pets_required ?? "unknown";
+    let guardedPetRequirements = merged.pet_requirements;
+    const inputAllergyMatch = conversationInput.match(PET_ALLERGY_REGEX);
+    if (inputAllergyMatch) {
+      const allergen = inputAllergyMatch[1].toLowerCase();
+      const allergyNote = formatPetAllergyRestriction(inputAllergyMatch);
+      const strippedInput = conversationInput.replace(PET_ALLERGY_GLOBAL_REGEX, " ");
+      const mentionsCat = /\b(?:cats?|kittens?|gatos?|chats?)\b/i.test(strippedInput);
+      const mentionsDog =
+        /\b(?:dogs?|pupp(?:y|ies)|golden retrievers?|labradors?|hounds?|terriers?|husk(?:y|ies)|poodles?|bulldogs?|perros?|chiens?)\b/i.test(
+          strippedInput
+        );
+      const mentionsAnyPet =
+        mentionsCat ||
+        mentionsDog ||
+        /\b(?:pets?|animals?|rabbits?|bunn(?:y|ies)|birds?|fish|hamsters?|mascotas?|animaux)\b/i.test(
+          strippedInput
+        );
+      const allergicToCat = allergen.startsWith("cat");
+      const allergicToDog = allergen.startsWith("dog");
+      const allergicToAllPets = allergen.startsWith("pet");
+
+      if (
+        (allergicToCat && guardedPetsRequired === "cat" && !mentionsCat) ||
+        (allergicToDog && guardedPetsRequired === "dog" && !mentionsDog) ||
+        (allergicToAllPets &&
+          guardedPetsRequired !== "none" &&
+          guardedPetsRequired !== "unknown" &&
+          !mentionsAnyPet)
+      ) {
+        guardedPetsRequired = "none";
+        setProvenance(guardProvenance, "pets_required", {
+          source_span: inputAllergyMatch[0],
+          confidence: 1,
+          method: "literal",
+        });
+      }
+
+      if (!guardedPetRequirements || /^no\s+pets?$/i.test(guardedPetRequirements.trim())) {
+        guardedPetRequirements = allergyNote;
+        setProvenance(guardProvenance, "pet_requirements", {
+          source_span: inputAllergyMatch[0],
+          confidence: 1,
+          method: "literal",
+        });
+      } else if (!PET_ALLERGY_REGEX.test(guardedPetRequirements)) {
+        guardedPetRequirements = `${guardedPetRequirements} (${allergyNote})`.slice(
+          0,
+          500
+        );
+        setProvenance(guardProvenance, "pet_requirements", {
+          source_span: `${guardedPetRequirements}`,
+          confidence: 1,
+          method: "literal",
+        });
+      }
     }
 
     const guarded = extractedPreferencesSchema.parse({
@@ -1314,6 +1567,8 @@ Rules:
       move_in_month: guardedMoveInMonth,
       move_in_year: guardedMoveInYear,
       move_in_flexible: guardedMoveInFlexible,
+      pets_required: guardedPetsRequired,
+      pet_requirements: guardedPetRequirements,
       field_provenance: guardProvenance,
     });
     return { preferences: guarded, provider: "openai" };
