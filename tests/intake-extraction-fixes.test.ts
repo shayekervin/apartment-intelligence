@@ -776,5 +776,122 @@ describe("intake extraction fixes", () => {
       expect(res.provider).toBe("openai");
       expect(res.preferences.preferred_neighborhoods).toEqual(["Uptown"]);
     });
+
+    it("anchors word boundaries and preserves non-city-qualified and generic city-qualified neighborhoods", () => {
+      expect(deduplicateNeighborhoods(["Oak Lawn"], ["Oak"])).toEqual([
+        "Oak Lawn",
+        "Oak",
+      ]);
+      expect(
+        deduplicateNeighborhoods(["Downtown Fort Worth"], ["Downtown"])
+      ).toEqual(["Downtown Fort Worth", "Downtown"]);
+    });
+  });
+
+  describe("tightened pet grounding, policy exclusions, and removal guards", () => {
+    it("treats '1br with a pool, pet-friendly building, allergic to cats' as pets_required 'none'", async () => {
+      const utterance =
+        "1br with a pool, pet-friendly building, allergic to cats";
+
+      const fallbackRes = await extractRenterPreferences(utterance);
+      expect(fallbackRes.provider).toBe("deterministic-fallback");
+      expect(fallbackRes.preferences.pets_required).toBe("none");
+      expect(fallbackRes.preferences.pet_requirements).toContain(
+        "allergic to cats - no cats"
+      );
+
+      for (const modelPet of ["other", "cat", "dog"] as const) {
+        stubOpenAiResponse({
+          bedroom_count: 1,
+          amenities: ["Pool"],
+          pet_requirements: "pet-friendly building, allergic to cats",
+          pets_required: modelPet,
+        });
+        const openAiRes = await extractRenterPreferences(utterance);
+        expect(openAiRes.provider).toBe("openai");
+        expect(openAiRes.preferences.pets_required).toBe("none");
+        expect(openAiRes.preferences.pet_requirements).toContain(
+          "allergic to cats - no cats"
+        );
+      }
+    });
+
+    it("excludes 'pets allowed' and 'pet policy' from grounding pets_required 'other'", async () => {
+      stubOpenAiResponse({
+        preferred_cities: ["Dallas"],
+        bedroom_count: 2,
+        pets_required: "other",
+      });
+      const res = await extractRenterPreferences(
+        "2br in Dallas, pets allowed, pet policy"
+      );
+      expect(res.provider).toBe("openai");
+      expect(res.preferences.pets_required).toBe("unknown");
+      expect(classifyPetsRequired("pet-friendly, pets allowed, pet policy")).toBe(
+        "unknown"
+      );
+    });
+
+    it("does not treat bare 'none' in 'none of the places have laundry' as pets_required 'none'", async () => {
+      stubOpenAiResponse({
+        pets_required: "dog",
+      });
+      const res = await extractRenterPreferences(
+        "none of the places have laundry"
+      );
+      expect(res.provider).toBe("openai");
+      expect(res.preferences.pets_required).not.toBe("none");
+      expect(res.preferences.pets_required).toBe("unknown");
+    });
+
+    it("keeps confirmed existing pets_required 'dog' on allergy-only turns even if model returns 'cat'", async () => {
+      const existing = { pets_required: "dog" as const };
+
+      const fallbackRes = await extractRenterPreferences(
+        "allergic to cats",
+        existing
+      );
+      expect(fallbackRes.provider).toBe("deterministic-fallback");
+      expect(fallbackRes.preferences.pets_required).toBe("dog");
+      expect(fallbackRes.preferences.pet_requirements).toContain(
+        "allergic to cats - no cats"
+      );
+
+      stubOpenAiResponse({
+        pets_required: "cat",
+        pet_requirements: "allergic to cats",
+      });
+      const openAiRes = await extractRenterPreferences(
+        "allergic to cats",
+        existing
+      );
+      expect(openAiRes.provider).toBe("openai");
+      expect(openAiRes.preferences.pets_required).toBe("dog");
+      expect(openAiRes.preferences.pet_requirements).toContain(
+        "allergic to cats - no cats"
+      );
+    });
+
+    it.each(["we rehomed the dog", "no longer have a dog"])(
+      "clears confirmed existing pets_required 'dog' to 'none' on %j",
+      async (utterance) => {
+        const existing = {
+          pets_required: "dog" as const,
+          pet_requirements: "1 dog",
+        };
+
+        const fallbackRes = await extractRenterPreferences(utterance, existing);
+        expect(fallbackRes.provider).toBe("deterministic-fallback");
+        expect(fallbackRes.preferences.pets_required).toBe("none");
+
+        stubOpenAiResponse({
+          pets_required: "dog",
+          pet_requirements: "1 dog",
+        });
+        const openAiRes = await extractRenterPreferences(utterance, existing);
+        expect(openAiRes.provider).toBe("openai");
+        expect(openAiRes.preferences.pets_required).toBe("none");
+      }
+    );
   });
 });
