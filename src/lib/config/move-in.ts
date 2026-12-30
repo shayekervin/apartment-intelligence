@@ -18,32 +18,191 @@ export const MOVE_IN_MONTH_NAMES = [
   "December",
 ] as const;
 
-const MONTH_NAME_MAP: Record<string, number> = {
+const CANONICAL_ENGLISH_MONTHS: ReadonlyArray<readonly [string, number]> = [
+  ["january", 1],
+  ["february", 2],
+  ["march", 3],
+  ["april", 4],
+  ["may", 5],
+  ["june", 6],
+  ["july", 7],
+  ["august", 8],
+  ["september", 9],
+  ["october", 10],
+  ["november", 11],
+  ["december", 12],
+];
+
+export const MONTH_NAME_MAP: Record<string, number> = {
   january: 1,
   jan: 1,
+  ene: 1,
+  enero: 1,
   february: 2,
   feb: 2,
+  febrero: 2,
   march: 3,
   mar: 3,
+  marzo: 3,
   april: 4,
   apr: 4,
+  abr: 4,
+  abril: 4,
   may: 5,
+  mayo: 5,
   june: 6,
   jun: 6,
+  junio: 6,
   july: 7,
   jul: 7,
+  julio: 7,
   august: 8,
   aug: 8,
+  ago: 8,
+  agosto: 8,
   september: 9,
   sept: 9,
   sep: 9,
+  septiembre: 9,
+  setiembre: 9,
   october: 10,
   oct: 10,
+  octubre: 10,
   november: 11,
   nov: 11,
+  noviembre: 11,
   december: 12,
   dec: 12,
+  dic: 12,
+  diciembre: 12,
 };
+
+const FUZZY_MONTH_STOPWORDS = new Set<string>([
+  "maybe",
+  "mayor",
+  "mayhem",
+  "market",
+  "markets",
+  "married",
+  "margin",
+  "mark",
+  "marks",
+  "marked",
+  "mars",
+  "marble",
+  "match",
+  "matches",
+  "matched",
+  "marsh",
+  "parch",
+  "larch",
+  "junior",
+  "junk",
+  "jungle",
+  "junction",
+  "junes",
+  "separate",
+  "separately",
+  "separation",
+  "decide",
+  "decided",
+  "deciding",
+  "decision",
+  "decent",
+  "deck",
+  "decor",
+  "decline",
+  "decrease",
+  "declare",
+  "novel",
+  "novice",
+  "apron",
+  "apricot",
+  "augment",
+  "octave",
+  "janitor",
+]);
+
+const EXACT_MONTH_ALT =
+  "january|jan|february|febrero|feb|march|marzo|mar|april|abril|apr|abr|mayo|may|june|junio|jun|july|julio|jul|august|agosto|aug|ago|september|septiembre|setiembre|sept|sep|october|octubre|oct|november|noviembre|nov|december|diciembre|dec|dic|enero|ene";
+
+// Excludes bare "ago" so English phrases like "around a month ago" do not trigger a move-in hedge.
+const HEDGE_MONTH_ALT =
+  "january|jan|february|febrero|feb|march|marzo|mar|april|abril|apr|abr|mayo|may|june|junio|jun|july|julio|jul|august|agosto|aug|september|septiembre|setiembre|sept|sep|october|octubre|oct|november|noviembre|nov|december|diciembre|dec|dic|enero|ene";
+
+export interface MonthExpressionMatch {
+  span: string;
+  month: number;
+  year: number | null;
+  qualifier: string | null;
+  fuzzy: boolean;
+}
+
+function levenshteinDistance(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  const prev = new Array<number>(n + 1);
+  const curr = new Array<number>(n + 1);
+  for (let j = 0; j <= n; j++) prev[j] = j;
+  for (let i = 1; i <= m; i++) {
+    curr[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    for (let j = 0; j <= n; j++) prev[j] = curr[j];
+  }
+  return prev[n];
+}
+
+/**
+ * Resolves a single misspelled English month name using:
+ * (a) first-3-letter match when token >= 3 chars (with length/distance guards against non-month words)
+ * (b) Levenshtein edit distance <= 1 when token >= 5 chars
+ * Returns null if ambiguous (>1 candidate) or unmatched.
+ */
+export function fuzzyLookupMonthName(rawToken: string): number | null {
+  const token = rawToken.toLowerCase().replace(/\.$/, "");
+  if (!/^[a-z]+$/.test(token) || token.length < 3) return null;
+  if (FUZZY_MONTH_STOPWORDS.has(token)) return null;
+  // Exact names/aliases (including guarded "may" and "ago") are handled exclusively in Pass 1.
+  if (Object.prototype.hasOwnProperty.call(MONTH_NAME_MAP, token)) return null;
+
+  // (a) First-3-letter match when token >= 3 chars
+  const prefix = token.slice(0, 3);
+  const prefixCandidates = new Set<number>();
+  for (const [name, num] of CANONICAL_ENGLISH_MONTHS) {
+    if (!name.startsWith(prefix)) continue;
+    if (name.length <= 4) {
+      if (name.startsWith(token)) {
+        prefixCandidates.add(num);
+      }
+    } else if (name.startsWith(token) || levenshteinDistance(token, name) <= 2) {
+      prefixCandidates.add(num);
+    }
+  }
+  if (prefixCandidates.size === 1) {
+    return Array.from(prefixCandidates)[0];
+  }
+  if (prefixCandidates.size > 1) {
+    return null;
+  }
+
+  // (b) Levenshtein distance <= 1 when token >= 5 chars
+  if (token.length >= 5) {
+    const editCandidates = new Set<number>();
+    for (const [name, num] of CANONICAL_ENGLISH_MONTHS) {
+      if (levenshteinDistance(token, name) <= 1) {
+        editCandidates.add(num);
+      }
+    }
+    if (editCandidates.size === 1) {
+      return Array.from(editCandidates)[0];
+    }
+  }
+
+  return null;
+}
 
 const WORD_NUMBERS: Record<string, number> = {
   a: 1,
@@ -61,9 +220,6 @@ const WORD_NUMBERS: Record<string, number> = {
   eleven: 11,
   twelve: 12,
 };
-
-const MONTH_ALT =
-  "january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec";
 
 export interface InferredMoveInWindow {
   moveInDateText: string | null;
@@ -168,7 +324,7 @@ function findMoveInHedge(
 
   const qualMatch = text.match(
     new RegExp(
-      `\\b(early|mid|late)[-\\s]+(?:${MONTH_ALT}|spring|summer|fall|autumn|winter|next\\s+month|this\\s+(?:spring|summer|fall|autumn|winter)|next\\s+(?:spring|summer|fall|autumn|winter))\\b`,
+      `\\b(early|mid|late)[-\\s]+(?:${HEDGE_MONTH_ALT}|spring|summer|fall|autumn|winter|next\\s+month|this\\s+(?:spring|summer|fall|autumn|winter)|next\\s+(?:spring|summer|fall|autumn|winter))\\b`,
       "i"
     )
   );
@@ -180,7 +336,7 @@ function findMoveInHedge(
   // window — never when it hedges a soft budget like "around $1,500".
   const aroundTemporalMatch = text.match(
     new RegExp(
-      `\\b(around)\\s+(?:(?:early|mid|late)[-\\s]+)?(?:${MONTH_ALT}|next\\s+month|in\\s+(?:\\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\\s+months?|spring|summer|fall|autumn|winter|this\\s+(?:spring|summer|fall|autumn|winter)|next\\s+(?:spring|summer|fall|autumn|winter)|the\\s+end\\s+of)\\b`,
+      `\\b(around)\\s+(?:(?:early|mid|late)[-\\s]+)?(?:${HEDGE_MONTH_ALT}|next\\s+month|in\\s+(?:\\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\\s+months?|spring|summer|fall|autumn|winter|this\\s+(?:spring|summer|fall|autumn|winter)|next\\s+(?:spring|summer|fall|autumn|winter)|the\\s+end\\s+of)\\b`,
       "i"
     )
   );
@@ -198,34 +354,119 @@ function findMoveInHedge(
   return { flexible: false, span: null };
 }
 
-function findNamedMonthMatch(text: string): RegExpExecArray | null {
-  const regex = new RegExp(
-    `\\b((?:around\\s+)?(?:(?:early|mid|late)[-\\s]+)?(${MONTH_ALT})\\.?)(?:[-\\s]+(\\d{1,2})(?:st|nd|rd|th)?)?(?:,?[-\\s]+(20[0-9]{2}))?\\b`,
+/**
+ * Finds the latest valid exact (English or Spanish) month expression in text,
+ * falling back to unambiguous fuzzy English month matching when no exact month matches.
+ */
+export function findMonthExpression(
+  text: string,
+  options?: { requireFuzzyContext?: boolean }
+): MonthExpressionMatch | null {
+  if (!text || typeof text !== "string") return null;
+
+  // Pass 1: Exact English + Spanish month names/aliases (keep latest match for self-corrections).
+  const exactRegex = new RegExp(
+    `\\b((?:(around)\\s+)?(?:(early|mid|late)[-\\s]+)?(${EXACT_MONTH_ALT})\\.?)(?:[-\\s]+(\\d{1,2})(?:st|nd|rd|th)?)?(?:,?[\\s-]+(?:de\\s+)?(20[0-9]{2}))?\\b`,
     "gi"
   );
 
+  let lastExact: MonthExpressionMatch | null = null;
   let match: RegExpExecArray | null;
-  while ((match = regex.exec(text)) !== null) {
-    const rawMonth = match[2];
-    const hasYear = Boolean(match[4]);
-    const hasDay = Boolean(match[3]);
-    const hasPrefixQualifier = /\b(?:around|early|mid|late)[-\s]+/i.test(match[1]);
+  while ((match = exactRegex.exec(text)) !== null) {
+    const rawMonth = match[4];
+    const rawLower = rawMonth.toLowerCase();
+    const dayNum = match[5] ? Number(match[5]) : null;
+    const hasDay = dayNum !== null && dayNum >= 1 && dayNum <= 31;
+    const year = match[6] ? Number(match[6]) : null;
+    const hasYear = year !== null;
+    const qualifier = match[3] ?? match[2] ?? null;
+    const hasPrefixQualifier = Boolean(qualifier);
+
+    // Spanish "ago" collides with English "ago"; require an explicit year or day number.
+    if (rawLower === "ago" && !hasYear && !hasDay) {
+      continue;
+    }
 
     // Guard lowercase modal verb "may" (e.g., "I may need covered parking")
-    if (rawMonth.toLowerCase() === "may" && !hasYear && !hasDay && !hasPrefixQualifier) {
+    if (rawLower === "may" && !hasYear && !hasDay && !hasPrefixQualifier) {
       const before = text.slice(0, match.index);
       const isCapitalized = rawMonth[0] === "M";
       const isStandalone = text.trim().toLowerCase() === "may";
       const hasMoveCueBefore =
-        /\b(?:in|by|for|moving|move[-\s]?in|start(?:ing)?)\s+$/i.test(before);
+        /\b(?:in|by|for|moving|move[-\s]?in|start(?:ing)?|mudanza(?:\s+en)?)\s+$/i.test(
+          before
+        );
       if (!isCapitalized && !isStandalone && !hasMoveCueBefore) {
         continue;
       }
     }
 
-    return match;
+    const month = MONTH_NAME_MAP[rawLower];
+    if (month !== undefined) {
+      lastExact = {
+        span: match[0].trim(),
+        month,
+        year,
+        qualifier,
+        fuzzy: false,
+      };
+    }
   }
-  return null;
+
+  if (lastExact) {
+    return lastExact;
+  }
+
+  // Pass 2: Fuzzy fallback for misspelled English month names (only when Pass 1 found nothing).
+  const fuzzyRegex =
+    /\b((?:(around)\s+)?(?:(early|mid|late)[-\s]+)?([a-z]{3,15})\.?)(?:[-\s]+(\d{1,2})(?:st|nd|rd|th)?)?(?:,?[-\s]+(20[0-9]{2}))?\b/gi;
+  let lastFuzzy: MonthExpressionMatch | null = null;
+  while ((match = fuzzyRegex.exec(text)) !== null) {
+    const rawToken = match[4];
+    const resolved = fuzzyLookupMonthName(rawToken);
+    if (resolved === null) {
+      const prefix = match[2] ?? match[3];
+      if (prefix) {
+        fuzzyRegex.lastIndex = match.index + prefix.length;
+      }
+      continue;
+    }
+
+    const dayNum = match[5] ? Number(match[5]) : null;
+    const hasDay = dayNum !== null && dayNum >= 1 && dayNum <= 31;
+    const year = match[6] ? Number(match[6]) : null;
+    const hasYear = year !== null;
+    const qualifier = match[3] ?? match[2] ?? null;
+    const hasPrefixQualifier = Boolean(qualifier);
+
+    if (options?.requireFuzzyContext) {
+      const isStandalone = match[0].trim().length === text.trim().length;
+      const before = text.slice(0, match.index);
+      const hasMoveCueBefore =
+        /\b(?:in|by|for|moving(?:\s+in)?|move[-\s]?in|start(?:ing)?|mudanza(?:\s+en)?)\s+$/i.test(
+          before
+        );
+      if (
+        !hasYear &&
+        !hasDay &&
+        !hasPrefixQualifier &&
+        !isStandalone &&
+        !hasMoveCueBefore
+      ) {
+        continue;
+      }
+    }
+
+    lastFuzzy = {
+      span: match[0].trim(),
+      month: resolved,
+      year,
+      qualifier,
+      fuzzy: true,
+    };
+  }
+
+  return lastFuzzy;
 }
 
 /**
@@ -306,21 +547,35 @@ export function inferMoveInWindow(
     };
   }
 
-  // Rule A3 & Rule B: Named month (with or without explicit 4-digit year)
-  const monthMatch = findNamedMonthMatch(trimmed);
+  // Rule A3 & Rule B: Named month (English, Spanish, or unambiguous fuzzy; with or without explicit 4-digit year)
+  const monthMatch = findMonthExpression(trimmed, { requireFuzzyContext: true });
   if (monthMatch) {
-    const span = monthMatch[0].trim();
-    const statedMonth = MONTH_NAME_MAP[monthMatch[2].toLowerCase()];
-    const statedYear = monthMatch[4] ? Number(monthMatch[4]) : null;
+    const span = monthMatch.span;
+    const statedMonth = monthMatch.month;
+    const statedYear = monthMatch.year;
+    const isFlexible = hedge.flexible || Boolean(monthMatch.qualifier);
+    const effectiveFlexibleProvenance: FieldProvenanceEntry | null =
+      flexibleProvenance ??
+      (monthMatch.qualifier
+        ? { source_span: monthMatch.qualifier, confidence: 1, method: "literal" }
+        : null);
+    const monthProvenance: FieldProvenanceEntry = monthMatch.fuzzy
+      ? {
+          source_span: span,
+          confidence: MOVE_IN_INFERRED_CONFIDENCE,
+          method: "inferred",
+        }
+      : { source_span: span, confidence: 1, method: "literal" };
+
     if (statedYear !== null) {
       return {
         moveInDateText: span,
         month: statedMonth,
         year: statedYear,
-        flexible: hedge.flexible,
-        monthProvenance: { source_span: span, confidence: 1, method: "literal" },
+        flexible: isFlexible,
+        monthProvenance,
         yearProvenance: { source_span: span, confidence: 1, method: "literal" },
-        flexibleProvenance,
+        flexibleProvenance: effectiveFlexibleProvenance,
         sawSeasonOrVague: false,
         matchedSpan: span,
       };
@@ -331,14 +586,14 @@ export function inferMoveInWindow(
       moveInDateText: span,
       month: statedMonth,
       year: inferredYear,
-      flexible: hedge.flexible,
-      monthProvenance: { source_span: span, confidence: 1, method: "literal" },
+      flexible: isFlexible,
+      monthProvenance,
       yearProvenance: {
         source_span: span,
         confidence: MOVE_IN_INFERRED_CONFIDENCE,
         method: "inferred",
       },
-      flexibleProvenance,
+      flexibleProvenance: effectiveFlexibleProvenance,
       sawSeasonOrVague: false,
       matchedSpan: span,
     };

@@ -1,0 +1,569 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { computeSoftBudget } from "@/lib/config/budget";
+import {
+  fuzzyLookupMonthName,
+  inferMoveInWindow,
+  MOVE_IN_INFERRED_CONFIDENCE,
+} from "@/lib/config/move-in";
+import {
+  classifyPetsRequired,
+  extractRenterPreferences,
+  getOpenAiClient,
+  normalizeAndMergeCriteria,
+  parseMoveInDateText,
+  resetOpenAiClientForTests,
+} from "@/lib/services/ai-locator";
+
+const FIXED_DEC_2026 = new Date("2026-12-15T18:00:00Z");
+
+function mockChatCompletionResponse(content: string): Response {
+  return new Response(
+    JSON.stringify({
+      id: "chatcmpl-intake-fix-test",
+      object: "chat.completion",
+      created: Math.floor(Date.now() / 1000),
+      model: "gpt-4o-mini",
+      choices: [
+        {
+          index: 0,
+          message: { role: "assistant", content },
+          finish_reason: "stop",
+        },
+      ],
+    }),
+    {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    }
+  );
+}
+
+function stubOpenAiResponse(content: Record<string, unknown>) {
+  vi.stubEnv("OPENAI_API_KEY", "sk-test-intake-fixes");
+  resetOpenAiClientForTests();
+  const client = getOpenAiClient();
+  if (!client) throw new Error("Expected OpenAI client to initialize");
+  return vi
+    .spyOn(client as unknown as { fetch: typeof fetch }, "fetch")
+    .mockResolvedValueOnce(mockChatCompletionResponse(JSON.stringify(content)));
+}
+
+describe("intake extraction fixes", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    resetOpenAiClientForTests();
+  });
+
+  describe("FIX 1: fuzzy month fallback", () => {
+    it.each([
+      ["Febuary 2027", 2, 2027, false],
+      ["Agust 2027", 8, 2027, false],
+      ["Septmber 2027", 9, 2027, false],
+      ["mid Novmber 2027", 11, 2027, true],
+      ["Decmber 2027", 12, 2027, false],
+      ["Octber 2027", 10, 2027, false],
+      ["Janury 2027", 1, 2027, false],
+    ])(
+      "parses misspelled month %j in parseMoveInDateText and inferMoveInWindow",
+      (input, expectedMonth, expectedYear, expectedInferFlexible) => {
+        expect(parseMoveInDateText(input)).toEqual({
+          month: expectedMonth,
+          year: expectedYear,
+          flexible: false,
+        });
+
+        const inferred = inferMoveInWindow(input, { now: FIXED_DEC_2026 });
+        expect(inferred.month).toBe(expectedMonth);
+        expect(inferred.year).toBe(expectedYear);
+        expect(inferred.flexible).toBe(expectedInferFlexible);
+        expect(inferred.monthProvenance?.method).toBe("inferred");
+        expect(inferred.monthProvenance?.confidence).toBe(
+          MOVE_IN_INFERRED_CONFIDENCE
+        );
+      }
+    );
+
+    it.each([
+      "maybe 2027",
+      "Show me matches",
+      "market",
+      "decided",
+      "separate",
+      "spring",
+      "sometime this summer",
+      "Fe 2027",
+      "Ju 2027",
+    ])("does not invent a month for %j", (input) => {
+      expect(parseMoveInDateText(input).month).toBeNull();
+      expect(inferMoveInWindow(input, { now: FIXED_DEC_2026 }).month).toBeNull();
+    });
+
+    it("returns null for short or non-matching fuzzy tokens", () => {
+      expect(fuzzyLookupMonthName("fe")).toBeNull();
+      expect(fuzzyLookupMonthName("ju")).toBeNull();
+      expect(fuzzyLookupMonthName("maybe")).toBeNull();
+      expect(fuzzyLookupMonthName("market")).toBeNull();
+      expect(fuzzyLookupMonthName("junes")).toBeNull();
+    });
+
+    it("keeps OpenAI guard from inventing a missing month", async () => {
+      stubOpenAiResponse({
+        preferred_cities: ["Dallas"],
+        bedroom_count: 1,
+        budget_max: 1500,
+        move_in_date: "spring",
+        move_in_month: 5,
+        move_in_year: 2027,
+        pets_required: "none",
+      });
+
+      const res = await extractRenterPreferences(
+        "1br in Dallas under $1,500, moving in spring, no pets",
+        undefined,
+        undefined,
+        { now: FIXED_DEC_2026 }
+      );
+      expect(res.provider).toBe("openai");
+      expect(res.preferences.move_in_month).toBeNull();
+      expect(res.preferences.move_in_year).toBeNull();
+    });
+  });
+
+  describe("FIX 2: Spanish month names", () => {
+    it.each([
+      ["ene 2027", 1, 2027],
+      ["enero 2027", 1, 2027],
+      ["feb 2027", 2, 2027],
+      ["febrero 2027", 2, 2027],
+      ["mar 2027", 3, 2027],
+      ["marzo 2027", 3, 2027],
+      ["abr 2027", 4, 2027],
+      ["abril 2027", 4, 2027],
+      ["may 2027", 5, 2027],
+      ["mayo 2027", 5, 2027],
+      ["jun 2027", 6, 2027],
+      ["junio 2027", 6, 2027],
+      ["jul 2027", 7, 2027],
+      ["julio 2027", 7, 2027],
+      ["ago 2027", 8, 2027],
+      ["ago 15", 8, null],
+      ["agosto 2027", 8, 2027],
+      ["sep 2027", 9, 2027],
+      ["sept 2027", 9, 2027],
+      ["septiembre 2027", 9, 2027],
+      ["setiembre 2027", 9, 2027],
+      ["oct 2027", 10, 2027],
+      ["octubre 2027", 10, 2027],
+      ["nov 2027", 11, 2027],
+      ["noviembre 2027", 11, 2027],
+      ["dic 2027", 12, 2027],
+      ["diciembre 2027", 12, 2027],
+    ])("recognizes Spanish alias %j", (input, expectedMonth, expectedYear) => {
+      const parsed = parseMoveInDateText(input);
+      expect(parsed.month).toBe(expectedMonth);
+      expect(parsed.year).toBe(expectedYear);
+
+      const inferred = inferMoveInWindow(input, { now: FIXED_DEC_2026 });
+      expect(inferred.month).toBe(expectedMonth);
+      if (expectedYear !== null) {
+        expect(inferred.year).toBe(expectedYear);
+      }
+    });
+
+    it.each([
+      "2 weeks ago",
+      "a month ago",
+      "ago",
+      "I may need parking",
+    ])("guards ambiguous English words in %j", (input) => {
+      expect(parseMoveInDateText(input).month).toBeNull();
+      expect(inferMoveInWindow(input, { now: FIXED_DEC_2026 }).month).toBeNull();
+    });
+  });
+
+  describe("FIX 3: renter move-in correction precedence (April -> June)", () => {
+    const existingApril = {
+      move_in_date: "April 2027",
+      move_in_month: 4,
+      move_in_year: 2027,
+      move_in_flexible: false,
+      field_provenance: {
+        move_in_month: {
+          source_span: "April 2027",
+          confidence: 1,
+          method: "literal" as const,
+        },
+        move_in_year: {
+          source_span: "April 2027",
+          confidence: 1,
+          method: "literal" as const,
+        },
+        move_in_flexible: {
+          source_span: "April 2027",
+          confidence: 1,
+          method: "literal" as const,
+        },
+      },
+    };
+
+    it("overrides existing April with current June when provenance is literal", () => {
+      const merged = normalizeAndMergeCriteria(
+        {
+          move_in_date: "June 2027",
+          move_in_month: 6,
+          move_in_year: 2027,
+          move_in_flexible: true,
+          field_provenance: {
+            move_in_month: {
+              source_span: "June 2027",
+              confidence: 1,
+              method: "literal",
+            },
+            move_in_year: {
+              source_span: "June 2027",
+              confidence: 1,
+              method: "literal",
+            },
+            move_in_flexible: {
+              source_span: "around",
+              confidence: 1,
+              method: "literal",
+            },
+          },
+        },
+        existingApril
+      );
+      expect(merged?.move_in_month).toBe(6);
+      expect(merged?.move_in_year).toBe(2027);
+      expect(merged?.move_in_flexible).toBe(true);
+    });
+
+    it("overrides existing April with current June when provenance is inferred", () => {
+      const merged = normalizeAndMergeCriteria(
+        {
+          move_in_month: 6,
+          move_in_year: 2027,
+          move_in_flexible: true,
+          field_provenance: {
+            move_in_month: {
+              source_span: "in two months",
+              confidence: 0.7,
+              method: "inferred",
+            },
+            move_in_year: {
+              source_span: "in two months",
+              confidence: 0.7,
+              method: "inferred",
+            },
+            move_in_flexible: {
+              source_span: "in two months",
+              confidence: 0.7,
+              method: "inferred",
+            },
+          },
+        },
+        existingApril
+      );
+      expect(merged?.move_in_month).toBe(6);
+      expect(merged?.move_in_year).toBe(2027);
+      expect(merged?.move_in_flexible).toBe(true);
+    });
+
+    it("preserves existing April when current values carry default provenance", () => {
+      const merged = normalizeAndMergeCriteria(
+        {
+          move_in_month: 6,
+          move_in_year: 2028,
+          move_in_flexible: true,
+          field_provenance: {
+            move_in_month: {
+              source_span: null,
+              confidence: 0,
+              method: "default",
+            },
+            move_in_year: {
+              source_span: null,
+              confidence: 0,
+              method: "default",
+            },
+            move_in_flexible: {
+              source_span: null,
+              confidence: 0,
+              method: "default",
+            },
+          },
+        },
+        existingApril
+      );
+      expect(merged?.move_in_month).toBe(4);
+      expect(merged?.move_in_year).toBe(2027);
+      expect(merged?.move_in_flexible).toBe(false);
+    });
+
+    it("falls back to existing April when current message omits move-in fields", () => {
+      const merged = normalizeAndMergeCriteria(
+        { budget_max: 1600 },
+        existingApril
+      );
+      expect(merged?.move_in_month).toBe(4);
+      expect(merged?.move_in_year).toBe(2027);
+      expect(merged?.move_in_flexible).toBe(false);
+    });
+
+    it("parses and overrides when current message sets move_in_date without move_in_month", () => {
+      const merged = normalizeAndMergeCriteria(
+        { move_in_date: "June 2027", move_in_month: null },
+        existingApril
+      );
+      expect(merged?.move_in_month).toBe(6);
+      expect(merged?.move_in_year).toBe(2027);
+    });
+
+    it("resolves fixture 18 April -> June correction in deterministic fallback and OpenAI modes", async () => {
+      const utterance =
+        "Studio in Dallas up to $1,450, moving April 2027 — sorry, just checked my lease and it ends June 2027 instead. I have a cat.";
+
+      const fallbackRes = await extractRenterPreferences(
+        utterance,
+        undefined,
+        undefined,
+        { now: FIXED_DEC_2026 }
+      );
+      expect(fallbackRes.provider).toBe("deterministic-fallback");
+      expect(fallbackRes.preferences.move_in_month).toBe(6);
+      expect(fallbackRes.preferences.move_in_year).toBe(2027);
+
+      // Even if OpenAI returns stale April 2027, deterministic guard uses latest June 2027
+      stubOpenAiResponse({
+        preferred_cities: ["Dallas"],
+        bedroom_count: 0,
+        budget_max: 1450,
+        move_in_date: "April 2027",
+        move_in_month: 4,
+        move_in_year: 2027,
+        pets_required: "cat",
+      });
+      const openAiRes = await extractRenterPreferences(
+        utterance,
+        undefined,
+        undefined,
+        { now: FIXED_DEC_2026 }
+      );
+      expect(openAiRes.provider).toBe("openai");
+      expect(openAiRes.preferences.move_in_month).toBe(6);
+      expect(openAiRes.preferences.move_in_year).toBe(2027);
+    });
+
+    it("resolves multi-turn April -> June correction in deterministic fallback and OpenAI modes", async () => {
+      const fallbackRes = await extractRenterPreferences(
+        "Actually June 2027 instead",
+        existingApril,
+        undefined,
+        { now: FIXED_DEC_2026 }
+      );
+      expect(fallbackRes.preferences.move_in_month).toBe(6);
+      expect(fallbackRes.preferences.move_in_year).toBe(2027);
+
+      stubOpenAiResponse({
+        move_in_date: "June 2027",
+        move_in_month: 6,
+        move_in_year: 2027,
+        move_in_flexible: false,
+        field_provenance: {
+          move_in_month: {
+            source_span: "June 2027",
+            confidence: 1,
+            method: "literal",
+          },
+          move_in_year: {
+            source_span: "June 2027",
+            confidence: 1,
+            method: "literal",
+          },
+        },
+      });
+      const openAiRes = await extractRenterPreferences(
+        "Actually June 2027 instead",
+        existingApril,
+        undefined,
+        { now: FIXED_DEC_2026 }
+      );
+      expect(openAiRes.provider).toBe("openai");
+      expect(openAiRes.preferences.move_in_month).toBe(6);
+      expect(openAiRes.preferences.move_in_year).toBe(2027);
+    });
+  });
+
+  describe("FIX 4: shorthand budgets", () => {
+    it.each([
+      ["1br in Dallas around 1.5k", 1500, computeSoftBudget(1500)],
+      ["1br in Irving roughly 18 hundred a month", 1800, computeSoftBudget(1800)],
+      ["1br in Dallas about 15 hundo", 1500, computeSoftBudget(1500)],
+      ["2br in Plano ideally 2 thousand", 2000, computeSoftBudget(2000)],
+      ["1br in Dallas somewhere near 1.6k", 1600, computeSoftBudget(1600)],
+    ])(
+      "expands soft shorthand budget %j in deterministic fallback and OpenAI modes",
+      async (utterance, expectedMax, expectedSoft) => {
+        const fallbackRes = await extractRenterPreferences(utterance);
+        expect(fallbackRes.preferences.budget_max).toBe(expectedMax);
+        expect(fallbackRes.preferences.budget_soft).toBe(expectedSoft);
+
+        stubOpenAiResponse({
+          preferred_cities: ["Dallas"],
+          budget_max: expectedMax,
+          budget_soft: null,
+        });
+        const openAiRes = await extractRenterPreferences(utterance);
+        expect(openAiRes.provider).toBe("openai");
+        expect(openAiRes.preferences.budget_max).toBe(expectedMax);
+        expect(openAiRes.preferences.budget_soft).toBe(expectedSoft);
+      }
+    );
+
+    it.each([
+      ["1br in Dallas, 15 hundo max", null, 1500],
+      ["2br in Frisco, 2.2k/mo ceiling", null, 2200],
+      ["2br in Frisco, up to 2.1k max", null, 2100],
+      ["1br in Dallas under 1.5k", null, 1500],
+      ["1br in Dallas ideally under 1.5k", null, 1500],
+      ["Studio in Fort Worth, 1.3k to 1.6k per month", 1300, 1600],
+      ["1br in Dallas 1.5k", null, 1500],
+    ])(
+      "keeps firm or bare shorthand budget %j unexpanded",
+      async (utterance, expectedMin, expectedMax) => {
+        const fallbackRes = await extractRenterPreferences(utterance);
+        expect(fallbackRes.preferences.budget_min).toBe(expectedMin);
+        expect(fallbackRes.preferences.budget_max).toBe(expectedMax);
+        expect(fallbackRes.preferences.budget_soft).toBeNull();
+      }
+    );
+  });
+
+  describe("FIX 5: pet allergy guard", () => {
+    it.each([
+      ["allergic to cats", "none"],
+      ["allergy to dogs", "none"],
+      ["can't be around cats", "none"],
+      ["cannot be around pets", "none"],
+      ["allergic to cats - no cats", "none"],
+      ["Allergic to cats, but bringing my 45 lb golden retriever", "dog"],
+    ] as const)("classifies %j as %j", (text, expected) => {
+      expect(classifyPetsRequired(text)).toBe(expected);
+    });
+
+    it("handles fixture 38 (allergic to cats, no pets) in fallback and OpenAI modes", async () => {
+      const utterance =
+        "2br in Plano, $1,900 max, moving August 2027. I'm severely allergic to cats and don't own any animals.";
+
+      const fallbackRes = await extractRenterPreferences(utterance);
+      expect(fallbackRes.preferences.pets_required).toBe("none");
+      expect(fallbackRes.preferences.pet_requirements).toContain(
+        "allergic to cats - no cats"
+      );
+
+      stubOpenAiResponse({
+        preferred_cities: ["Plano"],
+        bedroom_count: 2,
+        budget_max: 1900,
+        move_in_date: "August 2027",
+        move_in_month: 8,
+        move_in_year: 2027,
+        pet_requirements: "No pets",
+        pets_required: "cat",
+      });
+      const openAiRes = await extractRenterPreferences(utterance);
+      expect(openAiRes.provider).toBe("openai");
+      expect(openAiRes.preferences.pets_required).toBe("none");
+      expect(openAiRes.preferences.pet_requirements).toContain(
+        "allergic to cats - no cats"
+      );
+    });
+
+    it("handles fixture 39 (allergic to cats, owns a dog) in fallback and OpenAI modes", async () => {
+      const utterance =
+        "1br in Frisco around $1,700 for July 2027. Allergic to cats, but bringing my 45 lb golden retriever.";
+
+      const fallbackRes = await extractRenterPreferences(utterance);
+      expect(fallbackRes.preferences.pets_required).toBe("dog");
+      expect(fallbackRes.preferences.pet_requirements).toContain(
+        "allergic to cats - no cats"
+      );
+
+      stubOpenAiResponse({
+        preferred_cities: ["Frisco"],
+        bedroom_count: 1,
+        budget_max: 1700,
+        move_in_date: "July 2027",
+        move_in_month: 7,
+        move_in_year: 2027,
+        pet_requirements: "45 lb golden retriever",
+        pets_required: "dog",
+      });
+      const openAiRes = await extractRenterPreferences(utterance);
+      expect(openAiRes.provider).toBe("openai");
+      expect(openAiRes.preferences.pets_required).toBe("dog");
+      expect(openAiRes.preferences.pet_requirements).toContain(
+        "allergic to cats - no cats"
+      );
+    });
+  });
+
+  describe("budget_min guard", () => {
+    it("clears hallucinated budget_min of 0 or duplicated budget_max on single-amount utterances while preserving ranges", async () => {
+      stubOpenAiResponse({
+        preferred_cities: ["Dallas"],
+        bedroom_count: 1,
+        budget_min: 0,
+        budget_max: 1500,
+        budget_soft: null,
+        move_in_date: "June 2027",
+        move_in_month: 6,
+        move_in_year: 2027,
+        pets_required: "none",
+      });
+      const zeroMinRes = await extractRenterPreferences(
+        "1br in Dallas, 15 hundo max, moving June 2027, no pets"
+      );
+      expect(zeroMinRes.provider).toBe("openai");
+      expect(zeroMinRes.preferences.budget_min).toBeNull();
+      expect(zeroMinRes.preferences.budget_max).toBe(1500);
+
+      stubOpenAiResponse({
+        preferred_cities: ["McKinney"],
+        bedroom_count: 2,
+        budget_min: 1750,
+        budget_max: 1750,
+        budget_soft: null,
+        move_in_date: "06/01/2027",
+        move_in_month: 6,
+        move_in_year: 2027,
+        pets_required: "dog",
+      });
+      const duplicatedMinRes = await extractRenterPreferences(
+        "2br in McKinney, $1,750/mo, moving 06/01/2027, 1 dog"
+      );
+      expect(duplicatedMinRes.provider).toBe("openai");
+      expect(duplicatedMinRes.preferences.budget_min).toBeNull();
+      expect(duplicatedMinRes.preferences.budget_max).toBe(1750);
+
+      stubOpenAiResponse({
+        preferred_cities: ["Dallas"],
+        bedroom_count: 1,
+        budget_min: 1400,
+        budget_max: 1750,
+        budget_soft: null,
+        move_in_date: "May 2027",
+        move_in_month: 5,
+        move_in_year: 2027,
+        pets_required: "none",
+      });
+      const rangeRes = await extractRenterPreferences(
+        "Looking for a 1br in Dallas between $1,400 and $1,750, moving May 2027, no pets"
+      );
+      expect(rangeRes.provider).toBe("openai");
+      expect(rangeRes.preferences.budget_min).toBe(1400);
+      expect(rangeRes.preferences.budget_max).toBe(1750);
+    });
+  });
+});
