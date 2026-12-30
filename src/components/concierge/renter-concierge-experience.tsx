@@ -12,7 +12,9 @@ import {
   Building2,
   CalendarDays,
   CheckCircle2,
+  Copy,
   Heart,
+  Link2,
   Mail,
   Phone,
   Search,
@@ -27,6 +29,7 @@ import {
   Label,
   Select,
   Textarea,
+  getNeighborhoodInputClassName,
 } from "@/components/ui/primitives";
 import { SkipToContentLink } from "@/components/ui/workspace-primitives";
 import { TrecComplianceFooter } from "@/components/public/trec-compliance-footer";
@@ -35,8 +38,16 @@ import {
   defaultShowStretch,
   formatStretchChipLabel,
 } from "@/lib/config/budget";
-import { inferMoveInWindow } from "@/lib/config/move-in";
-import { formatCurrency } from "@/lib/utils";
+import {
+  MOVE_IN_MONTH_NAMES,
+  defaultMoveInYearForMonth,
+  formatMoveInMonthYear,
+  getChicagoYearMonth,
+  getMoveInYearOptions,
+  inferMoveInWindow,
+  validateMoveInMonthYear,
+} from "@/lib/config/move-in";
+import { cn, formatCurrency } from "@/lib/utils";
 import { summarizeLeadIntake } from "@/lib/services/lead-intake";
 import type {
   ExtractedSearchCriteria,
@@ -76,6 +87,17 @@ const emptyCriteria: ExtractedSearchCriteria = {
   field_provenance: {},
 };
 
+export interface RenterInitialSession {
+  criteria: ExtractedSearchCriteria;
+  matches: RenterChoice[];
+  matchCounts: MatchCounts | null;
+  shortlistIds: string[];
+  showStretch: boolean;
+  step: 0 | 1;
+  resumeToken: string;
+  resumeExpiresAt: string;
+}
+
 export function RenterPreferencesForm({
   criteria,
   onSearch,
@@ -83,6 +105,48 @@ export function RenterPreferencesForm({
   criteria: ExtractedSearchCriteria;
   onSearch: (c: ExtractedSearchCriteria) => void;
 }) {
+  const initialMoveIn = inferMoveInWindow(criteria.move_in_date);
+  const initialMonth =
+    criteria.move_in_month ?? initialMoveIn.month ?? null;
+  const initialYear =
+    criteria.move_in_year ??
+    (initialMonth !== null ? initialMoveIn.year ?? defaultMoveInYearForMonth(initialMonth) : null);
+
+  const [areasValue, setAreasValue] = useState(
+    criteria.preferred_neighborhoods.join(", "),
+  );
+  const [moveInMonth, setMoveInMonth] = useState<string>(
+    initialMonth !== null ? String(initialMonth) : "",
+  );
+  const [moveInYear, setMoveInYear] = useState<string>(
+    initialYear !== null ? String(initialYear) : "",
+  );
+  const [moveInError, setMoveInError] = useState<string>("");
+
+  const hasAreasValue = areasValue.trim().length > 0;
+  const parsedSelectedYear = moveInYear ? Number(moveInYear) : null;
+  const yearOptions = getMoveInYearOptions(undefined, parsedSelectedYear);
+
+  function handleMonthChange(nextMonth: string) {
+    setMoveInMonth(nextMonth);
+    setMoveInError("");
+    if (!nextMonth) {
+      setMoveInYear("");
+      return;
+    }
+    const monthNum = Number(nextMonth);
+    const current = getChicagoYearMonth();
+    const existingYearNum = moveInYear ? Number(moveInYear) : null;
+    if (
+      existingYearNum === null ||
+      !Number.isInteger(existingYearNum) ||
+      existingYearNum < current.year ||
+      (existingYearNum === current.year && monthNum < current.month)
+    ) {
+      setMoveInYear(String(defaultMoveInYearForMonth(monthNum)));
+    }
+  }
+
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -93,9 +157,18 @@ export function RenterPreferencesForm({
         .split(",")
         .map((v) => v.trim())
         .filter(Boolean);
-    const moveText = field("move") || null;
-    const moveInChanged = moveText !== (criteria.move_in_date ?? null);
-    const inferredMove = inferMoveInWindow(moveText);
+    const monthNum = moveInMonth ? Number(moveInMonth) : null;
+    const yearNum = moveInYear ? Number(moveInYear) : null;
+    const moveValidation = validateMoveInMonthYear(monthNum, yearNum);
+    if (!moveValidation.valid) {
+      setMoveInError(moveValidation.error);
+      return;
+    }
+    setMoveInError("");
+    const moveText =
+      monthNum !== null && yearNum !== null
+        ? formatMoveInMonthYear(monthNum, yearNum)
+        : null;
     const rawPetsEnum = field("pets_required");
     const petsRequired: PetsRequired =
       rawPetsEnum === "none" ||
@@ -117,18 +190,20 @@ export function RenterPreferencesForm({
         : field("parking") || null;
 
     const provenance = { ...(criteria.field_provenance ?? {}) };
-    if (inferredMove.monthProvenance) {
-      provenance.move_in_month = inferredMove.monthProvenance;
-    } else if (moveInChanged) {
+    if (monthNum !== null && yearNum !== null && moveText) {
+      provenance.move_in_month = {
+        source_span: moveText,
+        confidence: 1,
+        method: "literal",
+      };
+      provenance.move_in_year = {
+        source_span: moveText,
+        confidence: 1,
+        method: "literal",
+      };
+    } else {
       delete provenance.move_in_month;
-    }
-    if (inferredMove.yearProvenance) {
-      provenance.move_in_year = inferredMove.yearProvenance;
-    } else if (moveInChanged) {
       delete provenance.move_in_year;
-    }
-    if (inferredMove.flexibleProvenance) {
-      provenance.move_in_flexible = inferredMove.flexibleProvenance;
     }
 
     onSearch({
@@ -139,15 +214,9 @@ export function RenterPreferencesForm({
       bedroom_count: num("beds"),
       bathroom_count: num("baths"),
       move_in_date: moveText,
-      move_in_month: moveText
-        ? inferredMove.month ?? (moveInChanged ? null : criteria.move_in_month ?? null)
-        : null,
-      move_in_year: moveText
-        ? inferredMove.year ?? (moveInChanged ? null : criteria.move_in_year ?? null)
-        : null,
-      move_in_flexible: moveText
-        ? inferredMove.flexible || (!moveInChanged && Boolean(criteria.move_in_flexible))
-        : false,
+      move_in_month: monthNum,
+      move_in_year: yearNum,
+      move_in_flexible: monthNum !== null ? Boolean(criteria.move_in_flexible) : false,
       preferred_neighborhoods: list("areas"),
       pet_requirements: field("pets") || null,
       pets_required: petsRequired,
@@ -227,23 +296,60 @@ export function RenterPreferencesForm({
           />
         </Label>
         <Label>
-          Move-in timing
-          <Input
-            name="move"
+          Move-in month
+          <Select
+            name="move_in_month"
             className="mt-1.5 text-base sm:text-sm"
-            maxLength={60}
-            placeholder="February 2027"
-            defaultValue={criteria.move_in_date ?? ""}
-          />
+            value={moveInMonth}
+            onChange={(e) => handleMonthChange(e.target.value)}
+          >
+            <option value="">Select month</option>
+            {MOVE_IN_MONTH_NAMES.map((name, idx) => (
+              <option key={name} value={String(idx + 1)}>
+                {name}
+              </option>
+            ))}
+          </Select>
         </Label>
         <Label>
+          Move-in year{moveInMonth ? " *" : ""}
+          <Select
+            name="move_in_year"
+            className="mt-1.5 text-base sm:text-sm"
+            value={moveInYear}
+            required={moveInMonth !== ""}
+            aria-required={moveInMonth !== ""}
+            onChange={(e) => {
+              setMoveInYear(e.target.value);
+              setMoveInError("");
+            }}
+          >
+            <option value="">Select year</option>
+            {yearOptions.map((yr) => (
+              <option key={yr} value={String(yr)}>
+                {yr}
+              </option>
+            ))}
+          </Select>
+        </Label>
+        {moveInError ? (
+          <p role="alert" className="col-span-2 text-xs font-medium text-red-700">
+            {moveInError}
+          </p>
+        ) : null}
+        <Label className="col-span-2">
           Neighborhoods
           <Input
             name="areas"
-            className="mt-1.5 text-base sm:text-sm"
+            className={cn(
+              "mt-1.5 text-base sm:text-sm",
+              getNeighborhoodInputClassName(hasAreasValue),
+            )}
+            data-field-state={hasAreasValue ? "value" : "placeholder"}
             placeholder="Uptown"
             maxLength={180}
-            defaultValue={criteria.preferred_neighborhoods.join(", ")}
+            value={areasValue}
+            onChange={(e) => setAreasValue(e.target.value)}
           />
         </Label>
         <Label>
@@ -552,21 +658,34 @@ export function RenterChoiceCard({
 
 export function RenterConciergeExperience({
   agent,
+  initialSession = null,
+  sessionExpired = false,
 }: {
   agent: PublicAgentProfile;
+  initialSession?: RenterInitialSession | null;
+  sessionExpired?: boolean;
 }) {
-  const [step, setStep] = useState(0);
+  const startCriteria = initialSession?.criteria ?? emptyCriteria;
+  const [step, setStep] = useState<number>(initialSession?.step ?? 0);
   const [chat, setChat] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [message, setMessage] = useState("");
-  const [criteria, setCriteria] = useState(emptyCriteria);
+  const [criteria, setCriteria] = useState<ExtractedSearchCriteria>(startCriteria);
   const [showStretch, setShowStretch] = useState(() =>
-    defaultShowStretch(emptyCriteria.budget_soft),
+    initialSession
+      ? initialSession.showStretch
+      : defaultShowStretch(startCriteria.budget_soft),
   );
   const [gatePrompt, setGatePrompt] = useState<string | null>(null);
-  const [matches, setMatches] = useState<RenterChoice[]>([]);
-  const [matchCounts, setMatchCounts] = useState<MatchCounts | null>(null);
-  const [selected, setSelected] = useState<string[]>([]);
+  const [matches, setMatches] = useState<RenterChoice[]>(
+    initialSession?.matches ?? [],
+  );
+  const [matchCounts, setMatchCounts] = useState<MatchCounts | null>(
+    initialSession?.matchCounts ?? null,
+  );
+  const [selected, setSelected] = useState<string[]>(
+    initialSession?.shortlistIds ?? [],
+  );
   const [tour, setTour] = useState("");
   const [date, setDate] = useState("");
   const [contact, setContact] = useState({
@@ -574,6 +693,15 @@ export function RenterConciergeExperience({
     email: "",
     phone: "",
   });
+  const [resumeToken, setResumeToken] = useState<string | null>(
+    initialSession?.resumeToken ?? null,
+  );
+  const [resumeExpiresAt, setResumeExpiresAt] = useState<string | null>(
+    initialSession?.resumeExpiresAt ?? null,
+  );
+  const [resumeLinkUrl, setResumeLinkUrl] = useState<string | null>(null);
+  const [resumeNotice, setResumeNotice] = useState<string>("");
+  const [optionalSavedOnly, setOptionalSavedOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [emailSent, setEmailSent] = useState(false);
@@ -589,10 +717,60 @@ export function RenterConciergeExperience({
     : matches.filter((p) => !p.is_stretch);
   const picks = selected.flatMap((id) => matches.filter((p) => p.id === id));
   const requested = matches.find((p) => p.id === tour);
+  const isTourRequest = Boolean(requested);
   const summary = summarizeLeadIntake({}, criteria);
   const today = new Intl.DateTimeFormat("sv-SE", {
     timeZone: "America/Chicago",
   }).format(new Date());
+  const formResetKey = [
+    resumeToken ?? "local",
+    criteria.preferred_cities.join(","),
+    criteria.preferred_neighborhoods.join(","),
+    criteria.budget_max ?? "",
+    criteria.bedroom_count ?? "",
+    criteria.move_in_month ?? "",
+    criteria.move_in_year ?? "",
+    criteria.pets_required ?? "unknown",
+  ].join("|");
+
+  function syncSessionUrl(token: string) {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("session", token);
+    window.history.replaceState(null, "", url.pathname + url.search);
+  }
+
+  async function saveAndCopyResumeLink(overrides?: {
+    criteria?: ExtractedSearchCriteria;
+    shortlistIds?: string[];
+    showStretch?: boolean;
+  }) {
+    const data = await post("session", {
+      criteria: overrides?.criteria ?? criteria,
+      shortlistIds: overrides?.shortlistIds ?? selected,
+      showStretch: overrides?.showStretch ?? showStretch,
+    });
+    if (data.token) {
+      setResumeToken(data.token);
+      setResumeExpiresAt(data.expiresAt ?? null);
+      syncSessionUrl(data.token);
+      const absoluteUrl =
+        typeof window !== "undefined"
+          ? `${window.location.origin}${data.urlPath}`
+          : String(data.urlPath);
+      setResumeLinkUrl(absoluteUrl);
+      try {
+        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(absoluteUrl);
+          setResumeNotice("Resume link copied · valid for 7 days (no personal info in link).");
+          return;
+        }
+      } catch {
+        // Fallback below keeps the URL visible for manual copy.
+      }
+      setResumeNotice("7-day resume link ready below (no personal info in link).");
+    }
+  }
   function go(n: number) {
     setStep(n);
     setError("");
@@ -657,6 +835,11 @@ export function RenterConciergeExperience({
       }
       setCriteria(data.criteria);
       setShowStretch(defaultShowStretch(data.criteria.budget_soft));
+      if (data.resumeToken) {
+        setResumeToken(data.resumeToken);
+        setResumeExpiresAt(data.resumeExpiresAt ?? null);
+        syncSessionUrl(data.resumeToken);
+      }
       if (data.gated) {
         setMatches([]);
         setMatchCounts(null);
@@ -705,6 +888,45 @@ export function RenterConciergeExperience({
   function send(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const consentGranted = new FormData(e.currentTarget).has("consent");
+    const hasAnyContact = Boolean(
+      contact.fullName.trim() || contact.email.trim() || contact.phone.trim(),
+    );
+
+    if (!isTourRequest && !hasAnyContact) {
+      void run(async () => {
+        await saveAndCopyResumeLink();
+        setOptionalSavedOnly(true);
+      });
+      return;
+    }
+
+    if (!contact.fullName.trim() || contact.fullName.trim().length < 2) {
+      setError(
+        isTourRequest
+          ? "Your full name is required to request a tour."
+          : "Enter your full name to share contact details, or leave contact blank to save a 7-day link.",
+      );
+      return;
+    }
+    if (!contact.email.trim()) {
+      setError(
+        isTourRequest
+          ? "Your email is required to request a tour."
+          : "Enter your email to share contact details, or leave contact blank to save a 7-day link.",
+      );
+      return;
+    }
+    if (isTourRequest && !date) {
+      setError("Choose a preferred tour date to request a tour.");
+      return;
+    }
+    if (!consentGranted) {
+      setError(
+        "Explicit consent is required before saving your contact information.",
+      );
+      return;
+    }
+
     void run(async () => {
       const data = await post("lead", {
         ...contact,
@@ -724,6 +946,7 @@ export function RenterConciergeExperience({
             .join("\n")
             .slice(-12000) || null,
       });
+      setOptionalSavedOnly(false);
       setEmailSent(!!data.confirmationEmail?.sent);
       go(3);
     });
@@ -817,17 +1040,34 @@ export function RenterConciergeExperience({
                       </button>
                     ))}
                   </div>
+                  {sessionExpired ? (
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      data-testid="expired-session-notice"
+                      className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-sm font-medium text-amber-950"
+                    >
+                      Your saved search link expired or is invalid. Start a fresh search below.
+                    </div>
+                  ) : null}
                   <div hidden={chat} className="space-y-4">
-                    {gatePrompt ? (
-                      <div
-                        role="status"
-                        aria-live="polite"
-                        className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-sm font-medium text-amber-950"
-                      >
-                        {gatePrompt}
-                      </div>
-                    ) : null}
-                    <RenterPreferencesForm criteria={criteria} onSearch={search} />
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      aria-atomic="true"
+                      className="empty:hidden"
+                    >
+                      {gatePrompt ? (
+                        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-sm font-medium text-amber-950">
+                          {gatePrompt}
+                        </div>
+                      ) : null}
+                    </div>
+                    <RenterPreferencesForm
+                      key={formResetKey}
+                      criteria={criteria}
+                      onSearch={search}
+                    />
                   </div>
                   {chat && (
                     <form
@@ -856,15 +1096,18 @@ export function RenterConciergeExperience({
                           ))}
                         </details>
                       )}
-                      {gatePrompt ? (
-                        <div
-                          role="status"
-                          aria-live="polite"
-                          className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-sm font-medium text-amber-950"
-                        >
-                          {gatePrompt}
-                        </div>
-                      ) : null}
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        aria-atomic="true"
+                        className="empty:hidden"
+                      >
+                        {gatePrompt ? (
+                          <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-sm font-medium text-amber-950">
+                            {gatePrompt}
+                          </div>
+                        ) : null}
+                      </div>
                       <Label>
                         Tell the AI assistant what you need
                         <Textarea
@@ -900,7 +1143,12 @@ export function RenterConciergeExperience({
                     Edit search
                   </button>
                   {chat && messages.length > 0 && (
-                    <div className="rounded-xl bg-blue-50 p-4">
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      aria-atomic="true"
+                      className="rounded-xl bg-blue-50 p-4"
+                    >
                       <p className="whitespace-pre-wrap break-words">
                         {messages.at(-1)?.content}
                       </p>
@@ -968,10 +1216,46 @@ export function RenterConciergeExperience({
                       Choose your preferred date next.
                     </p>
                   )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void run(() => saveAndCopyResumeLink())}
+                    >
+                      <Link2 size={15} />
+                      Copy 7-day resume link
+                    </Button>
+                    {resumeExpiresAt ? (
+                      <span className="text-xs text-brand-slate">
+                        No account or contact required · expires in 7 days
+                      </span>
+                    ) : null}
+                  </div>
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="space-y-2 empty:hidden"
+                  >
+                    {resumeNotice ? (
+                      <p className="text-xs font-medium text-emerald-800">
+                        {resumeNotice}
+                      </p>
+                    ) : null}
+                    {resumeLinkUrl ? (
+                      <Input
+                        readOnly
+                        aria-label="Resumable 7-day search link"
+                        value={resumeLinkUrl}
+                        onFocus={(e) => e.currentTarget.select()}
+                        className="text-xs"
+                      />
+                    ) : null}
+                  </div>
                   <Button size="lg" className="w-full" onClick={() => go(2)}>
-                    {picks.length || tour
-                      ? "Review request"
-                      : "Ask for a personal search"}
+                    {tour
+                      ? "Request tour — add contact details"
+                      : "Share picks or save link (contact optional)"}
                     <ArrowRight size={17} />
                   </Button>
                 </>
@@ -986,8 +1270,53 @@ export function RenterConciergeExperience({
                     Back to results
                   </button>
                   <h1 className="text-2xl font-bold tracking-tight">
-                    Share with {agent.full_name}
+                    {isTourRequest
+                      ? `Request a tour with ${agent.full_name}`
+                      : `Save your search or share with ${agent.full_name}`}
                   </h1>
+                  <p className="text-xs text-brand-slate">
+                    {isTourRequest
+                      ? `Contact details are required so ${first} can confirm your tour time.`
+                      : `Contact details are optional. Copy your 7-day resume link below with no personal info, or enter your details if you want ${first} to follow up.`}
+                  </p>
+                  {!isTourRequest ? (
+                    <div className="space-y-2.5 rounded-xl border border-brand-blue-border bg-brand-blue-subtle/60 p-4">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void run(() => saveAndCopyResumeLink())}
+                      >
+                        <Copy size={15} />
+                        Copy 7-day resume link (no contact needed)
+                      </Button>
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        className="space-y-2 empty:hidden"
+                      >
+                        {resumeNotice ? (
+                          <p className="text-xs font-medium text-emerald-800">
+                            {resumeNotice}
+                          </p>
+                        ) : null}
+                        {resumeLinkUrl ? (
+                          <Input
+                            readOnly
+                            aria-label="Resumable 7-day search link"
+                            value={resumeLinkUrl}
+                            onFocus={(e) => e.currentTarget.select()}
+                            className="bg-white text-xs"
+                          />
+                        ) : null}
+                        {optionalSavedOnly ? (
+                          <p className="text-xs font-medium text-brand-charcoal">
+                            Your search link is ready — no contact details were shared.
+                          </p>
+                        ) : null}
+                      </div>
+                    </div>
+                  ) : null}
                   <form onSubmit={send} className="space-y-4">
                     {picks.length > 0 && (
                       <p>
@@ -998,7 +1327,7 @@ export function RenterConciergeExperience({
                     {requested && (
                       <div className="space-y-2 rounded-xl bg-blue-50 p-4">
                         <Label>
-                          Preferred tour date at {requested.name}
+                          Preferred tour date at {requested.name} *
                           <Input
                             className="mt-2"
                             type="date"
@@ -1014,29 +1343,46 @@ export function RenterConciergeExperience({
                         </p>
                       </div>
                     )}
-                    {["fullName", "email", "phone"].map((k, i) => (
-                      <Label key={k}>
-                        {["Full name", "Email", "Phone (optional)"][i]}
-                        <Input
-                          className="mt-1.5 text-base sm:text-sm"
-                          type={["text", "email", "tel"][i]}
-                          autoComplete={["name", "email", "tel"][i]}
-                          required={i !== 2}
-                          minLength={i === 0 ? 2 : undefined}
-                          maxLength={[120, 254, 30][i]}
-                          value={contact[k as keyof typeof contact]}
-                          onChange={(e) =>
-                            setContact({ ...contact, [k]: e.target.value })
-                          }
-                        />
-                      </Label>
-                    ))}
+                    {["fullName", "email", "phone"].map((k, i) => {
+                      const isFieldRequired = isTourRequest && i !== 2;
+                      const labelText = isTourRequest
+                        ? ["Full name *", "Email *", "Phone (optional)"][i]
+                        : [
+                            "Full name (optional)",
+                            "Email (optional)",
+                            "Phone (optional)",
+                          ][i];
+                      return (
+                        <Label key={k}>
+                          {labelText}
+                          <Input
+                            className="mt-1.5 text-base sm:text-sm"
+                            type={["text", "email", "tel"][i]}
+                            autoComplete={["name", "email", "tel"][i]}
+                            required={isFieldRequired}
+                            aria-required={isFieldRequired}
+                            minLength={i === 0 && isFieldRequired ? 2 : undefined}
+                            maxLength={[120, 254, 30][i]}
+                            value={contact[k as keyof typeof contact]}
+                            onChange={(e) =>
+                              setContact({ ...contact, [k]: e.target.value })
+                            }
+                          />
+                        </Label>
+                      );
+                    })}
                     <Label className="flex items-start gap-3 font-normal leading-5">
-                      <Checkbox name="consent" required className="mt-0.5" />
+                      <Checkbox
+                        name="consent"
+                        required={isTourRequest}
+                        aria-required={isTourRequest}
+                        className="mt-0.5"
+                      />
                       <span>{consentText}</span>
                     </Label>
                     <Button size="lg" className="w-full">
-                      Send request <Send size={16} />
+                      {isTourRequest ? "Send tour request" : "Save or send"}{" "}
+                      <Send size={16} />
                     </Button>
                   </form>
                   {(picks.length > 0 || tour) && (

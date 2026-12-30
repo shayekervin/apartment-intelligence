@@ -38,10 +38,20 @@ import {
   Input,
   Label,
   Select,
+  StatusBadge,
   Textarea,
   VerificationBadge,
+  getNeighborhoodInputClassName,
 } from "@/components/ui/primitives";
 import { PageHeader, StatusBanner } from "@/components/ui/workspace-primitives";
+import {
+  MOVE_IN_MONTH_NAMES,
+  defaultMoveInYearForMonth,
+  formatMoveInMonthYear,
+  getChicagoYearMonth,
+  getMoveInYearOptions,
+  inferMoveInWindow,
+} from "@/lib/config/move-in";
 import { formatDateShort } from "@/lib/utils";
 import {
   CLIENT_STATUSES,
@@ -123,6 +133,19 @@ export function ClientDetailView({
   const [moveIn, setMoveIn] = useState(
     pref?.move_in_date || client.move_in_date || ""
   );
+  const [moveInMonth, setMoveInMonth] = useState<number | null>(() => {
+    if (pref?.move_in_month != null) return pref.move_in_month;
+    return inferMoveInWindow(pref?.move_in_date || client.move_in_date || "").month;
+  });
+  const [moveInYear, setMoveInYear] = useState<number | null>(() => {
+    if (pref?.move_in_year != null) return pref.move_in_year;
+    const inferred = inferMoveInWindow(
+      pref?.move_in_date || client.move_in_date || ""
+    );
+    return inferred.month !== null
+      ? inferred.year ?? defaultMoveInYearForMonth(inferred.month)
+      : null;
+  });
   const [additional, setAdditional] = useState(
     pref?.additional_requirements || ""
   );
@@ -259,8 +282,8 @@ export function ClientDetailView({
           pets_required: pref?.pets_required ?? "unknown",
           lifestyle_preferences: pref?.lifestyle_preferences ?? null,
           move_in_date: moveIn || null,
-          move_in_month: pref?.move_in_month ?? null,
-          move_in_year: pref?.move_in_year ?? null,
+          move_in_month: moveInMonth,
+          move_in_year: moveInYear,
           move_in_flexible: pref?.move_in_flexible ?? false,
           additional_requirements: additional || null,
           field_provenance: pref?.field_provenance ?? {},
@@ -550,13 +573,19 @@ export function ClientDetailView({
                     <Input
                       id="cd_neighborhoods"
                       placeholder="Uptown, Deep Ellum, Bishop Arts"
+                      data-field-state={
+                        neighborhoods.trim().length > 0 ? "value" : "placeholder"
+                      }
+                      className={getNeighborhoodInputClassName(
+                        neighborhoods.trim().length > 0
+                      )}
                       value={neighborhoods}
                       onChange={(e) => setNeighborhoods(e.target.value)}
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
                   <div>
                     <Label htmlFor="cd_budget_max">Max Budget ($/mo)</Label>
                     <Input
@@ -579,13 +608,67 @@ export function ClientDetailView({
                     />
                   </div>
                   <div>
-                    <Label htmlFor="cd_movein">Move-In Timeframe</Label>
-                    <Input
-                      id="cd_movein"
-                      placeholder="February 2027"
-                      value={moveIn}
-                      onChange={(e) => setMoveIn(e.target.value)}
-                    />
+                    <Label htmlFor="cd_movein_month">Move-In Month</Label>
+                    <Select
+                      id="cd_movein_month"
+                      value={moveInMonth !== null ? String(moveInMonth) : ""}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        if (!raw) {
+                          setMoveInMonth(null);
+                          setMoveInYear(null);
+                          setMoveIn("");
+                          return;
+                        }
+                        const nextMonth = Number(raw);
+                        const current = getChicagoYearMonth();
+                        const nextYear =
+                          moveInYear !== null &&
+                          (moveInYear > current.year ||
+                            (moveInYear === current.year &&
+                              nextMonth >= current.month))
+                            ? moveInYear
+                            : defaultMoveInYearForMonth(nextMonth);
+                        setMoveInMonth(nextMonth);
+                        setMoveInYear(nextYear);
+                        setMoveIn(formatMoveInMonthYear(nextMonth, nextYear));
+                      }}
+                    >
+                      <option value="">Select month</option>
+                      {MOVE_IN_MONTH_NAMES.map((name, idx) => (
+                        <option key={name} value={String(idx + 1)}>
+                          {name}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  <div>
+                    <Label htmlFor="cd_movein_year">
+                      Move-In Year{moveInMonth !== null ? " *" : ""}
+                    </Label>
+                    <Select
+                      id="cd_movein_year"
+                      value={moveInYear !== null ? String(moveInYear) : ""}
+                      required={moveInMonth !== null}
+                      aria-required={moveInMonth !== null}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const nextYear = raw ? Number(raw) : null;
+                        setMoveInYear(nextYear);
+                        setMoveIn(
+                          moveInMonth !== null && nextYear !== null
+                            ? formatMoveInMonthYear(moveInMonth, nextYear)
+                            : ""
+                        );
+                      }}
+                    >
+                      <option value="">Select year</option>
+                      {getMoveInYearOptions(undefined, moveInYear).map((yr) => (
+                        <option key={yr} value={String(yr)}>
+                          {yr}
+                        </option>
+                      ))}
+                    </Select>
                   </div>
                 </div>
 
@@ -758,7 +841,17 @@ export function ClientDetailView({
                             {s.matches.length} matched properties
                           </p>
                         </div>
-                        <Badge variant="blue">{s.status}</Badge>
+                        <StatusBadge
+                          variant="blue"
+                          status={s.status}
+                          label={
+                            s.status === "ACTIVE"
+                              ? "Active"
+                              : s.status === "ARCHIVED"
+                                ? "Archived"
+                                : s.status.replaceAll("_", " ")
+                          }
+                        />
                       </div>
 
                       {s.matches.length > 0 ? (
@@ -1048,11 +1141,17 @@ export function ClientDetailView({
                       >
                         {t.title}
                       </span>
-                      <Badge
+                      <StatusBadge
                         variant={t.status === "COMPLETED" ? "emerald" : "slate"}
-                      >
-                        {t.status}
-                      </Badge>
+                        status={t.status}
+                        label={
+                          t.status === "COMPLETED"
+                            ? "Completed"
+                            : t.status === "IN_PROGRESS"
+                              ? "In Progress"
+                              : "Pending"
+                        }
+                      />
                     </li>
                   ))}
                 </ul>
@@ -1088,7 +1187,19 @@ export function ClientDetailView({
                       </div>
                       <div className="flex items-center justify-between text-muted-foreground">
                         <span>{tourLabel(tr)}</span>
-                        <Badge variant="blue">{tr.status}</Badge>
+                        <StatusBadge
+                          variant="blue"
+                          status={tr.status}
+                          label={
+                            tr.status === "REQUESTED"
+                              ? "Requested"
+                              : tr.status === "CONFIRMED"
+                                ? "Confirmed"
+                                : tr.status === "COMPLETED"
+                                  ? "Completed"
+                                  : "Cancelled"
+                          }
+                        />
                       </div>
                     </li>
                   ))}

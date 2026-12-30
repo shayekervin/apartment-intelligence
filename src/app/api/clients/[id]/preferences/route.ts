@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { validateMoveInMonthYear } from "@/lib/config/move-in";
 import { getCurrentAgentSession } from "@/lib/auth/service";
 import { upsertRenterPreferences } from "@/lib/services/crm";
 import { extractedPreferencesSchema, uuidParamSchema } from "@/lib/validations/schemas";
@@ -29,6 +30,17 @@ export async function PUT(
           error:
             parsed.error.issues[0]?.message || "Invalid preferences payload.",
         },
+        { status: 400 }
+      );
+    }
+
+    const moveInCheck = validateMoveInMonthYear(
+      parsed.data.move_in_month,
+      parsed.data.move_in_year
+    );
+    if (!moveInCheck.valid) {
+      return NextResponse.json(
+        { error: moveInCheck.error },
         { status: 400 }
       );
     }

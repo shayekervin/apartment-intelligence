@@ -26,6 +26,7 @@ import {
   Input,
   Label,
   Select,
+  StatusBadge,
   Textarea,
   VerificationBadge,
 } from "@/components/ui/primitives";
@@ -385,7 +386,7 @@ export function PropertyDetailStudio({
                           <span className="font-semibold text-brand-charcoal">
                             {fp.floor_plan_name}
                           </span>
-                          <Badge
+                          <StatusBadge
                             variant={
                               fp.availability_status === "AVAILABLE"
                                 ? "blue"
@@ -393,9 +394,17 @@ export function PropertyDetailStudio({
                                 ? "amber"
                                 : "slate"
                             }
-                          >
-                            {fp.availability_status}
-                          </Badge>
+                            status={fp.availability_status}
+                            label={
+                              fp.availability_status === "AVAILABLE"
+                                ? "Available"
+                                : fp.availability_status === "LIMITED"
+                                ? "Limited availability"
+                                : fp.availability_status === "WAITLIST"
+                                ? "Waitlist"
+                                : "Availability unconfirmed"
+                            }
+                          />
                         </div>
                         <div className="flex items-center justify-between text-brand-slate">
                           <span>
@@ -444,7 +453,7 @@ export function PropertyDetailStudio({
                               <GroundedValue value={fp.pricing_min} max={fp.pricing_max} verifiedAt={getAuthoritativeVerificationDate(property.sources)} />
                             </td>
                             <td className="px-3 py-2.5">
-                              <Badge
+                              <StatusBadge
                                 variant={
                                   fp.availability_status === "AVAILABLE"
                                     ? "blue"
@@ -452,9 +461,17 @@ export function PropertyDetailStudio({
                                     ? "amber"
                                     : "slate"
                                 }
-                              >
-                                {fp.availability_status}
-                              </Badge>
+                                status={fp.availability_status}
+                                label={
+                                  fp.availability_status === "AVAILABLE"
+                                    ? "Available"
+                                    : fp.availability_status === "LIMITED"
+                                    ? "Limited availability"
+                                    : fp.availability_status === "WAITLIST"
+                                    ? "Waitlist"
+                                    : "Availability unconfirmed"
+                                }
+                              />
                             </td>
                           </tr>
                         ))}

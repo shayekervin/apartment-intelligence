@@ -463,43 +463,46 @@ export function LocatorAiAssistant({
                       </dd>
                     </div>
                   </dl>
-
-                  {followUps.length > 0 ? (
-                    <div
-                      role={gated ? "status" : undefined}
-                      aria-live={gated ? "polite" : undefined}
-                      className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 space-y-2"
-                    >
-                      <div className="space-y-1">
-                        <p className="font-semibold flex items-center gap-1.5">
-                          <HelpCircle className="h-3.5 w-3.5 text-amber-700" />
-                          {gated
-                            ? "Required Details Needed Before Matching"
-                            : "Recommended Clarifying Questions"}
-                        </p>
-                        <ul className="list-disc pl-4 space-y-0.5">
-                          {followUps.map((q, idx) => (
-                            <li key={idx}>{q}</li>
-                          ))}
-                        </ul>
-                      </div>
-                      {gated && missingRequiredFields.length > 0 ? (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          disabled={runningIntake}
-                          onClick={() =>
-                            runAssistantSearch("execute_search", true)
-                          }
-                        >
-                          Run Provisional Match Anyway
-                        </Button>
-                      ) : null}
-                    </div>
-                  ) : null}
                 </div>
               ) : null}
+
+              <div
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+                className="empty:hidden"
+              >
+                {followUps.length > 0 ? (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 space-y-2">
+                    <div className="space-y-1">
+                      <p className="font-semibold flex items-center gap-1.5">
+                        <HelpCircle className="h-3.5 w-3.5 text-amber-700" aria-hidden="true" />
+                        {gated
+                          ? "Required Details Needed Before Matching"
+                          : "Recommended Clarifying Questions"}
+                      </p>
+                      <ul className="list-disc pl-4 space-y-0.5">
+                        {followUps.map((q, idx) => (
+                          <li key={idx}>{q}</li>
+                        ))}
+                      </ul>
+                    </div>
+                    {gated && missingRequiredFields.length > 0 ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={runningIntake}
+                        onClick={() =>
+                          runAssistantSearch("execute_search", true)
+                        }
+                      >
+                        Run Provisional Match Anyway
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
 
               {matchCounts && !gated && matches.length === 0 && criteria?.budget_max != null && (
                 <p className="type-supporting" aria-live="polite">

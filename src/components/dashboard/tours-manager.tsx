@@ -26,6 +26,7 @@ import {
   Input,
   Label,
   Select,
+  StatusBadge,
   Textarea,
 } from "@/components/ui/primitives";
 import {
@@ -458,18 +459,41 @@ export function ToursManager({
                         >
                           {tour.property_name}
                         </Link>
-                        <Badge variant="blue">{tour.status}</Badge>
+                        <StatusBadge
+                          variant={
+                            tour.status === "CONFIRMED" ||
+                            tour.status === "COMPLETED"
+                              ? "emerald"
+                              : tour.status === "CANCELLED"
+                                ? "red"
+                                : "blue"
+                          }
+                          status={tour.status}
+                          label={
+                            tour.status === "REQUESTED"
+                              ? "Requested"
+                              : tour.status === "CONFIRMED"
+                                ? "Confirmed"
+                                : tour.status === "COMPLETED"
+                                  ? "Completed"
+                                  : "Cancelled"
+                          }
+                        />
                         {tour.guest_card_registered ? (
-                          <Badge variant="emerald">
-                            <ShieldCheck className="h-3 w-3 mr-1" />
-                            Guest Card Logged
-                          </Badge>
+                          <StatusBadge
+                            variant="emerald"
+                            label="Guest Card Logged"
+                            icon={<ShieldCheck className="h-3 w-3" />}
+                          />
                         ) : (
-                          <Badge variant="amber">Guest Card Unconfirmed</Badge>
+                          <StatusBadge
+                            variant="amber"
+                            label="Guest Card Unconfirmed"
+                          />
                         )}
                         {tour.post_tour_rating ? (
                           <Badge variant="blue">
-                            <Star className="h-3 w-3 mr-1 fill-current" />
+                            <Star aria-hidden="true" className="h-3 w-3 mr-1 fill-current" />
                             {tour.post_tour_rating}/5
                           </Badge>
                         ) : null}

@@ -38,6 +38,7 @@ import {
   Select,
   Textarea,
   VerificationBadge,
+  getNeighborhoodInputClassName,
 } from "@/components/ui/primitives";
 import { PageHeader, StatusBanner } from "@/components/ui/workspace-primitives";
 import { formatStretchChipLabel } from "@/lib/config/budget";
@@ -45,7 +46,13 @@ import {
   formatProvisionalBanner,
   type RequiredMatchField,
 } from "@/lib/config/completeness";
-import { inferMoveInWindow } from "@/lib/config/move-in";
+import {
+  MOVE_IN_MONTH_NAMES,
+  defaultMoveInYearForMonth,
+  formatMoveInMonthYear,
+  getChicagoYearMonth,
+  getMoveInYearOptions,
+} from "@/lib/config/move-in";
 import { cn, formatDateShort } from "@/lib/utils";
 import type {
   ApartmentMatchResult,
@@ -528,19 +535,26 @@ export function AiSearchWorkspace({
                 : "Extract Structured Criteria"}
             </Button>
 
-            {followUps.length > 0 ? (
-              <div className="rounded-lg border border-amber-200 bg-amber-50/80 p-3 text-xs space-y-1.5">
-                <p className="font-semibold text-amber-950 flex items-center gap-1.5">
-                  <HelpCircle className="h-3.5 w-3.5 text-amber-700" />
-                  Suggested Follow-up Questions
-                </p>
-                <ul className="list-disc pl-4 space-y-1 text-amber-900">
-                  {followUps.map((q, i) => (
-                    <li key={i}>{q}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
+            <div
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              className="empty:hidden"
+            >
+              {followUps.length > 0 ? (
+                <div className="rounded-lg border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-950 space-y-1.5">
+                  <p className="font-semibold text-amber-950 flex items-center gap-1.5">
+                    <HelpCircle className="h-3.5 w-3.5 text-amber-700" aria-hidden="true" />
+                    Suggested Follow-up Questions
+                  </p>
+                  <ul className="list-disc pl-4 space-y-1 text-amber-900">
+                    {followUps.map((q, i) => (
+                      <li key={i}>{q}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
           </CardContent>
         </Card>
 
@@ -555,39 +569,42 @@ export function AiSearchWorkspace({
           <CardContent className="space-y-4">
             {error ? <StatusBanner variant="error">{error}</StatusBanner> : null}
 
-            {gated && missingRequiredFields.length > 0 ? (
-              <div
-                role="status"
-                aria-live="polite"
-                className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-2.5 text-sm text-amber-950"
-              >
-                <div className="space-y-1">
-                  <p className="font-semibold flex items-center gap-1.5">
-                    <AlertTriangle className="h-4 w-4 text-amber-700" />
-                    Required details needed before matching
-                  </p>
-                  <p className="text-amber-900">
-                    {followUps[0] ||
-                      "Share the missing required fields before running matches."}
-                  </p>
-                  <p className="text-xs text-amber-800">
-                    {formatProvisionalBanner(missingRequiredFields)?.replace(
-                      "Provisional — ",
-                      ""
-                    )}
-                  </p>
+            <div
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              className="empty:hidden"
+            >
+              {gated && missingRequiredFields.length > 0 ? (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-2.5 text-sm text-amber-950">
+                  <div className="space-y-1">
+                    <p className="font-semibold flex items-center gap-1.5">
+                      <AlertTriangle className="h-4 w-4 text-amber-700" aria-hidden="true" />
+                      Required details needed before matching
+                    </p>
+                    <p className="text-amber-900">
+                      {followUps[0] ||
+                        "Share the missing required fields before running matches."}
+                    </p>
+                    <p className="text-xs text-amber-800">
+                      {formatProvisionalBanner(missingRequiredFields)?.replace(
+                        "Provisional — ",
+                        ""
+                      )}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={searching}
+                    onClick={() => runSearch(true)}
+                  >
+                    Run Provisional Match Anyway
+                  </Button>
                 </div>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  disabled={searching}
-                  onClick={() => runSearch(true)}
-                >
-                  Run Provisional Match Anyway
-                </Button>
-              </div>
-            ) : null}
+              ) : null}
+            </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
@@ -604,13 +621,19 @@ export function AiSearchWorkspace({
                 <Input
                   id="ai_neighborhoods"
                   placeholder="Uptown, Deep Ellum, Bishop Arts"
+                  data-field-state={
+                    neighborhoods.trim().length > 0 ? "value" : "placeholder"
+                  }
+                  className={getNeighborhoodInputClassName(
+                    neighborhoods.trim().length > 0
+                  )}
                   value={neighborhoods}
                   onChange={(e) => setNeighborhoods(e.target.value)}
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
               <div>
                 <Label htmlFor="ai_budget">Max Budget ($/mo)</Label>
                 <Input
@@ -639,20 +662,67 @@ export function AiSearchWorkspace({
                 </Select>
               </div>
               <div>
-                <Label htmlFor="ai_movein">Target Move-In</Label>
-                <Input
-                  id="ai_movein"
-                  placeholder="February"
-                  value={moveIn}
+                <Label htmlFor="ai_movein_month">Move-In Month</Label>
+                <Select
+                  id="ai_movein_month"
+                  value={moveInMonth !== null ? String(moveInMonth) : ""}
                   onChange={(e) => {
-                    const value = e.target.value;
-                    setMoveIn(value);
-                    const inferred = inferMoveInWindow(value);
-                    setMoveInMonth(inferred.month);
-                    setMoveInYear(inferred.year);
-                    setMoveInFlexible(inferred.flexible);
+                    const raw = e.target.value;
+                    if (!raw) {
+                      setMoveInMonth(null);
+                      setMoveInYear(null);
+                      setMoveIn("");
+                      return;
+                    }
+                    const nextMonth = Number(raw);
+                    const current = getChicagoYearMonth();
+                    const nextYear =
+                      moveInYear !== null &&
+                      (moveInYear > current.year ||
+                        (moveInYear === current.year &&
+                          nextMonth >= current.month))
+                        ? moveInYear
+                        : defaultMoveInYearForMonth(nextMonth);
+                    setMoveInMonth(nextMonth);
+                    setMoveInYear(nextYear);
+                    setMoveIn(formatMoveInMonthYear(nextMonth, nextYear));
                   }}
-                />
+                >
+                  <option value="">Select month</option>
+                  {MOVE_IN_MONTH_NAMES.map((name, idx) => (
+                    <option key={name} value={String(idx + 1)}>
+                      {name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div>
+                <Label htmlFor="ai_movein_year">
+                  Move-In Year{moveInMonth !== null ? " *" : ""}
+                </Label>
+                <Select
+                  id="ai_movein_year"
+                  value={moveInYear !== null ? String(moveInYear) : ""}
+                  required={moveInMonth !== null}
+                  aria-required={moveInMonth !== null}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    const nextYear = raw ? Number(raw) : null;
+                    setMoveInYear(nextYear);
+                    setMoveIn(
+                      moveInMonth !== null && nextYear !== null
+                        ? formatMoveInMonthYear(moveInMonth, nextYear)
+                        : ""
+                    );
+                  }}
+                >
+                  <option value="">Select year</option>
+                  {getMoveInYearOptions(undefined, moveInYear).map((yr) => (
+                    <option key={yr} value={String(yr)}>
+                      {yr}
+                    </option>
+                  ))}
+                </Select>
               </div>
             </div>
 
