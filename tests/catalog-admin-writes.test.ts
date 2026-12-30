@@ -226,4 +226,50 @@ describe("catalog admin boundary (cloud)", () => {
     state.keyMissing = true;
     expect(await canManage(ADMIN)).toBe(false);
   });
+  it.each(routes)("$name still returns 403 when a non-admin claims to be an admin", async (c) => {
+    state.adminCheck = { data: false, error: null };
+    const res = await c.handler(
+      new Request("http://localhost/api/test?admin=true&canEdit=true", {
+        method: c.method,
+        headers: { "content-type": "application/json", "x-admin": "true" },
+        body: JSON.stringify({
+          ...(c.body as Record<string, unknown>),
+          admin: true, canEdit: true, isAdmin: true,
+        }),
+      }),
+      { params: Promise.resolve({ id: ID }) }
+    );
+    expect(res.status).toBe(403);
+    expect(state.writes).toEqual([]);
+    expect(state.userClientWrites).toBe(0);
+  });
+
+  it.each([
+    { action: "inventory", query: { op: "revoke", site: "test-site" }, admin: true },
+    { action: "review", id: ID, choice: "reject", canEdit: true },
+    { action: "keep", id: ID, isAdmin: true },
+  ])("POST /api/intake still returns 403 for a non-admin claiming admin access: $action", async (body) => {
+    state.adminCheck = { data: false, error: null };
+    const res = await sendIntake(body);
+    expect(res.status).toBe(403);
+    expect(state.rpcCalls.some((c) => c.fn.startsWith("admin_"))).toBe(false);
+  });
+
+  it("POST /api/intake still returns 403 for a non-admin multipart import", async () => {
+    state.adminCheck = { data: false, error: null };
+    const form = new FormData();
+    form.set("provider", "test");
+    form.set("permission", "true");
+    form.set("admin", "true");
+    form.set("file", new File(["name\nTest"], "test.csv", { type: "text/csv" }));
+    const res = await intakeRoute.POST(
+      new Request("http://localhost/api/intake", {
+        method: "POST",
+        headers: { origin: "http://localhost", host: "localhost" },
+        body: form,
+      })
+    );
+    expect(res.status).toBe(403);
+    expect(state.rpcCalls.some((c) => c.fn.startsWith("admin_"))).toBe(false);
+  });
 });

@@ -13,6 +13,7 @@ import {
   Star,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CatalogAddDisabled } from "@/components/dashboard/catalog-write-gate";
 import {
   Card,
   CardContent,
@@ -195,11 +196,13 @@ export function ToursManager({
   linkedDeals,
   clients,
   properties,
+  canEdit = false,
 }: {
   initialTours: TourRecord[];
   linkedDeals: Record<string, string>;
   clients: ClientRecord[];
   properties: Array<{ id: string; property_name: string; city: string }>;
+  canEdit?: boolean;
 }) {
   const router = useRouter();
   const [tours, setTours] = useState(initialTours);
@@ -304,15 +307,21 @@ export function ToursManager({
             {!properties.length ? (
               <div className="space-y-3 text-sm">
                 <p>
-                  Add an active community before booking a tour. Demo properties
-                  are excluded.
+                  {canEdit === true
+                    ? "Add an active community before booking a tour."
+                    : "An active community is required before booking a tour."}{" "}
+                  Demo properties are excluded.
                 </p>
-                <Link
-                  className="font-semibold text-brand-blue"
-                  href="/dashboard/properties?add=1"
-                >
-                  Add community →
-                </Link>
+                {canEdit === true ? (
+                  <Link
+                    className="font-semibold text-brand-blue"
+                    href="/dashboard/properties?add=1"
+                  >
+                    Add community →
+                  </Link>
+                ) : (
+                  <CatalogAddDisabled />
+                )}
               </div>
             ) : clients.length === 0 ? (
               <p className="text-xs text-muted-foreground">

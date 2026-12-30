@@ -1,5 +1,6 @@
 import React from "react";
 import { requireAgentSession } from "@/lib/auth/service";
+import { canEditCatalog } from "@/lib/auth/catalog-ui-permission";
 import { listClients, listTours } from "@/lib/services/crm";
 import { listAgentCommissions } from "@/lib/services/commissions";
 import { listSharedPropertiesForAgent } from "@/lib/services/properties";
@@ -38,6 +39,7 @@ export default async function CommissionsPage({
     );
   return (
     <CommissionsManager
+      canEdit={await canEditCatalog()}
       key={tour || view || "all"}
       overdueOnly={view === "overdue"}
       origin={

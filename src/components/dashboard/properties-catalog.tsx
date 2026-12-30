@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Building, Plus, Search, ArrowRight, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CatalogReadOnlyNote, CatalogWriteFields } from "@/components/dashboard/catalog-write-gate";
 import {
   Card,
   CardContent,
@@ -32,10 +33,11 @@ import { safeExternalUrl } from "@/lib/utils";
 import type { PropertyWithIntelligence } from "@/types/domain";
 
 export function PropertiesCatalog({
-  initialProperties, startAdding=false,
+  initialProperties, startAdding=false, canEdit=false,
 }: {
   initialProperties: PropertyWithIntelligence[];
   startAdding?: boolean;
+  canEdit?: boolean;
 }) {
   const router = useRouter();
   const [properties, setProperties] = useState(initialProperties);
@@ -118,6 +120,7 @@ export function PropertiesCatalog({
 
   async function handleCreateProperty(e: React.FormEvent) {
     e.preventDefault();
+    if (canEdit !== true) return;
     setError(null);
     setSaving(true);
     try {
@@ -170,10 +173,20 @@ export function PropertiesCatalog({
         title="DFW Property Intelligence Catalog"
         description="Shared market database with floor plans, source attribution, private locator payout rules, and strict verification window tracking."
         actions={
-          <Button onClick={() => setShowAdd((v) => !v)}>
-            <Plus className="h-4 w-4" />
-            {showAdd ? "Close Form" : "Add Community"}
-          </Button>
+          canEdit === true ? (
+            <Button onClick={() => setShowAdd((v) => !v)}>
+              <Plus className="h-4 w-4" />
+              {showAdd ? "Close Form" : "Add Community"}
+            </Button>
+          ) : (
+            <div className="flex flex-col items-start gap-2 sm:max-w-sm">
+              <Button disabled>
+                <Plus className="h-4 w-4" />
+                Add Community
+              </Button>
+              <CatalogReadOnlyNote />
+            </div>
+          )
         }
       />
 
@@ -187,6 +200,8 @@ export function PropertiesCatalog({
           </CardHeader>
           <CardContent>
             <form onSubmit={handleCreateProperty} className="space-y-4">
+              {canEdit !== true ? <CatalogReadOnlyNote /> : null}
+              <CatalogWriteFields canEdit={canEdit} className="space-y-4">
               {error ? <StatusBanner variant="error">{error}</StatusBanner> : null}
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -349,6 +364,7 @@ export function PropertiesCatalog({
                   {saving ? "Saving..." : "Create Property Record"}
                 </Button>
               </div>
+              </CatalogWriteFields>
             </form>
           </CardContent>
         </Card>

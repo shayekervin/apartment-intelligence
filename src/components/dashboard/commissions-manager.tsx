@@ -13,6 +13,7 @@ import {
   Clock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CatalogAddDisabled } from "@/components/dashboard/catalog-write-gate";
 import {
   Card,
   CardContent,
@@ -69,6 +70,7 @@ export function CommissionsManager({
   clients,
   properties,
   profile,
+  canEdit = false,
 }: {
   initialCommissions: CommissionRecord[];
   origin?: Pick<
@@ -84,6 +86,7 @@ export function CommissionsManager({
   clients: ClientRecord[];
   properties: PropertyWithIntelligence[];
   profile: AgentProfile;
+  canEdit?: boolean;
 }) {
   const router = useRouter();
   const [commissions, setCommissions] = useState(initialCommissions);
@@ -291,13 +294,15 @@ export function CommissionsManager({
         title="Commissions"
 
         actions={
-          !properties.length ? (
+          !properties.length && canEdit === true ? (
             <a
               className="text-sm font-semibold text-brand-blue"
               href="/dashboard/properties?add=1"
             >
               Add community →
             </a>
+          ) : !properties.length ? (
+            <CatalogAddDisabled />
           ) : (
             <Button
               onClick={() =>
@@ -609,7 +614,9 @@ export function CommissionsManager({
           description={
             properties.length
               ? "Record signed leases to track payouts."
-              : "Add a community before logging a lease. Demo properties are excluded."
+              : canEdit === true
+                ? "Add a community before logging a lease. Demo properties are excluded."
+                : "A community is required before logging a lease. Demo properties are excluded."
           }
           action={
             !showForm && properties.length > 0 ? (
