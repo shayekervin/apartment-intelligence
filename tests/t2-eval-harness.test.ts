@@ -40,6 +40,7 @@ function buildCriteriaFromExpected(
     maximum_commute_minutes: expected.maximum_commute_minutes ?? null,
     budget_min: expected.budget_min ?? null,
     budget_max: expected.budget_max ?? null,
+    budget_basis: expected.budget_basis ?? "unknown",
     budget_soft: expected.budget_soft ?? null,
     bedroom_count: expected.bedroom_count ?? null,
     bathroom_count: expected.bathroom_count ?? null,
@@ -94,9 +95,9 @@ describe("T2 intake eval harness and messy-input fixtures", () => {
   });
 
   describe("fixtures/intake/ integrity", () => {
-    it("loads 40 valid, uniquely identified cases covering all required categories and edge cases", () => {
+    it("loads 41 valid, uniquely identified cases covering all required categories and edge cases", () => {
       const loaded = loadIntakeFixtures();
-      expect(loaded).toHaveLength(40);
+      expect(loaded).toHaveLength(41);
 
       const ids = new Set<string>();
       const categories = new Set<string>();
@@ -242,14 +243,14 @@ describe("T2 intake eval harness and messy-input fixtures", () => {
       });
 
       expect(result.skipped).toBe(false);
-      expect(result.summary.fallbackCount).toBe(40);
+      expect(result.summary.fallbackCount).toBe(41);
       expect(result.summary.hardScore).toBe(0);
       expect(result.summary.overallScore).toBe(0);
       expect(result.passedThreshold).toBe(false);
       expect(result.exitCode).toBe(1);
 
       const report = formatEvalReport(result);
-      expect(report).toContain("Fallbacks: 40");
+      expect(report).toContain("Fallbacks: 41");
       expect(report).toContain("FAIL");
     });
   });
@@ -372,7 +373,7 @@ describe("T2 intake eval harness and messy-input fixtures", () => {
 
       expect(result.summary.hardScore).toBe(1);
       expect(result.summary.overallScore).toBe(1);
-      expect(result.summary.exactCasePasses).toBe(40);
+      expect(result.summary.exactCasePasses).toBe(41);
       expect(result.passedThreshold).toBe(true);
       expect(result.exitCode).toBe(0);
       expect(result.resultsPath).not.toBeNull();
@@ -384,9 +385,9 @@ describe("T2 intake eval harness and messy-input fixtures", () => {
         perField: Array<{ field: string; passRate: number }>;
         cases: Array<{ id: string }>;
       };
-      expect(written.summary.totalCases).toBe(40);
+      expect(written.summary.totalCases).toBe(41);
       expect(written.summary.hardScore).toBe(1);
-      expect(written.cases).toHaveLength(40);
+      expect(written.cases).toHaveLength(41);
       expect(written.perField.every((row) => row.passRate === 1)).toBe(true);
 
       const report = formatEvalReport(result);
@@ -402,7 +403,7 @@ describe("T2 intake eval harness and messy-input fixtures", () => {
       );
       const resultsDir = makeTempDir("pai-t2-threshold-");
 
-      // Break bedroom_count on 10 of 40 cases -> ~96% hard overall? Let's break hard fields on 10 cases (~85% hard accuracy).
+      // Break bedroom_count on 10 of 41 cases -> ~96% hard overall? Let's break hard fields on 10 cases (~85% hard accuracy).
       const partialIds = new Set(
         loaded.slice(0, 10).map((entry) => entry.fixture.id)
       );

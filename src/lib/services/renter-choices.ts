@@ -1,6 +1,6 @@
 import { getAuthoritativeVerificationDate } from "@/lib/provenance";
 import type { MatchCounts } from "@/types/domain";
-import { computeStretchDelta } from "@/lib/config/budget";
+import { computeStretchDelta, effectiveMonthlyCost } from "@/lib/config/budget";
 import type {
   ApartmentMatchResult,
   ExtractedSearchCriteria,
@@ -37,7 +37,7 @@ export async function renterMatchesWithCounts(criteria: ExtractedSearchCriteria)
 // leaking to the browser as the underlying inventory model grows.
 export function renterChoice(
   m: ApartmentMatchResult,
-  criteria?: Pick<ExtractedSearchCriteria, "budget_max" | "budget_soft">,
+  criteria?: Pick<ExtractedSearchCriteria, "budget_max" | "budget_soft" | "budget_basis">,
 ) {
   const p = m.property;
   const planMins = m.matching_floor_plans
@@ -64,7 +64,7 @@ export function renterChoice(
       .map((f) => {
         const planDelta = criteria
           ? computeStretchDelta(
-              f.pricing_min,
+              effectiveMonthlyCost(p, f, criteria.budget_basis).comparison,
               criteria.budget_max,
               criteria.budget_soft,
             )

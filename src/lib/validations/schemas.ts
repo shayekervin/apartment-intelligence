@@ -191,6 +191,7 @@ export const verificationSourceSchema = z.enum([
 ]);
 
 const feeScheduleItemSchema = z.object({
+  required: z.boolean().optional(),
   label: z.string().trim().min(1).max(120),
   amount: z.number().min(0).max(50000),
   frequency: z.enum(["one_time", "monthly", "conditional"]),
@@ -233,6 +234,7 @@ export const extractedPreferencesSchema = z.object({
   maximum_commute_minutes: z.number().int().positive().max(180).nullable().default(null),
   budget_min: z.number().int().min(0).max(50000).nullable().default(null),
   budget_max: z.number().int().min(0).max(50000).nullable().default(null),
+  budget_basis: z.enum(["base_rent", "total_monthly", "unknown"]).default("unknown"),
   budget_soft: z.number().min(0).max(50000 + SOFT_BUDGET_CAP).nullable().default(null),
   bedroom_count: z.number().min(0).max(10).nullable().default(null),
   bathroom_count: z.number().min(0).max(10).nullable().default(null),

@@ -1,3 +1,4 @@
+import { effectiveMonthlyCost } from "@/lib/config/budget";
 import {
   extractCriteriaRecordFields,
   extractPropertyRecordFields,
@@ -229,6 +230,27 @@ export function buildPropertyCaveats(
     }
   };
 
+  const { rent: relevantMinRent, sourceField: rentSourceField } = getRelevantMinRent(
+    property,
+    candidatePlans
+  );
+  const { total, conditional, comparison } = effectiveMonthlyCost(
+    property, { pricing_min: relevantMinRent }, criteria?.budget_basis
+  );
+  if (criteria?.budget_max != null && total != null && total > criteria.budget_max &&
+      (criteria.budget_basis ?? "unknown") === "unknown") {
+    push(
+      `All-in ${formatGroundedValue(total, authDate, undefined, "/mo")} exceeds budget with required fees`,
+      "floor_plans.pricing_min + properties.fee_schedule"
+    );
+  }
+  if (conditional.length) {
+    push(
+      `Conditional fees excluded from monthly cost — confirm ${conditional.join(", ").slice(0, 400)} with leasing`,
+      "properties.fee_schedule"
+    );
+  }
+
   // 1. Stale or missing latest VERIFIED source's last_checked_at
   if (authDate === null) {
     push(
@@ -322,10 +344,6 @@ export function buildPropertyCaveats(
   }
 
   // 5. Missing base rent
-  const { rent: relevantMinRent, sourceField: rentSourceField } = getRelevantMinRent(
-    property,
-    candidatePlans
-  );
   if (relevantMinRent === null) {
     push(
       "Base rent is not recorded — request a live quote from leasing",
@@ -338,11 +356,11 @@ export function buildPropertyCaveats(
     const effectiveBudgetCap = criteria.budget_soft ?? criteria.budget_max ?? null;
     if (
       effectiveBudgetCap !== null &&
-      relevantMinRent !== null &&
-      relevantMinRent > effectiveBudgetCap
+      comparison !== null &&
+      comparison > effectiveBudgetCap
     ) {
       push(
-        `Starting rate (${formatGroundedValue(relevantMinRent, authDate)}) exceeds ${formatGroundedValue(
+        `${criteria.budget_basis === "total_monthly" ? "Total monthly cost" : "Starting rate"} (${formatGroundedValue(comparison, authDate)}) exceeds ${formatGroundedValue(
           effectiveBudgetCap
         )} cap`,
         rentSourceField
@@ -526,6 +544,10 @@ function evaluateCriterionResults(
       property,
       candidatePlans
     );
+    const { comparison: price } = effectiveMonthlyCost(
+      property, { pricing_min: relevantMinRent }, criteria.budget_basis
+    );
+    const allIn = criteria.budget_basis === "total_monthly";
     const requiredText =
       criteria.budget_soft != null && criteria.budget_max != null
         ? `<= ${formatGroundedValue(criteria.budget_soft)} (target ${formatGroundedValue(
@@ -536,11 +558,11 @@ function evaluateCriterionResults(
       field: "budget",
       required: requiredText,
       actual:
-        relevantMinRent !== null
-          ? formatGroundedValue(relevantMinRent, authDate)
-          : "Not recorded",
-      pass: relevantMinRent !== null && relevantMinRent <= effectiveBudgetCap,
-      source_field: sourceField,
+        price !== null
+          ? `${formatGroundedValue(price, authDate)} ${allIn ? "all-in" : "base rent"}`
+          : relevantMinRent == null ? "Not recorded" : "Monthly fees not recorded",
+      pass: price !== null && price <= effectiveBudgetCap,
+      source_field: allIn ? "floor_plans.pricing_min + properties.fee_schedule" : sourceField,
     });
   }
 

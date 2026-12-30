@@ -401,6 +401,7 @@ function normalizeRenterPreferencesRow(
       : {};
   return {
     ...row,
+    budget_basis: row.budget_basis ?? "unknown",
     budget_soft: budgetSoft,
     move_in_month:
       row.move_in_month !== null && row.move_in_month !== undefined
@@ -981,6 +982,7 @@ export async function upsertRenterPreferences(
           maximum_commute_minutes: criteria.maximum_commute_minutes,
           budget_min: criteria.budget_min,
           budget_max: criteria.budget_max,
+          budget_basis: criteria.budget_basis ?? "unknown",
           budget_soft: criteria.budget_soft ?? null,
           bedroom_count: criteria.bedroom_count,
           bathroom_count: criteria.bathroom_count,
@@ -1044,10 +1046,10 @@ export async function upsertRenterPreferences(
          budget_soft, bedroom_count, bathroom_count, amenities, pet_requirements,
          pets_required, parking_requirements, parking_required,
          lifestyle_preferences, move_in_date, move_in_month, move_in_year,
-         move_in_flexible, additional_requirements, field_provenance
+         move_in_flexible, additional_requirements, field_provenance, budget_basis
        ) VALUES (
          $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::public.pets_required,
-         $15,$16,$17,$18,$19,$20,$21,$22,$23::jsonb
+         $15,$16,$17,$18,$19,$20,$21,$22,$23::jsonb,$24
        )
        ON CONFLICT (client_id) DO UPDATE SET
          preferred_cities = EXCLUDED.preferred_cities,
@@ -1056,6 +1058,7 @@ export async function upsertRenterPreferences(
          maximum_commute_minutes = EXCLUDED.maximum_commute_minutes,
          budget_min = EXCLUDED.budget_min,
          budget_max = EXCLUDED.budget_max,
+         budget_basis = EXCLUDED.budget_basis,
          budget_soft = EXCLUDED.budget_soft,
          bedroom_count = EXCLUDED.bedroom_count,
          bathroom_count = EXCLUDED.bathroom_count,
@@ -1096,6 +1099,7 @@ export async function upsertRenterPreferences(
         criteria.move_in_flexible ?? false,
         criteria.additional_requirements,
         JSON.stringify(criteria.field_provenance ?? {}),
+        criteria.budget_basis ?? "unknown",
       ]
     );
 
@@ -1203,7 +1207,7 @@ export async function addInteractionRecord(
 
 const leadListColumns = "id, agent_id, client_id, source, status, consent_status, created_at, shortlist_names";
 const leadClientColumns = "full_name, email, phone, move_in_date, budget_min, budget_max, preferred_locations, bedroom_count, bathroom_count";
-const leadPreferenceColumns = "preferred_cities, preferred_neighborhoods, budget_min, budget_max, budget_soft, bedroom_count, bathroom_count, move_in_date, move_in_month, move_in_year, move_in_flexible, commute_destination, maximum_commute_minutes, amenities, pet_requirements, pets_required, parking_requirements, parking_required, additional_requirements";
+const leadPreferenceColumns = "preferred_cities, preferred_neighborhoods, budget_min, budget_max, budget_soft, budget_basis, bedroom_count, bathroom_count, move_in_date, move_in_month, move_in_year, move_in_flexible, commute_destination, maximum_commute_minutes, amenities, pet_requirements, pets_required, parking_requirements, parking_required, additional_requirements";
 
 type LeadListTourRow = {
   status: string;

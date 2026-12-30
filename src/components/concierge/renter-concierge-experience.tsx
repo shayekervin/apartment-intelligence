@@ -70,6 +70,7 @@ const emptyCriteria: ExtractedSearchCriteria = {
   maximum_commute_minutes: null,
   budget_min: null,
   budget_max: null,
+  budget_basis: "unknown",
   budget_soft: null,
   bedroom_count: null,
   bathroom_count: null,

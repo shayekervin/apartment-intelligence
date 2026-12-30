@@ -1,3 +1,5 @@
+import type { BudgetBasis, PropertyWithIntelligence, FloorPlanRecord } from "@/types/domain";
+
 /**
  * Soft budget configuration and pure calculation helpers.
  *
@@ -68,4 +70,40 @@ export function defaultShowStretch(
   budgetSoft: number | null | undefined
 ): boolean {
   return budgetSoft !== null && budgetSoft !== undefined;
+}
+
+/** Legacy monthly entries are required unless explicitly marked optional.
+ * Scalar charges lack requirement flags. Pet and parking charges depend on
+ * the renter, while trash and amenity charges are recurring property fees.
+ */
+export function effectiveMonthlyCost(
+  property: Pick<PropertyWithIntelligence, "fee_schedule">,
+  plan: Pick<FloorPlanRecord, "pricing_min">,
+  basis: BudgetBasis = "unknown"
+) {
+  const schedule = property.fee_schedule;
+  const rent = plan.pricing_min;
+  const conditional: string[] = [];
+  let required = 0;
+  if (schedule != null) {
+    required = (schedule.trash_fee ?? 0) + (schedule.amenity_fee ?? 0);
+    if (schedule.pet_rent) conditional.push("pet rent");
+    if (schedule.parking_fee) conditional.push("parking");
+    for (const fee of schedule.other_fees ?? []) {
+      if (fee.frequency === "conditional" ||
+          (fee.frequency === "monthly" && fee.required === false)) {
+        conditional.push(fee.label);
+      } else if (fee.frequency === "monthly") {
+        required += fee.amount;
+      }
+    }
+  }
+  const total = schedule == null || rent == null
+    ? null
+    : Math.round((rent + required) * 100) / 100;
+  return {
+    total,
+    conditional,
+    comparison: basis === "total_monthly" ? total : rent,
+  };
 }

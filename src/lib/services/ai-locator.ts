@@ -29,6 +29,7 @@ import {
 } from "@/lib/validations/schemas";
 import {
   computeSoftBudget,
+  effectiveMonthlyCost,
   SOFT_BUDGET_INFERRED_CONFIDENCE,
 } from "@/lib/config/budget";
 import {
@@ -780,6 +781,10 @@ export function normalizeAndMergeCriteria(
       })() ??
       existing?.budget_max ??
       null,
+    budget_basis:
+      r.budget_basis === "base_rent" || r.budget_basis === "total_monthly"
+        ? r.budget_basis
+        : existing?.budget_basis ?? "unknown",
     budget_soft:
       (rawBudgetSoft !== null && rawBudgetSoft >= 0 ? rawBudgetSoft : null) ??
       existing?.budget_soft ??
@@ -968,6 +973,19 @@ function deterministicExtractPreferences(
   let budgetMin = existing?.budget_min ?? null;
   let budgetMax = existing?.budget_max ?? null;
   let budgetSoft = existing?.budget_soft ?? null;
+
+  let budgetBasis = existing?.budget_basis ?? "unknown";
+  const basisPhrase = Array.from(text.matchAll(
+    /\b(?:(?:including|with|plus|before)\s+(?:required\s+)?(?:monthly\s+)?fees|all[- ]in|total\s+monthly|rent\s+only|base\s+rent)\b/gi
+  )).at(-1)?.[0];
+  if (basisPhrase) {
+    budgetBasis = /^(?:rent|base|before)/i.test(basisPhrase) ? "base_rent" : "total_monthly";
+    setProvenance(provenance, "budget_basis", {
+      source_span: basisPhrase,
+      confidence: 1,
+      method: "literal",
+    });
+  }
 
   const detectedBudget = detectBudgetLanguage(text);
   if (detectedBudget) {
@@ -1471,6 +1489,7 @@ function deterministicExtractPreferences(
     budget_min: budgetMin,
     budget_max: budgetMax,
     budget_soft: budgetSoft,
+    budget_basis: budgetBasis,
     bedroom_count: bedroomCount,
     bathroom_count: bathroomCount,
     amenities: deduplicateAmenities(undefined, Array.from(amenities)),
@@ -1523,12 +1542,13 @@ export async function extractRenterPreferences(
         {
           role: "system",
           content: `You extract structured Dallas–Fort Worth apartment search preferences into strict JSON matching these keys:
-preferred_cities (string[]), preferred_neighborhoods (string[]), commute_destination (string|null), maximum_commute_minutes (int|null), budget_min (int|null), budget_max (int|null), budget_soft (number|null), bedroom_count (number|null; 0 for studio), bathroom_count (number|null), amenities (string[]), pet_requirements (string|null), pets_required ("none"|"dog"|"cat"|"other"|"unknown"), parking_requirements (string|null), parking_required (boolean|null), lifestyle_preferences (string|null), move_in_date (string|null), move_in_month (int 1-12|null), move_in_year (int|null), move_in_flexible (boolean), additional_requirements (string|null), field_provenance (object keyed by field name with {source_span: string|null, confidence: 0..1, method: "literal"|"inferred"|"default"}).
+preferred_cities (string[]), preferred_neighborhoods (string[]), commute_destination (string|null), maximum_commute_minutes (int|null), budget_min (int|null), budget_max (int|null), budget_soft (number|null), budget_basis ("base_rent"|"total_monthly"|"unknown"), bedroom_count (number|null; 0 for studio), bathroom_count (number|null), amenities (string[]), pet_requirements (string|null), pets_required ("none"|"dog"|"cat"|"other"|"unknown"), parking_requirements (string|null), parking_required (boolean|null), lifestyle_preferences (string|null), move_in_date (string|null), move_in_month (int 1-12|null), move_in_year (int|null), move_in_flexible (boolean), additional_requirements (string|null), field_provenance (object keyed by field name with {source_span: string|null, confidence: 0..1, method: "literal"|"inferred"|"default"}).
 Rules:
 - Interpret short contextual replies (like "no", "yes", "1", "flexible") against the immediately preceding assistant question in recent_history (for example, "no" after a pets question -> pet_requirements: "No pets", pets_required: "none").
 - Keep move_in_date as the free-text phrasing while extracting move_in_month, move_in_year, and move_in_flexible where stated.
 - Preserve all already-confirmed values from existing_criteria unless the renter explicitly updates them.
 - Always return JSON arrays ([] when empty, never null) for preferred_cities, preferred_neighborhoods, and amenities, and plain numbers (not currency strings) for numeric fields.
+- Set budget_basis to total_monthly for "including fees", "including required fees", "all-in", "with fees", "plus fees", or "total monthly". Use base_rent for "rent only", "base rent", or "before fees". Otherwise preserve an explicit previous basis or use unknown. Cite the exact phrase in field_provenance.budget_basis.
 - Never expand budget_soft on firm budget language ("max", "under", "up to", "can't go over", "ceiling", or bare numbers); soft language only is expanded server-side.
 - Return compact single-line JSON (no pretty-printing) and include field_provenance entries ONLY for fields explicitly stated or updated in renter_message.
 - Use null (never 0) for omitted numeric fields: set bedroom_count to 0 ONLY when "studio" or "0 bed" is explicitly stated, set budget_min ONLY when an explicit range or minimum rent is stated, and set pets_required to "unknown" when pets are not mentioned in renter_message or existing_criteria.
@@ -1865,8 +1885,13 @@ Rules:
       }
     }
 
+    // An explicit basis in the renter's message takes precedence over model guesses.
+    const basisEvidence = baseline.field_provenance?.budget_basis;
+    if (basisEvidence) guardProvenance.budget_basis = basisEvidence;
+    else delete guardProvenance.budget_basis;
     const guarded = extractedPreferencesSchema.parse({
       ...merged,
+      budget_basis: baseline.budget_basis,
       budget_min: guardedBudgetMin,
       budget_soft: guardedBudgetSoft,
       move_in_month: guardedMoveInMonth,
@@ -2005,15 +2030,20 @@ export async function searchProperties(
       f.availability_status === "AVAILABLE" && f.pricing_min != null &&
       (criteria.bedroom_count == null || f.bedrooms === criteria.bedroom_count) &&
       (criteria.bathroom_count == null || f.bathrooms >= criteria.bathroom_count));
+    const cost = (plan: (typeof eligiblePlans)[number]) =>
+      effectiveMonthlyCost(p, plan, criteria.budget_basis).comparison;
     const inRequestedCity = !criteria.preferred_cities.length || criteria.preferred_cities.some(c => c.trim().toLowerCase() === p.city.toLowerCase());
     if (options?.counts && eligiblePlans.length && inRequestedCity && (demo || p.effective_verification_status === "VERIFIED")) {
       options.counts.evaluated_count++;
-      if (criteria.budget_max != null && eligiblePlans.some(f => f.pricing_min! <= criteria.budget_max!)) options.counts.in_budget_count++;
+      if (criteria.budget_max != null && eligiblePlans.some(f => (cost(f) ?? Infinity) <= criteria.budget_max!)) options.counts.in_budget_count++;
     }
     if (demo) return [p];
     // Keep cost, layout and availability on the same checked floor plan.
     const effectiveBudgetCap = criteria.budget_soft ?? criteria.budget_max;
-    const plans = eligiblePlans.filter(f => effectiveBudgetCap == null || f.pricing_min! <= effectiveBudgetCap);
+    // Missing fees leave the total unconfirmed. Base rent is still a lower bound.
+    const plans = eligiblePlans.filter(f =>
+      effectiveBudgetCap == null || (cost(f) ?? f.pricing_min!) <= effectiveBudgetCap
+    );
     if(!plans.length || p.effective_verification_status!=="VERIFIED") return [];
     return [{...p,floor_plans:plans,min_rent:Math.min(...plans.map(f=>f.pricing_min!)),
       max_rent:Math.max(...plans.map(f=>f.pricing_max??f.pricing_min!)),
@@ -2970,12 +3000,16 @@ export async function executeAndPersistAgentSearch(
         ([, v]) => v !== undefined
       )
     ),
+    // The form sends its previous basis even when the conversation just changed it.
+    budget_basis: extracted.preferences.budget_basis,
     ...(locatorOverrodeBudgetMax ? { budget_soft: null } : {}),
   });
 
   const normalizedProvenance: CriteriaFieldProvenance = {
     ...(baseMerged.field_provenance ?? {}),
   };
+  const basisEvidence = extracted.preferences.field_provenance?.budget_basis;
+  if (basisEvidence) normalizedProvenance.budget_basis = basisEvidence;
   let normalizedMoveInMonth = baseMerged.move_in_month;
   let normalizedMoveInYear = baseMerged.move_in_year;
   let normalizedMoveInFlexible = baseMerged.move_in_flexible;
