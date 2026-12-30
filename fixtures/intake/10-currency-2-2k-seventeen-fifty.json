@@ -1,0 +1,17 @@
+{
+  "id": "10-currency-2-2k-seventeen-fifty",
+  "utterance": "2br in Frisco, 2.2k/mo ceiling, move in March 2027, two dogs, need covered parking",
+  "expected": {
+    "budget_max": 2200,
+    "budget_soft": null,
+    "bedroom_count": 2,
+    "move_in_month": 3,
+    "move_in_year": 2027,
+    "pets_required": "dog",
+    "preferred_cities": [
+      "Frisco"
+    ],
+    "parking_required": true
+  },
+  "notes": "Category: currency-words. Shorthand '2.2k/mo' with firm 'ceiling' language and covered parking."
+}

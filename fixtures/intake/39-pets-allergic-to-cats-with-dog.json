@@ -1,0 +1,16 @@
+{
+  "id": "39-pets-allergic-to-cats-with-dog",
+  "utterance": "1br in Frisco around $1,700 for July 2027. Allergic to cats, but bringing my 45 lb golden retriever.",
+  "expected": {
+    "budget_max": 1700,
+    "budget_soft": 1875,
+    "bedroom_count": 1,
+    "move_in_month": 7,
+    "move_in_year": 2027,
+    "pets_required": "dog",
+    "preferred_cities": [
+      "Frisco"
+    ]
+  },
+  "notes": "Category: pet-phrasing. 'Allergic to cats' paired with a dog must classify pets_required as 'dog', not 'cat'."
+}

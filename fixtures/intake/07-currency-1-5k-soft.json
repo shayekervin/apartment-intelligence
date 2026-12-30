@@ -1,0 +1,21 @@
+{
+  "id": "07-currency-1-5k-soft",
+  "utterance": "Looking for a studio in Deep Ellum Dallas around 1.5k, early July 2027, 1 indoor cat",
+  "expected": {
+    "budget_min": null,
+    "budget_max": 1500,
+    "budget_soft": 1650,
+    "bedroom_count": 0,
+    "move_in_month": 7,
+    "move_in_year": 2027,
+    "move_in_flexible": true,
+    "pets_required": "cat",
+    "preferred_cities": [
+      "Dallas"
+    ],
+    "preferred_neighborhoods": [
+      "Deep Ellum"
+    ]
+  },
+  "notes": "Category: currency-words. Shorthand '1.5k' with soft 'around' hedge and flexible move qualifier."
+}

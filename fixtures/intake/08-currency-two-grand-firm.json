@@ -1,0 +1,17 @@
+{
+  "id": "08-currency-two-grand-firm",
+  "utterance": "2 bed 2 bath in Plano, can't go over two grand, moving April 2027, bringing my dog",
+  "expected": {
+    "budget_max": 2000,
+    "budget_soft": null,
+    "bedroom_count": 2,
+    "bathroom_count": 2,
+    "move_in_month": 4,
+    "move_in_year": 2027,
+    "pets_required": "dog",
+    "preferred_cities": [
+      "Plano"
+    ]
+  },
+  "notes": "Category: currency-words. Spoken phrase 'two grand' with firm 'can't go over' ceiling."
+}

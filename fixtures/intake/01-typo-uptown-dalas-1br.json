@@ -1,0 +1,20 @@
+{
+  "id": "01-typo-uptown-dalas-1br",
+  "utterance": "Lookign for a 1 bderoom in Uptwon Dalas under $1,650, movng May 2027, no petz",
+  "expected": {
+    "budget_max": 1650,
+    "budget_soft": null,
+    "bedroom_count": 1,
+    "move_in_month": 5,
+    "move_in_year": 2027,
+    "move_in_flexible": false,
+    "pets_required": "none",
+    "preferred_cities": [
+      "Dallas"
+    ],
+    "preferred_neighborhoods": [
+      "Uptown"
+    ]
+  },
+  "notes": "Category: typos. Misspelled city, neighborhood, bedroom, move verb, and pets with firm budget cap."
+}

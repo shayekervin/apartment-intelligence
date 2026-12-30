@@ -1,0 +1,16 @@
+{
+  "id": "29-non-english-spanglish-perro",
+  "utterance": "Hola! 2 recamaras in Plano around $2,000, moving July 2027, tengo un perro chico",
+  "expected": {
+    "budget_max": 2000,
+    "budget_soft": 2200,
+    "bedroom_count": 2,
+    "move_in_month": 7,
+    "move_in_year": 2027,
+    "pets_required": "dog",
+    "preferred_cities": [
+      "Plano"
+    ]
+  },
+  "notes": "Category: non-english-fragments. Spanglish '2 recamaras' and 'tengo un perro chico' with soft budget."
+}

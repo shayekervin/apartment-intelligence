@@ -1,0 +1,16 @@
+{
+  "id": "18-contradiction-move-in-april-to-june",
+  "utterance": "Studio in Dallas up to $1,450, moving April 2027 — sorry, just checked my lease and it ends June 2027 instead. I have a cat.",
+  "expected": {
+    "budget_max": 1450,
+    "budget_soft": null,
+    "bedroom_count": 0,
+    "move_in_month": 6,
+    "move_in_year": 2027,
+    "pets_required": "cat",
+    "preferred_cities": [
+      "Dallas"
+    ]
+  },
+  "notes": "Category: contradictions. Move-in month corrected mid-message from April 2027 to June 2027."
+}

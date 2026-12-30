@@ -1,0 +1,37 @@
+{
+  "id": "20-midthread-firm-lowered-to-soft",
+  "utterance": "Wait, let's bring the rent down to around $1,700 instead.",
+  "existing_criteria": {
+    "preferred_cities": [
+      "Plano"
+    ],
+    "bedroom_count": 2,
+    "budget_max": 2200,
+    "budget_soft": null,
+    "move_in_month": 8,
+    "move_in_year": 2027,
+    "pets_required": "dog"
+  },
+  "history": [
+    {
+      "role": "renter",
+      "content": "2br in Plano max $2,200, moving August 2027 with my dog."
+    },
+    {
+      "role": "assistant",
+      "content": "Saved your 2br Plano criteria at $2,200 max for August 2027 with a dog."
+    }
+  ],
+  "expected": {
+    "budget_max": 1700,
+    "budget_soft": 1875,
+    "bedroom_count": 2,
+    "move_in_month": 8,
+    "move_in_year": 2027,
+    "pets_required": "dog",
+    "preferred_cities": [
+      "Plano"
+    ]
+  },
+  "notes": "Category: mid-thread-budget-change. Prior firm cap ($2,200) lowered to soft target ($1,700 -> soft $1,875)."
+}

@@ -1,0 +1,18 @@
+{
+  "id": "32-budget-firm-cant-go-over",
+  "utterance": "1br in Dallas, can't go over $1,600, moving 2027-05-01, no pets",
+  "expected": {
+    "budget_min": null,
+    "budget_max": 1600,
+    "budget_soft": null,
+    "bedroom_count": 1,
+    "move_in_month": 5,
+    "move_in_year": 2027,
+    "move_in_flexible": false,
+    "pets_required": "none",
+    "preferred_cities": [
+      "Dallas"
+    ]
+  },
+  "notes": "Category: firm-vs-soft-budget. Firm 'can't go over' phrasing with ISO move-in date never expands budget_soft."
+}

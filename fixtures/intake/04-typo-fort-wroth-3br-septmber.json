@@ -1,0 +1,20 @@
+{
+  "id": "04-typo-fort-wroth-3br-septmber",
+  "utterance": "3 bedrom 2 bth in Fort Wroth up to $2,400, Septmber 2027, no pets, in unit wsher dryer",
+  "expected": {
+    "budget_max": 2400,
+    "budget_soft": null,
+    "bedroom_count": 3,
+    "bathroom_count": 2,
+    "move_in_month": 9,
+    "move_in_year": 2027,
+    "pets_required": "none",
+    "preferred_cities": [
+      "Fort Worth"
+    ],
+    "amenities": [
+      "In-Unit Washer/Dryer"
+    ]
+  },
+  "notes": "Category: typos. Misspelled bedroom, bath, city, month, and washer/dryer amenity with firm budget."
+}

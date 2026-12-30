@@ -1,0 +1,16 @@
+{
+  "id": "28-non-english-spanish-sin-mascotas",
+  "utterance": "Busco un 1br en Dallas, max $1,500, mudanza May 2027, sin mascotas",
+  "expected": {
+    "budget_max": 1500,
+    "budget_soft": null,
+    "bedroom_count": 1,
+    "move_in_month": 5,
+    "move_in_year": 2027,
+    "pets_required": "none",
+    "preferred_cities": [
+      "Dallas"
+    ]
+  },
+  "notes": "Category: non-english-fragments. Spanish framing and 'sin mascotas' -> pets_required: 'none'."
+}

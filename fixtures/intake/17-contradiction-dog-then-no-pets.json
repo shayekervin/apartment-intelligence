@@ -1,0 +1,16 @@
+{
+  "id": "17-contradiction-dog-then-no-pets",
+  "utterance": "2br in Irving under $1,950 for September 2027. Was thinking about getting a dog after I move, actually no pets for now.",
+  "expected": {
+    "budget_max": 1950,
+    "budget_soft": null,
+    "bedroom_count": 2,
+    "move_in_month": 9,
+    "move_in_year": 2027,
+    "pets_required": "none",
+    "preferred_cities": [
+      "Irving"
+    ]
+  },
+  "notes": "Category: contradictions. Hypothetical dog retracted in favor of 'no pets for now'."
+}

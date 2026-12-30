@@ -1,0 +1,16 @@
+{
+  "id": "16-contradiction-soft-then-firm-budget",
+  "utterance": "1br in Plano, budget is around $1,700 — wait no, I really can't go over $1,500 max. Moving May 2027, no pets.",
+  "expected": {
+    "budget_max": 1500,
+    "budget_soft": null,
+    "bedroom_count": 1,
+    "move_in_month": 5,
+    "move_in_year": 2027,
+    "pets_required": "none",
+    "preferred_cities": [
+      "Plano"
+    ]
+  },
+  "notes": "Category: contradictions. Soft budget retracted in favor of a lower firm cap; budget_soft must remain null."
+}

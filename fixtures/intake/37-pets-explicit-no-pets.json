@@ -1,0 +1,19 @@
+{
+  "id": "37-pets-explicit-no-pets",
+  "utterance": "1br in Victory Park Dallas under $1,850, moving May 2027, no pets",
+  "expected": {
+    "budget_max": 1850,
+    "budget_soft": null,
+    "bedroom_count": 1,
+    "move_in_month": 5,
+    "move_in_year": 2027,
+    "pets_required": "none",
+    "preferred_cities": [
+      "Dallas"
+    ],
+    "preferred_neighborhoods": [
+      "Victory Park"
+    ]
+  },
+  "notes": "Category: pet-phrasing. Explicit 'no pets' phrasing maps to pets_required: 'none'."
+}

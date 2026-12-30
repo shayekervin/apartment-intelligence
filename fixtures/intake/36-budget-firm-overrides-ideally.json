@@ -1,0 +1,18 @@
+{
+  "id": "36-budget-firm-overrides-ideally",
+  "utterance": "1br in Grapevine, ideally under $1,500, moving mid-March, no pets",
+  "reference_date": "2026-12-15T18:00:00Z",
+  "expected": {
+    "budget_max": 1500,
+    "budget_soft": null,
+    "bedroom_count": 1,
+    "move_in_month": 3,
+    "move_in_year": 2027,
+    "move_in_flexible": true,
+    "pets_required": "none",
+    "preferred_cities": [
+      "Grapevine"
+    ]
+  },
+  "notes": "Category: firm-vs-soft-budget. Firm 'under' overrides soft 'ideally' so budget_soft stays null; 'mid-March' infers 2027."
+}

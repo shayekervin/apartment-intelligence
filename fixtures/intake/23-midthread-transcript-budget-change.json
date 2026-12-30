@@ -1,0 +1,16 @@
+{
+  "id": "23-midthread-transcript-budget-change",
+  "utterance": "Renter: Looking for a 1BR in Dallas under $1,500 for October 2027, no pets.\nAssistant: Got it, I can search 1BRs in Dallas under $1,500.\nRenter: Actually I got a raise so my max is $1,900 now.",
+  "expected": {
+    "budget_max": 1900,
+    "budget_soft": null,
+    "bedroom_count": 1,
+    "move_in_month": 10,
+    "move_in_year": 2027,
+    "pets_required": "none",
+    "preferred_cities": [
+      "Dallas"
+    ]
+  },
+  "notes": "Category: mid-thread-budget-change. Single pasted multi-turn transcript where later renter turn updates max from $1,500 to $1,900."
+}

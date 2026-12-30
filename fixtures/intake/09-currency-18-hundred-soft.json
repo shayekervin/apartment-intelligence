@@ -1,0 +1,19 @@
+{
+  "id": "09-currency-18-hundred-soft",
+  "utterance": "Want a 1 bedroom in Las Colinas Irving, roughly 18 hundred a month, moving October 2027, no pets",
+  "expected": {
+    "budget_max": 1800,
+    "budget_soft": 2000,
+    "bedroom_count": 1,
+    "move_in_month": 10,
+    "move_in_year": 2027,
+    "pets_required": "none",
+    "preferred_cities": [
+      "Irving"
+    ],
+    "preferred_neighborhoods": [
+      "Las Colinas"
+    ]
+  },
+  "notes": "Category: currency-words. Spoken phrase '18 hundred' with soft 'roughly' hedge (1800*1.1=1980 -> $2,000)."
+}

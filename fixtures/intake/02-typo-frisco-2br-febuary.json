@@ -1,0 +1,16 @@
+{
+  "id": "02-typo-frisco-2br-febuary",
+  "utterance": "Need a 2 bedrrom in Frciso around $2,000 for Febuary 2027, we have 1 small dogg",
+  "expected": {
+    "budget_max": 2000,
+    "budget_soft": 2200,
+    "bedroom_count": 2,
+    "move_in_month": 2,
+    "move_in_year": 2027,
+    "pets_required": "dog",
+    "preferred_cities": [
+      "Frisco"
+    ]
+  },
+  "notes": "Category: typos. Misspelled bedroom, city, month, and dog with soft budget ('around $2,000')."
+}
