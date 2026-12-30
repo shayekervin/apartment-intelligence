@@ -20,6 +20,8 @@ import { registerAgentAccount } from "@/lib/auth/service";
 import { getPgDatabase, resetPgDatabaseForTests } from "@/lib/db";
 import { lintFairHousingProse } from "@/lib/fair-housing-lint";
 import {
+  UNCONFIRMED_TIER_MAX_AGE_DAYS,
+  VERIFIED_TIER_MAX_AGE_DAYS,
   emptyMatchCounts,
   formatMatchDenominator,
   hasGroundedProse,
@@ -769,5 +771,110 @@ describe("Tiered inventory matching (verified vs. unconfirmed)", () => {
       />
     );
     expect(emptyConciergeHtml).toContain("No matching homes yet");
+
+    const verifiedOnlyCounts: MatchCounts = {
+      verified_evaluated_count: 5,
+      verified_in_budget_count: 2,
+      unconfirmed_evaluated_count: 0,
+      unconfirmed_in_budget_count: 0,
+      evaluated_count: 5,
+      in_budget_count: 2,
+    };
+    expect(formatMatchDenominator(verifiedOnlyCounts)).toBe(
+      "2 of 5 verified in your budget"
+    );
+    expect(formatMatchDenominator(verifiedOnlyCounts)).not.toContain("unconfirmed");
+
+    const verifiedOnlyConciergeHtml = renderToStaticMarkup(
+      <RenterConciergeExperience
+        agent={publicAgent}
+        initialSession={{
+          criteria: baseCriteria,
+          matches: [vChoice],
+          matchCounts: verifiedOnlyCounts,
+          shortlistIds: [],
+          showStretch: false,
+          step: 1,
+          resumeToken: "tok",
+          resumeExpiresAt: "2027-01-06T12:00:00.000Z",
+        }}
+      />
+    );
+    expect(verifiedOnlyConciergeHtml).toContain("2 of 5 verified in your budget");
+  });
+
+  it("caps authoritative verification age at 30 days and rejects null match_tier in renterChoice", async () => {
+    expect(VERIFIED_TIER_MAX_AGE_DAYS).toBe(7);
+    expect(UNCONFIRMED_TIER_MAX_AGE_DAYS).toBe(30);
+
+    const base = demoProperties.find((p) => p.slug === "mckinney-trail-lofts-demo")!;
+    const addison = demoProperties.find((p) => p.slug === "addison-circle-parkside-demo")!;
+    const daysAgo = (days: number) =>
+      new Date(FIXED_NOW.getTime() - days * 86_400_000).toISOString();
+
+    const verified7d = cloneProperty(base, {
+      id: "90000000-0000-4000-8000-000000000007",
+      property_name: "Verified 7d Boundary",
+      status: "VERIFIED",
+      checkedAt: daysAgo(7),
+      rent: 1450,
+    });
+    const verified8d = cloneProperty(base, {
+      id: "90000000-0000-4000-8000-000000000008",
+      property_name: "Verified 8d Boundary",
+      status: "VERIFIED",
+      checkedAt: daysAgo(8),
+      rent: 1450,
+    });
+    const verified30d = cloneProperty(base, {
+      id: "90000000-0000-4000-8000-000000000030",
+      property_name: "Verified 30d Boundary",
+      status: "VERIFIED",
+      checkedAt: daysAgo(30),
+      rent: 1450,
+    });
+    const verified31d = cloneProperty(base, {
+      id: "90000000-0000-4000-8000-000000000031",
+      property_name: "Verified 31d Expired",
+      status: "VERIFIED",
+      checkedAt: OUTDATED_31D,
+      rent: 1450,
+    });
+
+    expect(classifyMatchTier(verified7d, FIXED_NOW)).toBe("verified");
+    expect(classifyMatchTier(verified8d, FIXED_NOW)).toBe("unconfirmed");
+    expect(classifyMatchTier(verified30d, FIXED_NOW)).toBe("unconfirmed");
+    expect(classifyMatchTier(verified31d, FIXED_NOW)).toBeNull();
+
+    const admitted = await matchApartments(
+      baseCriteria,
+      [verified7d, verified8d, verified30d, verified31d],
+      { now: FIXED_NOW }
+    );
+    expect(admitted.matches.map((m) => m.property_id)).toEqual([
+      verified7d.id,
+      verified8d.id,
+      verified30d.id,
+    ]);
+
+    const [expiredMatch] = evaluateDeterministicMatches(
+      baseCriteria,
+      [verified31d],
+      { now: FIXED_NOW }
+    );
+    expect(expiredMatch.match_tier).toBeNull();
+    expect(() => renterChoice(expiredMatch, baseCriteria)).toThrow(
+      /match_tier/
+    );
+
+    const [outdatedMatch] = evaluateDeterministicMatches(
+      baseCriteria,
+      [addison],
+      { now: FIXED_NOW }
+    );
+    expect(outdatedMatch.match_tier).toBeNull();
+    expect(() => renterChoice(outdatedMatch, baseCriteria)).toThrow(
+      /match_tier/
+    );
   });
 });

@@ -8,7 +8,7 @@ import type {
   ApartmentMatchResult,
   ExtractedSearchCriteria,
 } from "@/types/domain";
-import { classifyMatchTier, evaluateDeterministicMatches } from "./matching";
+import { evaluateDeterministicMatches } from "./matching";
 import { searchProperties } from "./ai-locator";
 import { buildMatchRationales } from "./rationale";
 import { assignRanksAndReasonChips } from "./reason-chips";
@@ -65,12 +65,18 @@ export function renterChoice(
     .map((f) => f.pricing_min)
     .filter((n): n is number => typeof n === "number");
   const minPlanRent = planMins.length > 0 ? Math.min(...planMins) : null;
+  const tier: MatchTier | null = m.match_tier;
+  if (tier !== "verified" && tier !== "unconfirmed") {
+    throw new Error(
+      `Cannot project ineligible match (${m.property_id}) without a valid match_tier.`
+    );
+  }
   return {
     id: m.property_id,
     name: p.property_name,
     rank: m.rank,
     reason_chips: m.reason_chips,
-    match_tier: (m.match_tier ?? classifyMatchTier(p) ?? "unconfirmed") as MatchTier,
+    match_tier: tier,
     verification_date: getAuthoritativeVerificationDate(p.sources),
     city: p.city,
     address: p.address,

@@ -6,6 +6,7 @@ import {
   warnFairHousingProse,
 } from "@/lib/fair-housing-lint";
 import {
+  UNCONFIRMED_TIER_MAX_AGE_DAYS,
   VERIFIED_TIER_MAX_AGE_DAYS,
   classifyMatchTier,
   formatGroundedValue,
@@ -14,7 +15,12 @@ import {
   groundRecordedProse,
 } from "@/lib/provenance";
 
-export { VERIFIED_TIER_MAX_AGE_DAYS, classifyMatchTier, getLatestSourceCheckDate };
+export {
+  UNCONFIRMED_TIER_MAX_AGE_DAYS,
+  VERIFIED_TIER_MAX_AGE_DAYS,
+  classifyMatchTier,
+  getLatestSourceCheckDate,
+};
 import {
   DFW_HUBS,
   buildMatchRationales,

@@ -89,7 +89,8 @@ describe("T4 seeded render and search integration", () => {
   });
 
   it("uses source dates despite conflicting observation history across renter cards and generated prose", async () => {
-    const property = { ...properties[0], sources, last_verified_at: "2099-01-01T12:00:00Z" };
+    const verifiedBase = properties.find((p) => p.effective_verification_status === "VERIFIED")!;
+    const property = { ...verifiedBase, sources, last_verified_at: "2099-01-01T12:00:00Z" };
     const criteria = extractedPreferencesSchema.parse({ budget_max: 1800 });
     const matches = evaluateDeterministicMatches(criteria, [property]);
     const choice = renterChoice(matches[0], criteria);

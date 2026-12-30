@@ -7,6 +7,7 @@ import type {
 import { formatCurrency, formatDateShort } from "@/lib/utils";
 
 export const VERIFIED_TIER_MAX_AGE_DAYS = 7;
+export const UNCONFIRMED_TIER_MAX_AGE_DAYS = 30;
 
 export function getLatestSourceCheckDate(
   sources: readonly Pick<PropertySourceRecord, "last_checked_at">[]
@@ -46,14 +47,20 @@ export function classifyMatchTier(
   ) {
     return null;
   }
+  const verifiedDate = getAuthoritativeVerificationDate(property.sources);
+  const verifiedMs = verifiedDate ? Date.parse(verifiedDate) : Number.NaN;
+  const hasValidVerifiedDate = Boolean(verifiedDate) && Number.isFinite(verifiedMs);
+  if (
+    hasValidVerifiedDate &&
+    now.getTime() - verifiedMs > UNCONFIRMED_TIER_MAX_AGE_DAYS * 86_400_000
+  ) {
+    return null;
+  }
   if (property.effective_verification_status === "NEEDS_CONFIRMATION") {
     return "unconfirmed";
   }
-  const verifiedDate = getAuthoritativeVerificationDate(property.sources);
-  const verifiedMs = verifiedDate ? Date.parse(verifiedDate) : Number.NaN;
   if (
-    !verifiedDate ||
-    !Number.isFinite(verifiedMs) ||
+    !hasValidVerifiedDate ||
     now.getTime() - verifiedMs > VERIFIED_TIER_MAX_AGE_DAYS * 86_400_000
   ) {
     return "unconfirmed";
@@ -73,7 +80,11 @@ export function emptyMatchCounts(): MatchCounts {
 }
 
 export function formatMatchDenominator(counts: MatchCounts): string {
-  return `${counts.verified_in_budget_count} of ${counts.verified_evaluated_count} verified · ${counts.unconfirmed_in_budget_count} of ${counts.unconfirmed_evaluated_count} unconfirmed in your budget`;
+  const verified = `${counts.verified_in_budget_count} of ${counts.verified_evaluated_count} verified`;
+  if (counts.unconfirmed_evaluated_count === 0) {
+    return `${verified} in your budget`;
+  }
+  return `${verified} · ${counts.unconfirmed_in_budget_count} of ${counts.unconfirmed_evaluated_count} unconfirmed in your budget`;
 }
 
 /** The only authoritative verification-date selector. Observation history is not evidence. */
