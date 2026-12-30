@@ -16,6 +16,7 @@ import { POST as tasksPost } from "@/app/api/tasks/route";
 import { LeadsManager } from "@/components/dashboard/leads-manager";
 import * as authService from "@/lib/auth/service";
 import { getPgDatabase, resetPgDatabaseForTests } from "@/lib/db";
+import * as supabaseService from "@/lib/supabase/server";
 import { capturePublicConciergeLead } from "@/lib/services/concierge";
 import {
   addInteractionRecord,
@@ -375,7 +376,7 @@ describe("T8 lead summary and next action", () => {
     ).toBeNull();
   });
 
-  it("auto-creates rule-table tasks for new manual leads, concierge leads, and zero-task NEW leads idempotently", async () => {
+  it("auto-creates rule-table tasks for new manual leads and concierge leads", async () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
 
@@ -507,35 +508,220 @@ describe("T8 lead summary and next action", () => {
       "Book tour: T8 Verified Pick for Concierge Picker"
     );
 
-    // 5. Simulate a NEW lead with zero tasks; listLeads creates one idempotently.
+    // Zero model / HTTP calls throughout.
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("listLeads is read-only in local PostgreSQL, including for NEW leads with no tasks", async () => {
+    const manualClient = await createClientRecord(
+      agent.authUserId,
+      agent.profileId,
+      { full_name: "Local Read Only Lead" }
+    );
+    const existingClient = await createClientRecord(
+      agent.authUserId,
+      agent.profileId,
+      { full_name: "Local Existing Task Lead" }
+    );
+    // Simulate an existing NEW lead with zero tasks.
     await withSystemActor(agent.authUserId, async (tx) => {
       await tx.query("DELETE FROM public.tasks WHERE client_id = $1", [
         manualClient.id,
       ]);
     });
-    const afterDelete = await getClientProfileBundle(
-      agent.authUserId,
-      manualClient.id
+
+    const db = await getPgDatabase();
+    const snapshot = async () => {
+      const tables = await db.query<{ tablename: string }>(
+        "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename"
+      );
+      const data: Record<string, unknown[]> = {};
+      for (const { tablename } of tables.rows) {
+        const quoted = '"' + tablename.replace(/"/g, '""') + '"';
+        const rows = await db.query<{ row: string }>(
+          `SELECT to_jsonb(t)::text AS row FROM public.${quoted} t ORDER BY 1`
+        );
+        data[tablename] = rows.rows;
+      }
+      return data;
+    };
+    const before = await snapshot();
+
+    const statements: string[] = [];
+    const originalTransaction = db.transaction.bind(db);
+    vi.spyOn(db, "transaction").mockImplementation(
+      (callback) =>
+        originalTransaction(async (tx) => {
+          const query = tx.query.bind(tx);
+          const exec = tx.exec.bind(tx);
+          tx.query = ((sql: string, ...args: unknown[]) => {
+            statements.push(sql);
+            return (query as (...values: unknown[]) => unknown)(sql, ...args);
+          }) as typeof tx.query;
+          tx.exec = ((sql: string, ...args: unknown[]) => {
+            statements.push(sql);
+            return (exec as (...values: unknown[]) => unknown)(sql, ...args);
+          }) as typeof tx.exec;
+          return callback(tx);
+        })
     );
-    expect(afterDelete?.tasks).toHaveLength(0);
+    const dbQuerySpy = vi.spyOn(db, "query");
+    const dbExecSpy = vi.spyOn(db, "exec");
 
-    const leads1 = await listLeads(agent.authUserId);
-    const manualLead = leads1.find((l) => l.client_id === manualClient.id)!;
-    expect(manualLead).toBeDefined();
-    expect(manualLead.openTaskCount).toBe(1);
-    expect(manualLead).not.toHaveProperty("intake_transcript");
-    expect(manualLead).not.toHaveProperty("consent_text");
+    const results: Awaited<ReturnType<typeof listLeads>>[] = [];
+    try {
+      results.push(await listLeads(agent.authUserId));
+      results.push(
+        ...(await Promise.all([
+          listLeads(agent.authUserId),
+          listLeads(agent.authUserId),
+        ]))
+      );
+      statements.push(
+        ...dbQuerySpy.mock.calls.map((call) => call[0]),
+        ...dbExecSpy.mock.calls.map((call) => call[0])
+      );
+    } finally {
+      vi.restoreAllMocks();
+    }
 
-    // Calling listLeads again must NOT create a duplicate task.
-    await listLeads(agent.authUserId);
+    expect(
+      statements.filter((sql) => /FROM public\.leads l/.test(sql))
+    ).toHaveLength(3);
+    for (const sql of statements) {
+      const normalized = sql.trim();
+      const sessionSetup =
+        /^SET LOCAL ROLE authenticated;?$/i.test(normalized) ||
+        /^SELECT set_config\('request\.jwt\.claim\.sub'/i.test(normalized);
+      if (!sessionSetup) {
+        expect(normalized).toMatch(/^SELECT\b/i);
+      }
+      expect(normalized).not.toMatch(
+        /\b(INSERT|UPDATE|DELETE|MERGE|TRUNCATE)\b/i
+      );
+    }
+
+    for (const leads of results) {
+      const manualLead = leads.find((l) => l.client_id === manualClient.id)!;
+      expect(manualLead).toBeDefined();
+      expect(manualLead.status).toBe("NEW");
+      expect(manualLead.openTaskCount).toBe(0);
+      expect(manualLead.suggestedNextAction).toMatchObject({
+        ruleId: "initial_follow_up",
+        taskTitle: "Follow up with Local Read Only Lead",
+      });
+      expect(manualLead).not.toHaveProperty("intake_transcript");
+      expect(manualLead).not.toHaveProperty("consent_text");
+
+      const existingLead = leads.find(
+        (l) => l.client_id === existingClient.id
+      )!;
+      expect(existingLead.openTaskCount).toBe(1);
+    }
+    expect(await snapshot()).toEqual(before);
     const afterRelist = await getClientProfileBundle(
       agent.authUserId,
       manualClient.id
     );
-    expect(afterRelist?.tasks).toHaveLength(1);
+    expect(afterRelist?.tasks).toHaveLength(0);
+  });
 
-    // Zero model / HTTP calls throughout.
-    expect(fetchSpy).not.toHaveBeenCalled();
+  it("listLeads is read-only in Supabase, including for NEW leads with no tasks", async () => {
+    const baseLead = {
+      agent_id: agent.profileId,
+      source: "MANUAL",
+      status: "NEW",
+      consent_status: "GRANTED",
+      created_at: new Date().toISOString(),
+      shortlist_names: [],
+    };
+    const client = {
+      full_name: "Supabase Read Only Lead",
+      email: null,
+      phone: null,
+      renter_preferences: [],
+      tours: [],
+      interactions: [],
+      tasks: [] as { id: string; status: string }[],
+      comparisons: [],
+      searches: [],
+    };
+    const rows = [
+      {
+        ...baseLead,
+        id: "lead-without-tasks",
+        client_id: "client-without-tasks",
+        clients: client,
+      },
+      {
+        ...baseLead,
+        id: "lead-with-tasks",
+        client_id: "client-with-tasks",
+        clients: {
+          ...client,
+          full_name: "Supabase Existing Task Lead",
+          tasks: [
+            { id: "task-open", status: "PENDING" },
+            { id: "task-done", status: "COMPLETED" },
+          ],
+        },
+      },
+    ];
+    const before = structuredClone(rows);
+    const operations: string[] = [];
+    const writes: string[] = [];
+    const select = vi.fn(() => ({
+      order: async () => ({ data: rows, error: null }),
+    }));
+    const write = (operation: string) =>
+      vi.fn(async () => {
+        writes.push(operation);
+        return { data: null, error: null };
+      });
+    const from = vi.fn((table: string) => {
+      operations.push(table);
+      return {
+        select,
+        insert: write(table + ".insert"),
+        update: write(table + ".update"),
+        upsert: write(table + ".upsert"),
+        delete: write(table + ".delete"),
+      };
+    });
+    const rpc = write("rpc");
+
+    vi.spyOn(supabaseService, "isSupabaseServerConfigured").mockReturnValue(
+      true
+    );
+    vi.spyOn(supabaseService, "createSupabaseServerClient").mockResolvedValue({
+      from,
+      rpc,
+    } as unknown as NonNullable<
+      Awaited<ReturnType<typeof supabaseService.createSupabaseServerClient>>
+    >);
+
+    const results = [
+      await listLeads(agent.authUserId),
+      ...(await Promise.all([
+        listLeads(agent.authUserId),
+        listLeads(agent.authUserId),
+      ])),
+    ];
+
+    expect(writes).toEqual([]);
+    expect(operations).toEqual(["leads", "leads", "leads"]);
+    expect(select).toHaveBeenCalledTimes(3);
+    for (const leads of results) {
+      expect(leads).toHaveLength(2);
+      expect(leads[0].status).toBe("NEW");
+      expect(leads[0].openTaskCount).toBe(0);
+      expect(leads[0].suggestedNextAction).toMatchObject({
+        ruleId: "initial_follow_up",
+        taskTitle: "Follow up with Supabase Read Only Lead",
+      });
+      expect(leads[1].openTaskCount).toBe(1);
+    }
+    expect(rows).toEqual(before);
   });
 
   it("renders suggested next action button in LeadsManager and creates a task via POST /api/tasks", async () => {

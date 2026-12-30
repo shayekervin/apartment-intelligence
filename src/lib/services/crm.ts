@@ -1255,7 +1255,7 @@ function mapLeadListRow(row: Pick<LeadRecord, "id"|"agent_id"|"client_id"|"sourc
   reactions?: LeadListReactionRow[];
   matches?: LeadListMatchRow[];
   tasks?: LeadListTaskRow[];
-}): { item: LeadListItem; totalTaskCount: number } {
+}): LeadListItem {
   const activeTour = row.tours
     .filter((t) => t.status === "REQUESTED" || t.status === "CONFIRMED")
     .sort((a, b) => toSortableMs(b.created_at) - toSortableMs(a.created_at))[0];
@@ -1289,7 +1289,6 @@ function mapLeadListRow(row: Pick<LeadRecord, "id"|"agent_id"|"client_id"|"sourc
     }));
 
   const tasks = row.tasks ?? [];
-  const totalTaskCount = tasks.length;
   const openTaskCount = tasks.filter((t) => t.status !== "COMPLETED").length;
 
   const tourStatus: "REQUESTED" | "CONFIRMED" | null =
@@ -1319,28 +1318,25 @@ function mapLeadListRow(row: Pick<LeadRecord, "id"|"agent_id"|"client_id"|"sourc
   const suggestedNextAction = evaluateLeadNextAction(summaryInput);
 
   return {
-    totalTaskCount,
-    item: {
-      id: row.id,
-      agent_id: row.agent_id,
-      client_id: row.client_id,
-      source: row.source,
-      status: row.status,
-      consent_status: row.consent_status,
-      created_at: row.created_at,
-      client_name: row.client?.full_name ?? null,
-      client_email: row.client?.email ?? null,
-      client_phone: row.client?.phone ?? null,
-      summary: built.summary,
-      structuredSummary: built.fields,
-      suggestedNextAction,
-      openTaskCount,
-      lastActivityAt: built.lastActivityAt,
-      lastActivityType: built.lastActivityType,
-      verificationGaps: built.verificationGaps,
-      tourStatus,
-      tourPropertyName,
-    },
+    id: row.id,
+    agent_id: row.agent_id,
+    client_id: row.client_id,
+    source: row.source,
+    status: row.status,
+    consent_status: row.consent_status,
+    created_at: row.created_at,
+    client_name: row.client?.full_name ?? null,
+    client_email: row.client?.email ?? null,
+    client_phone: row.client?.phone ?? null,
+    summary: built.summary,
+    structuredSummary: built.fields,
+    suggestedNextAction,
+    openTaskCount,
+    lastActivityAt: built.lastActivityAt,
+    lastActivityType: built.lastActivityType,
+    verificationGaps: built.verificationGaps,
+    tourStatus,
+    tourPropertyName,
   };
 }
 type LeadListRow = Parameters<typeof mapLeadListRow>[0];
@@ -1382,7 +1378,7 @@ export async function listLeads(authUserId: string): Promise<LeadListItem[]> {
       const reactions = (c?.comparisons ?? []).flatMap(
         (comp) => comp.comparison_properties ?? []
       );
-      const { item, totalTaskCount } = mapLeadListRow({
+      const item = mapLeadListRow({
         ...r,
         client: c,
         prefs: Array.isArray(prefs) ? prefs[0] : prefs,
@@ -1392,26 +1388,6 @@ export async function listLeads(authUserId: string): Promise<LeadListItem[]> {
         matches: latestSearch?.matches ?? [],
         tasks: c?.tasks ?? [],
       });
-
-      if (
-        item.status === "NEW" &&
-        totalTaskCount === 0 &&
-        item.suggestedNextAction
-      ) {
-        assertSupabaseWrite(
-          await supabase.from("tasks").insert({
-            agent_id: item.agent_id,
-            client_id: item.client_id,
-            title: item.suggestedNextAction.taskTitle,
-            description: item.suggestedNextAction.taskDescription,
-            due_date: item.suggestedNextAction.dueDateIso,
-            status: "PENDING",
-          }),
-          "insert",
-          "tasks"
-        );
-        item.openTaskCount = 1;
-      }
 
       items.push(item);
     }
@@ -1459,29 +1435,10 @@ export async function listLeads(authUserId: string): Promise<LeadListItem[]> {
 
     const items: LeadListItem[] = [];
     for (const r of result.rows) {
-      const { item, totalTaskCount } = mapLeadListRow({
+      const item = mapLeadListRow({
         ...r,
         prefs: r.prefs ?? undefined,
       });
-
-      if (
-        item.status === "NEW" &&
-        totalTaskCount === 0 &&
-        item.suggestedNextAction
-      ) {
-        await tx.query(
-          `INSERT INTO public.tasks (agent_id, client_id, title, description, due_date, status)
-           VALUES ($1, $2, $3, $4, $5, 'PENDING')`,
-          [
-            item.agent_id,
-            item.client_id,
-            item.suggestedNextAction.taskTitle,
-            item.suggestedNextAction.taskDescription,
-            item.suggestedNextAction.dueDateIso,
-          ]
-        );
-        item.openTaskCount = 1;
-      }
 
       items.push(item);
     }
