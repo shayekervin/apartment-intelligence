@@ -1,4 +1,10 @@
 import {
+  extractCriteriaRecordFields,
+  extractPropertyRecordFields,
+  mergeRecordFields,
+  warnFairHousingProse,
+} from "@/lib/fair-housing-lint";
+import {
   formatGroundedValue,
   formatVerificationStatus,
   getAuthoritativeVerificationDate,
@@ -372,7 +378,18 @@ export function buildPropertyCaveats(
   }
 
   const limit = options?.limit ?? 2;
-  return rawCaveats.slice(0, limit);
+  const caveats = rawCaveats.slice(0, limit);
+  warnFairHousingProse(
+    "property_caveats",
+    caveats.map((item) => ({ text: item.text, sourceField: item.source_field })),
+    {
+      recordFields: mergeRecordFields(
+        extractPropertyRecordFields(property),
+        extractCriteriaRecordFields(criteria)
+      ),
+    }
+  );
+  return caveats;
 }
 
 /**
@@ -415,6 +432,16 @@ export function buildStrengthsHighlights(
     });
   }
 
+  warnFairHousingProse(
+    "strengths_highlights",
+    items.map((item) => ({ text: item.text, sourceField: item.source_field })),
+    {
+      recordFields: mergeRecordFields(
+        extractPropertyRecordFields(property),
+        extractCriteriaRecordFields(criteria)
+      ),
+    }
+  );
   return items;
 }
 
@@ -968,6 +995,31 @@ export function buildMatchRationales(
     }
     usedDiffSignatures.add(rationale.differentiators.map((d) => d.text).join(" || "));
     usedRationaleTexts.add(explanation);
+
+    warnFairHousingProse(
+      "match_rationale",
+      [
+        ...rationale.criterion_results.map((c) => ({
+          text: c.actual,
+          sourceField: c.source_field,
+        })),
+        ...rationale.differentiators.map((d) => ({
+          text: d.text,
+          sourceField: d.source_field,
+        })),
+        ...rationale.caveats.map((c) => ({
+          text: c.text,
+          sourceField: c.source_field,
+        })),
+        { text: explanation },
+      ],
+      {
+        recordFields: mergeRecordFields(
+          extractPropertyRecordFields(match.property),
+          extractCriteriaRecordFields(criteria)
+        ),
+      }
+    );
 
     return {
       ...match,

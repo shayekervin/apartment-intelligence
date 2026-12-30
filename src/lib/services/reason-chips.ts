@@ -1,4 +1,10 @@
 import {
+  extractCriteriaRecordFields,
+  extractPropertyRecordFields,
+  mergeRecordFields,
+  warnFairHousingProse,
+} from "@/lib/fair-housing-lint";
+import {
   formatGroundedValue,
   getAuthoritativeVerificationDate,
   groundRecordedProse,
@@ -700,6 +706,19 @@ export function assignRanksAndReasonChips(
     }
 
     const validated = matchReasonChipsSchema.parse(selected);
+    warnFairHousingProse(
+      "reason_chips",
+      validated.map((chip) => ({
+        text: chip.label,
+        sourceField: chip.source_field,
+      })),
+      {
+        recordFields: mergeRecordFields(
+          extractPropertyRecordFields(property),
+          extractCriteriaRecordFields(criteria)
+        ),
+      }
+    );
     output.push({
       ...match,
       rank: i + 1,
@@ -746,6 +765,14 @@ export function deriveFallbackChipsFromRationale(
   for (const diff of rationale.differentiators ?? []) {
     push(diff.text, diff.source_field, "record");
   }
+
+  warnFairHousingProse(
+    "reason_chips",
+    chips.map((chip) => ({
+      text: chip.label,
+      sourceField: chip.source_field,
+    }))
+  );
 
   return chips;
 }

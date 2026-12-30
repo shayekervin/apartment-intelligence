@@ -1,3 +1,7 @@
+import {
+  warnFairHousingProse,
+  type FairHousingRecordFields,
+} from "@/lib/fair-housing-lint";
 import type {
   LeadRecord,
   LeadSuggestedNextAction,
@@ -84,7 +88,7 @@ export function summarizeLeadIntake(client: IntakeFields, preferences: IntakeFie
   const structuredParking = get("parking_required") === true ? "Required" : "";
   const parking = short(preferences.parking_requirements, 60) || structuredParking;
   const needs = [pets && `Pets: ${pets}`, parking && `Parking: ${parking}`, limited(list(preferences.amenities), 3)].filter(Boolean).join(" · ");
-  return [
+  const items = [
     { label: "Budget & timing", value: [budget, localeDate && `Move-in: ${localeDate}`].filter(Boolean).join(" · ") },
     { label: "Layout", value: [beds === 0 ? "Studio" : beds !== null ? `${beds} bed` : "", baths !== null ? `${baths} bath` : ""].filter(Boolean).join(" · ") },
     { label: "Areas", value: limited(areas.length ? areas : list(client.preferred_locations), 4) },
@@ -92,4 +96,23 @@ export function summarizeLeadIntake(client: IntakeFields, preferences: IntakeFie
     { label: "Commute", value: [destination, commute !== null && `Up to ${commute} min`].filter(Boolean).join(" · ") },
     { label: "Other needs", value: short(preferences.additional_requirements, 100) },
   ].filter(({ value }) => Boolean(value));
+
+  const recordFields: FairHousingRecordFields = {
+    "renter_preferences.preferred_cities": list(preferences.preferred_cities, client.preferred_cities),
+    "renter_preferences.preferred_neighborhoods": list(preferences.preferred_neighborhoods, client.preferred_neighborhoods),
+    "clients.preferred_locations": list(client.preferred_locations),
+    "renter_preferences.commute_destination": typeof get("commute_destination") === "string" ? (get("commute_destination") as string) : null,
+    "renter_preferences.pet_requirements": typeof get("pet_requirements") === "string" ? (get("pet_requirements") as string) : null,
+    "renter_preferences.parking_requirements": typeof get("parking_requirements") === "string" ? (get("parking_requirements") as string) : null,
+    "renter_preferences.amenities": list(preferences.amenities, client.amenities),
+    "renter_preferences.move_in_date": typeof get("move_in_date") === "string" ? (get("move_in_date") as string) : null,
+    "renter_preferences.additional_requirements": typeof get("additional_requirements") === "string" ? (get("additional_requirements") as string) : null,
+  };
+  warnFairHousingProse(
+    "lead_intake_summary",
+    items.map((item) => item.value),
+    { recordFields }
+  );
+
+  return items;
 }

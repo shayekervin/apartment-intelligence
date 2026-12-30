@@ -1,5 +1,13 @@
 import OpenAI from "openai";
 import {
+  FAIR_HOUSING_PROSE_PROMPT_RULE,
+  extractCriteriaRecordFields,
+  extractFollowUpRecordFields,
+  extractPropertyRecordFields,
+  mergeRecordFields,
+  warnFairHousingProse,
+} from "@/lib/fair-housing-lint";
+import {
   getAuthoritativeVerificationDate,
   formatGroundedValue,
   formatVerificationStatus,
@@ -1346,9 +1354,11 @@ export async function generateFollowUpQuestions(
     questions: [nextQuestion],
     missing_critical_fields: [...missingRequired],
   });
+  const recordFields = extractCriteriaRecordFields(preferences);
 
   const client = getOpenAiClient();
   if (!client) {
+    warnFairHousingProse("follow_up_questions", fallback.questions, { recordFields });
     return { ...fallback, provider: "deterministic-fallback" };
   }
 
@@ -1361,7 +1371,7 @@ export async function generateFollowUpQuestions(
       messages: [
         {
           role: "system",
-          content: `You are a friendly Dallas–Fort Worth apartment concierge assistant. Given current extracted preferences, topics_already_asked, and missing_critical_fields, return JSON {"questions": string[], "missing_critical_fields": string[]} with strictly 1 brief, conversational follow-up question asking ONLY about "${nextField}". Do NOT ask about soft preferences or fields already set in preferences.`,
+          content: `You are a friendly Dallas–Fort Worth apartment concierge assistant. Given current extracted preferences, topics_already_asked, and missing_critical_fields, return JSON {"questions": string[], "missing_critical_fields": string[]} with strictly 1 brief, conversational follow-up question asking ONLY about "${nextField}". Do NOT ask about soft preferences or fields already set in preferences. ${FAIR_HOUSING_PROSE_PROMPT_RULE}`,
         },
         {
           role: "user",
@@ -1376,21 +1386,27 @@ export async function generateFollowUpQuestions(
     const raw = completion.choices[0]?.message?.content;
     if (!raw) {
       logOpenAiFallback("generateFollowUpQuestions", "Empty completion content");
+      warnFairHousingProse("follow_up_questions", fallback.questions, { recordFields });
       return { ...fallback, provider: "deterministic-fallback" };
     }
     const validated = followUpQuestionsSchema.safeParse(JSON.parse(raw));
     if (!validated.success) {
       logOpenAiFallback("generateFollowUpQuestions", validated.error.message);
+      warnFairHousingProse("follow_up_questions", fallback.questions, { recordFields });
       return { ...fallback, provider: "deterministic-fallback" };
     }
     const singleQuestion = validated.data.questions.slice(0, maxQuestions);
+    const finalQuestions =
+      singleQuestion.length > 0 ? singleQuestion : fallback.questions;
+    warnFairHousingProse("follow_up_questions", finalQuestions, { recordFields });
     return {
-      questions: singleQuestion.length > 0 ? singleQuestion : fallback.questions,
+      questions: finalQuestions,
       missing_critical_fields: [...missingRequired],
       provider: "openai",
     };
   } catch (err) {
     logOpenAiFallback("generateFollowUpQuestions", err);
+    warnFairHousingProse("follow_up_questions", fallback.questions, { recordFields });
     return { ...fallback, provider: "deterministic-fallback" };
   }
 }
@@ -1454,8 +1470,15 @@ export async function explainPropertyMatch(
   criteria: ExtractedSearchCriteria,
   match: ApartmentMatchResult
 ): Promise<{ explanation: string; provider: AiProviderMode }> {
+  const recordFields = mergeRecordFields(
+    extractPropertyRecordFields(match.property),
+    extractCriteriaRecordFields(criteria)
+  );
   const client = getOpenAiClient();
   if (!client) {
+    warnFairHousingProse("match_explanation", match.match_explanation, {
+      recordFields,
+    });
     return {
       explanation: match.match_explanation,
       provider: "deterministic-fallback",
@@ -1476,7 +1499,8 @@ STRICT RULES:
 - Use ONLY the provided database fields (floor plans, pricing_min/max, parking_information, amenities, verification_status).
 - NEVER invent pricing, availability, or fees. Preserve complete monetary citations (recorded date or estimated) and dated VERIFIED labels from grounded_explanation.
 - If mismatch_reasons is non-empty, you MUST explicitly state those trade-offs or hard mismatches.
-- Mention the verification status (${match.verification_status}) if pricing needs confirmation or is outdated.`,
+- Mention the verification status (${match.verification_status}) if pricing needs confirmation or is outdated.
+- ${FAIR_HOUSING_PROSE_PROMPT_RULE}`,
         },
         {
           role: "user",
@@ -1508,6 +1532,9 @@ STRICT RULES:
     const raw = completion.choices[0]?.message?.content;
     if (!raw) {
       logOpenAiFallback("explainPropertyMatch", "Empty completion content");
+      warnFairHousingProse("match_explanation", match.match_explanation, {
+        recordFields,
+      });
       return {
         explanation: match.match_explanation,
         provider: "deterministic-fallback",
@@ -1516,17 +1543,29 @@ STRICT RULES:
     const parsed = matchExplanationSchema.safeParse(JSON.parse(raw));
     if (!parsed.success) {
       logOpenAiFallback("explainPropertyMatch", parsed.error.message);
+      warnFairHousingProse("match_explanation", match.match_explanation, {
+        recordFields,
+      });
       return {
         explanation: match.match_explanation,
         provider: "deterministic-fallback",
       };
     }
     if (!hasGroundedProse(parsed.data.explanation, [match.match_explanation, ...match.mismatch_reasons])) {
+      warnFairHousingProse("match_explanation", match.match_explanation, {
+        recordFields,
+      });
       return { explanation: match.match_explanation, provider: "deterministic-fallback" };
     }
+    warnFairHousingProse("match_explanation", parsed.data.explanation, {
+      recordFields,
+    });
     return { explanation: parsed.data.explanation, provider: "openai" };
   } catch (err) {
     logOpenAiFallback("explainPropertyMatch", err);
+    warnFairHousingProse("match_explanation", match.match_explanation, {
+      recordFields,
+    });
     return {
       explanation: match.match_explanation,
       provider: "deterministic-fallback",
@@ -1608,8 +1647,39 @@ export async function generateComparisonReport(
     items: deterministicItems,
   });
 
+  const lintComparison = (report: {
+    summary_note: string;
+    items: typeof deterministicItems;
+  }) => {
+    const criteriaFields = extractCriteriaRecordFields(criteria);
+    const allFields = mergeRecordFields(
+      criteriaFields,
+      ...properties.map((p) => extractPropertyRecordFields(p))
+    );
+    warnFairHousingProse("comparison_report", report.summary_note, {
+      recordFields: allFields,
+    });
+    for (const item of report.items) {
+      const prop = properties.find((p) => p.id === item.property_id);
+      const itemFields = prop
+        ? mergeRecordFields(extractPropertyRecordFields(prop), criteriaFields)
+        : allFields;
+      warnFairHousingProse(
+        "comparison_report",
+        [
+          ...item.pros,
+          ...item.cons,
+          item.estimated_monthly_note,
+          item.verified_move_in_fees_note,
+        ],
+        { recordFields: itemFields }
+      );
+    }
+  };
+
   const client = getOpenAiClient();
   if (!client) {
+    lintComparison(fallback);
     return { ...fallback, provider: "deterministic-fallback" };
   }
 
@@ -1622,8 +1692,7 @@ export async function generateComparisonReport(
       messages: [
         {
           role: "system",
-          content:
-            'Synthesize an apartment comparison summary strictly from the provided database records. Keep pros strictly to recorded amenities and nearby facts (return [] if none are on file). Keep cons strictly to real record gaps (fee_schedule null, stale last_checked_at, unconfirmed availability, or missing policies/criteria). Preserve complete recorded-date/estimated monetary citations from fallback_baseline. Return JSON matching {"summary_note": string, "items": [{"property_id": string, "pros": string[], "cons": string[], "estimated_monthly_note": string, "verified_move_in_fees_note": string}]}. NEVER invent fees, deposits, or guaranteed totals.',
+          content: `Synthesize an apartment comparison summary strictly from the provided database records. Keep pros strictly to recorded amenities and nearby facts (return [] if none are on file). Keep cons strictly to real record gaps (fee_schedule null, stale last_checked_at, unconfirmed availability, or missing policies/criteria). Preserve complete recorded-date/estimated monetary citations from fallback_baseline. Return JSON matching {"summary_note": string, "items": [{"property_id": string, "pros": string[], "cons": string[], "estimated_monthly_note": string, "verified_move_in_fees_note": string}]}. NEVER invent fees, deposits, or guaranteed totals. ${FAIR_HOUSING_PROSE_PROMPT_RULE}`,
         },
         {
           role: "user",
@@ -1634,11 +1703,13 @@ export async function generateComparisonReport(
     const raw = completion.choices[0]?.message?.content;
     if (!raw) {
       logOpenAiFallback("generateComparisonReport", "Empty completion content");
+      lintComparison(fallback);
       return { ...fallback, provider: "deterministic-fallback" };
     }
     const parsed = comparisonSynthesisSchema.safeParse(JSON.parse(raw));
     if (!parsed.success) {
       logOpenAiFallback("generateComparisonReport", parsed.error.message);
+      lintComparison(fallback);
       return { ...fallback, provider: "deterministic-fallback" };
     }
 
@@ -1660,6 +1731,7 @@ export async function generateComparisonReport(
         "generateComparisonReport",
         "No requested property IDs matched"
       );
+      lintComparison(fallback);
       return { ...fallback, provider: "deterministic-fallback" };
     }
 
@@ -1668,13 +1740,18 @@ export async function generateComparisonReport(
         modelByPropertyId.get(fallbackItem.property_id) ?? fallbackItem
     );
 
-    return {
+    const finalReport = {
       summary_note: hasGroundedProse(parsed.data.summary_note, [fallback.summary_note]) ? parsed.data.summary_note : fallback.summary_note,
       items: reconciledItems,
+    };
+    lintComparison(finalReport);
+    return {
+      ...finalReport,
       provider: "openai",
     };
   } catch (err) {
     logOpenAiFallback("generateComparisonReport", err);
+    lintComparison(fallback);
     return { ...fallback, provider: "deterministic-fallback" };
   }
 }
@@ -1734,7 +1811,12 @@ export async function summarizeClientConversation(
       ? `Renter Brief — ${parts.join(" | ")}.`
       : `Conversation logged (${transcript.slice(0, 140)}).`;
 
-  return { summary: groundRecordedProse(summary), provider };
+  const groundedSummary = groundRecordedProse(summary);
+  warnFairHousingProse("conversation_summary", groundedSummary, {
+    recordFields: extractCriteriaRecordFields(preferences),
+  });
+
+  return { summary: groundedSummary, provider };
 }
 
 function parseCurrencyNumber(rawDigits: string, kSuffix?: string): number {
@@ -1900,8 +1982,8 @@ export async function draftClientFollowUp(
           role: "system",
           content:
             channel === "email"
-              ? "Draft a concise, warm, professional EMAIL follow-up from an independent Dallas–Fort Worth apartment locator to their client with 3 distinct sections separated by blank lines: greeting, body (citing recorded/estimated prices and fees with their verification dates and source fields from grounded_baseline), and signoff. Reference ONLY provided matched property records and note that rates are subject to leasing office confirmation. Never invent prices, fees, or unrecorded numbers."
-              : "Draft a short, warm, single-paragraph SMS follow-up strictly under 320 characters from an independent Dallas–Fort Worth apartment locator to their client. Reference ONLY provided matched property records, preserve complete recorded-date/estimated monetary citations and field citations from grounded_baseline, and note that rates are subject to leasing office confirmation. Never invent prices, fees, or unrecorded numbers.",
+              ? `Draft a concise, warm, professional EMAIL follow-up from an independent Dallas–Fort Worth apartment locator to their client with 3 distinct sections separated by blank lines: greeting, body (citing recorded/estimated prices and fees with their verification dates and source fields from grounded_baseline), and signoff. Reference ONLY provided matched property records and note that rates are subject to leasing office confirmation. Never invent prices, fees, or unrecorded numbers. ${FAIR_HOUSING_PROSE_PROMPT_RULE}`
+              : `Draft a short, warm, single-paragraph SMS follow-up strictly under 320 characters from an independent Dallas–Fort Worth apartment locator to their client. Reference ONLY provided matched property records, preserve complete recorded-date/estimated monetary citations and field citations from grounded_baseline, and note that rates are subject to leasing office confirmation. Never invent prices, fees, or unrecorded numbers. ${FAIR_HOUSING_PROSE_PROMPT_RULE}`,
         },
         {
           role: "user",
@@ -1952,6 +2034,9 @@ export async function draftClientFollowUp(
         metrics: baseline.metrics,
       };
     }
+    warnFairHousingProse("follow_up_draft", validated.data, {
+      recordFields: extractFollowUpRecordFields(promptClient, topMatches),
+    });
     return {
       draft: validated.data,
       provider: "openai",
@@ -2147,6 +2232,10 @@ export async function generateConciergeReply(input: {
   followUpQuestions: string[];
   gated?: boolean;
 }): Promise<{ reply: string; provider: AiProviderMode }> {
+  const recordFields = mergeRecordFields(
+    extractCriteriaRecordFields(input.criteria),
+    ...input.matches.map((m) => extractPropertyRecordFields(m.property))
+  );
   if (input.gated) {
     const acknowledged: string[] = [];
     const prev = input.previousCriteria;
@@ -2175,22 +2264,27 @@ export async function generateConciergeReply(input: {
     const next =
       input.followUpQuestions[0] ??
       "Before I pull up matching communities, could you share a few missing details?";
+    const gatedReply = groundRecordedProse(`${lead}${next}`);
+    warnFairHousingProse("concierge_reply", gatedReply, { recordFields });
     return {
-      reply: groundRecordedProse(`${lead}${next}`),
+      reply: gatedReply,
       provider: "deterministic-fallback",
     };
   }
   if (input.matches.length === 0) {
     const next = input.followUpQuestions[0] ??
       `You can share your contact information so ${input.agent.full_name} can check with leasing offices.`;
+    const emptyReply = `I don’t have any real apartment listings to recommend for this search yet. ${next}`;
+    warnFairHousingProse("concierge_reply", emptyReply, { recordFields });
     return {
-      reply: `I don’t have any real apartment listings to recommend for this search yet. ${next}`,
+      reply: emptyReply,
       provider: "deterministic-fallback",
     };
   }
   const deterministicReply = buildDeterministicConciergeReply(input);
   const client = getOpenAiClient();
   if (!client) {
+    warnFairHousingProse("concierge_reply", deterministicReply, { recordFields });
     return { reply: deterministicReply, provider: "deterministic-fallback" };
   }
 
@@ -2229,7 +2323,7 @@ STRICT RULES:
 - On the first results turn (prior_assistant_turns === 0) or if a top match is NEEDS_CONFIRMATION or OUTDATED, briefly mention in one natural sentence that listed prices are database snapshots subject to leasing-office confirmation. Do NOT paste a long repetitive disclaimer on subsequent turns.
 - Highlight 2-3 specific communities from grounded_matches by name with starting rent and key fit/trade-off when relevant.
 - Ask at most ONE brief follow-up question ONLY if suggested_follow_ups is non-empty; otherwise invite the renter to ask about specific communities, compare favorites below, or submit their contact info on the right for live rate checks and tours.
-- Fair Housing compliant. Keep response crisp and mobile-friendly (under 115 words).`,
+- Fair Housing compliant. ${FAIR_HOUSING_PROSE_PROMPT_RULE} Keep response crisp and mobile-friendly (under 115 words).`,
         },
         {
           role: "user",
@@ -2249,14 +2343,18 @@ STRICT RULES:
     const text = completion.choices[0]?.message?.content?.trim();
     if (!text) {
       logOpenAiFallback("generateConciergeReply", "Empty completion content");
+      warnFairHousingProse("concierge_reply", deterministicReply, { recordFields });
       return { reply: deterministicReply, provider: "deterministic-fallback" };
     }
     if (!hasGroundedProse(text, [deterministicReply, ...compactMatches.flatMap(m => [m.grounded_rent, m.verification_status])])) {
+      warnFairHousingProse("concierge_reply", deterministicReply, { recordFields });
       return { reply: deterministicReply, provider: "deterministic-fallback" };
     }
+    warnFairHousingProse("concierge_reply", text, { recordFields });
     return { reply: text, provider: "openai" };
   } catch (err) {
     logOpenAiFallback("generateConciergeReply", err);
+    warnFairHousingProse("concierge_reply", deterministicReply, { recordFields });
     return { reply: deterministicReply, provider: "deterministic-fallback" };
   }
 }

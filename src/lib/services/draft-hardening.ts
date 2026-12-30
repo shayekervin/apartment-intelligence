@@ -1,4 +1,8 @@
 import {
+  extractFollowUpRecordFields,
+  warnFairHousingProse,
+} from "@/lib/fair-housing-lint";
+import {
   formatGroundedValue,
   formatVerificationStatus,
   getAuthoritativeVerificationDate,
@@ -982,5 +986,8 @@ export function buildChannelFollowUpDraft(
 
   const lint = lintDraftNumbers(draft, clientContext, topMatches);
   const metrics = calculateSmsSegments(draft);
+  warnFairHousingProse("follow_up_draft", draft, {
+    recordFields: extractFollowUpRecordFields(clientContext, topMatches),
+  });
   return { draft, citations, lint, metrics };
 }
