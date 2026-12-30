@@ -14,7 +14,7 @@ export default async function ToursPage() {
     listAgentCommissions(authUserId),
   ]);
   const properties = allProps
-    .filter((p) => !p.is_demo_seed && p.property_status !== "INACTIVE")
+    .filter((p) => !p.is_demo_seed && !p.catalog_research_only && p.property_status !== "INACTIVE")
     .map((p) => ({
       id: p.id,
       property_name: p.property_name,

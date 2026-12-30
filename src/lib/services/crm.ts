@@ -1749,6 +1749,8 @@ export async function createTourRecord(
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (!supabase) throw new Error("Supabase client unavailable.");
+    const { data: property, error: propertyError } = await supabase.from("properties").select("catalog_research_only").eq("id", input.property_id).maybeSingle();
+    if (propertyError || !property || property.catalog_research_only) throw new Error("Verify this community before scheduling a tour.");
     const { data: tour } = assertSupabaseWrite(await supabase
       .from("tours")
       .insert({
@@ -1782,6 +1784,8 @@ export async function createTourRecord(
   }
 
   return withTenantDb(authUserId, async (tx) => {
+    const property = (await tx.query<{ catalog_research_only: boolean }>("SELECT catalog_research_only FROM public.properties WHERE id=$1", [input.property_id])).rows[0];
+    if (!property || property.catalog_research_only) throw new Error("Verify this community before scheduling a tour.");
     const res = await tx.query<TourRecord>(
       `INSERT INTO public.tours (
          agent_id, client_id, property_id, scheduled_at, status, notes,

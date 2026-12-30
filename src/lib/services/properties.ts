@@ -38,6 +38,7 @@ interface RawPropertyRow {
   parking_information: string | null;
   amenities: string[];
   property_status: PropertyStatus;
+  catalog_research_only?: boolean;
   is_demo_seed: boolean;
   verification_source?: VerificationSource | null;
   last_verified_at?: string | null;
@@ -183,7 +184,8 @@ function assembleHydratedProperties(
       floor_plans: floorPlans,
       sources,
       pricing_records: pricingRecords,
-      effective_verification_status: ver.status,
+      catalog_research_only: p.catalog_research_only === true,
+      effective_verification_status: p.catalog_research_only ? "NEEDS_CONFIRMATION" : ver.status,
       last_verified_at: p.last_verified_at ?? null,
       days_since_verified: ver.daysSinceVerified,
       min_rent: minRent,
