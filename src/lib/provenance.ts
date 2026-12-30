@@ -1,5 +1,80 @@
-import type { PropertySourceRecord } from "@/types/domain";
+import type {
+  MatchCounts,
+  MatchTier,
+  PropertySourceRecord,
+  PropertyWithIntelligence,
+} from "@/types/domain";
 import { formatCurrency, formatDateShort } from "@/lib/utils";
+
+export const VERIFIED_TIER_MAX_AGE_DAYS = 7;
+
+export function getLatestSourceCheckDate(
+  sources: readonly Pick<PropertySourceRecord, "last_checked_at">[]
+): string | null {
+  let latest: string | null = null;
+  let latestMs = Number.NEGATIVE_INFINITY;
+  for (const source of sources) {
+    const checked = new Date(source.last_checked_at);
+    const ms = checked.getTime();
+    if (!Number.isFinite(ms)) continue;
+    const value =
+      typeof source.last_checked_at === "string"
+        ? source.last_checked_at
+        : checked.toISOString();
+    if (latest === null || ms > latestMs) {
+      latest = value;
+      latestMs = ms;
+    }
+  }
+  return latest;
+}
+
+export function classifyMatchTier(
+  property: Pick<
+    PropertyWithIntelligence,
+    | "property_status"
+    | "catalog_research_only"
+    | "effective_verification_status"
+    | "sources"
+  >,
+  now: Date = new Date()
+): MatchTier | null {
+  if (
+    property.property_status === "INACTIVE" ||
+    property.catalog_research_only === true ||
+    property.effective_verification_status === "OUTDATED"
+  ) {
+    return null;
+  }
+  if (property.effective_verification_status === "NEEDS_CONFIRMATION") {
+    return "unconfirmed";
+  }
+  const verifiedDate = getAuthoritativeVerificationDate(property.sources);
+  const verifiedMs = verifiedDate ? Date.parse(verifiedDate) : Number.NaN;
+  if (
+    !verifiedDate ||
+    !Number.isFinite(verifiedMs) ||
+    now.getTime() - verifiedMs > VERIFIED_TIER_MAX_AGE_DAYS * 86_400_000
+  ) {
+    return "unconfirmed";
+  }
+  return "verified";
+}
+
+export function emptyMatchCounts(): MatchCounts {
+  return {
+    verified_evaluated_count: 0,
+    verified_in_budget_count: 0,
+    unconfirmed_evaluated_count: 0,
+    unconfirmed_in_budget_count: 0,
+    evaluated_count: 0,
+    in_budget_count: 0,
+  };
+}
+
+export function formatMatchDenominator(counts: MatchCounts): string {
+  return `${counts.verified_in_budget_count} of ${counts.verified_evaluated_count} verified · ${counts.unconfirmed_in_budget_count} of ${counts.unconfirmed_evaluated_count} unconfirmed in your budget`;
+}
 
 /** The only authoritative verification-date selector. Observation history is not evidence. */
 export function getAuthoritativeVerificationDate(

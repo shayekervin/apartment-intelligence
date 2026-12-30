@@ -4,6 +4,7 @@ import {
   createSupabaseServerClient,
   isSupabaseServerConfigured,
 } from "@/lib/supabase/server";
+import { emptyMatchCounts } from "@/lib/provenance";
 import {
   getMissingRequiredFields,
   type RequiredMatchField,
@@ -62,7 +63,9 @@ export async function runPublicConciergeTurn(input: {
   const missingRequiredFields = getMissingRequiredFields(preferences);
   const gated = missingRequiredFields.length > 0;
   const followUps = await generateFollowUpQuestions(preferences, priorHistory);
-  const { matches, matchCounts } = gated ? { matches: [], matchCounts: { evaluated_count: 0, in_budget_count: 0 } } : await renterMatchesWithCounts(preferences);
+  const { matches, matchCounts } = gated
+    ? { matches: [], matchCounts: emptyMatchCounts() }
+    : await renterMatchesWithCounts(preferences, { now: input.now });
 
   const replyResult = await generateConciergeReply({
     agent: {

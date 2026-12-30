@@ -12,6 +12,7 @@ import {
   Building2,
   CalendarDays,
   CheckCircle2,
+  Clock,
   Copy,
   Heart,
   Link2,
@@ -28,9 +29,11 @@ import {
   Input,
   Label,
   Select,
+  StatusBadge,
   Textarea,
   getNeighborhoodInputClassName,
 } from "@/components/ui/primitives";
+import { formatMatchDenominator } from "@/lib/provenance";
 import { SkipToContentLink } from "@/components/ui/workspace-primitives";
 import { TrecComplianceFooter } from "@/components/public/trec-compliance-footer";
 import {
@@ -579,6 +582,25 @@ export function RenterChoiceCard({
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span data-match-tier={p.match_tier} className="inline-flex">
+              {p.match_tier === "verified" ? (
+                <StatusBadge
+                  label="Confirmed this week"
+                  variant="emerald"
+                  status="verified"
+                  icon={<CheckCircle2 className="h-3 w-3" />}
+                />
+              ) : (
+                <StatusBadge
+                  label="Unconfirmed — confirm rate"
+                  variant="amber"
+                  status="unconfirmed"
+                  icon={<Clock className="h-3 w-3" />}
+                />
+              )}
+            </span>
+          </div>
           <MatchRankAndChips rank={p.rank} chips={p.reason_chips} />
           <h2 className="text-lg font-bold">
             {p.name} {p.demo && "· Demo"}
@@ -1165,9 +1187,13 @@ export function RenterConciergeExperience({
                     <h1 className="text-2xl font-bold tracking-tight">
                       {visibleMatches.length
                         ? "Which homes stand out?"
-                        : "No verified matches yet"}
+                        : "No matching homes yet"}
                     </h1>
-                    {matchCounts && criteria.budget_max !== null && <p className="mt-2 font-semibold" aria-live="polite">{matchCounts.in_budget_count} of {matchCounts.evaluated_count} in your budget</p>}
+                    {matchCounts && criteria.budget_max !== null && (
+                      <p className="mt-2 font-semibold" aria-live="polite">
+                        {formatMatchDenominator(matchCounts)}
+                      </p>
+                    )}
                     <p className="mt-2 text-brand-slate">
                       {visibleMatches.length
                         ? "Pick up to three to compare and share. Rent shown excludes fees. Your locator can confirm pricing and availability."
@@ -1480,7 +1506,7 @@ export function RenterConciergeExperience({
               )}
             </div>
             <p className="px-2 text-xs leading-5 text-brand-slate">
-              Only current records with a verification date appear here. You can ask{" "}
+              Verified results were confirmed this week; unconfirmed options show their last check date and should be confirmed with leasing. Outdated records are excluded. You can ask{" "}
               {first} to search for more options even if you don’t pick a home.
             </p>
           </aside>

@@ -48,6 +48,7 @@ import {
   MOVE_IN_INFERRED_CONFIDENCE,
 } from "@/lib/config/move-in";
 import { resetPgDatabaseForTests } from "@/lib/db";
+import { emptyMatchCounts } from "@/lib/provenance";
 import {
   executeAndPersistAgentSearch,
   extractRenterPreferences,
@@ -211,7 +212,7 @@ describe("T3 completeness gate, year inference, banner, and parking", () => {
         expect(blocked.provisional).toBe(false);
         expect(blocked.matches).toEqual([]);
         expect(blocked.search).toBeNull();
-        expect(blocked.matchCounts).toEqual({ evaluated_count: 0, in_budget_count: 0 });
+        expect(blocked.matchCounts).toEqual(emptyMatchCounts());
         expect(blocked.missingRequiredFields).toEqual([c.field]);
         expect(blocked.followUpQuestions).toHaveLength(1);
         expect(blocked.followUpQuestions[0]).toMatch(c.questionRegex);
@@ -226,7 +227,7 @@ describe("T3 completeness gate, year inference, banner, and parking", () => {
         expect(conciergeBlocked.gated).toBe(true);
         expect(conciergeBlocked.provisional).toBe(false);
         expect(conciergeBlocked.matches).toEqual([]);
-        expect(conciergeBlocked.matchCounts).toEqual({ evaluated_count: 0, in_budget_count: 0 });
+        expect(conciergeBlocked.matchCounts).toEqual(emptyMatchCounts());
         expect(conciergeBlocked.missingRequiredFields).toEqual([c.field]);
         expect(conciergeBlocked.followUpQuestions).toHaveLength(1);
         expect(conciergeBlocked.followUpQuestions[0]).toMatch(c.questionRegex);

@@ -6,9 +6,11 @@ import {
   warnFairHousingProse,
 } from "@/lib/fair-housing-lint";
 import {
+  classifyMatchTier,
   formatGroundedValue,
   formatVerificationStatus,
   getAuthoritativeVerificationDate,
+  getLatestSourceCheckDate,
   groundRecordedProse,
 } from "@/lib/provenance";
 import { formatDateShort } from "@/lib/utils";
@@ -218,8 +220,10 @@ export function buildPropertyCaveats(
   criteria?: Partial<ExtractedSearchCriteria> | null,
   options?: { now?: Date; limit?: number }
 ): RationaleCitedItem[] {
-  const nowMs = (options?.now ?? new Date()).getTime();
+  const now = options?.now ?? new Date();
+  const nowMs = now.getTime();
   const authDate = getAuthoritativeVerificationDate(property.sources);
+  const latestCheckDate = getLatestSourceCheckDate(property.sources);
   const rawCaveats: RationaleCitedItem[] = [];
 
   const push = (text: string, source_field: string) => {
@@ -229,6 +233,45 @@ export function buildPropertyCaveats(
       rawCaveats.push({ text: grounded, source_field });
     }
   };
+
+  // 1. Place verification/freshness caveat first so limit: 2 never truncates it.
+  if (classifyMatchTier(property, now) !== "verified") {
+    if (authDate !== null) {
+      const ageDays = Math.max(0, Math.floor((nowMs - Date.parse(authDate)) / 86_400_000));
+      if (
+        latestCheckDate &&
+        Date.parse(latestCheckDate) > Date.parse(authDate) &&
+        property.effective_verification_status !== "VERIFIED"
+      ) {
+        push(
+          `Last checked ${formatDateShort(latestCheckDate)} (last verified ${formatDateShort(authDate)}) — confirm current rates with leasing`,
+          "property_sources.last_checked_at"
+        );
+      } else {
+        push(
+          `Last checked ${formatDateShort(authDate)} (${ageDays} days ago) — confirm current rates with leasing`,
+          "property_sources.last_checked_at"
+        );
+      }
+    } else if (latestCheckDate !== null) {
+      const ageDays = Math.max(0, Math.floor((nowMs - Date.parse(latestCheckDate)) / 86_400_000));
+      push(
+        `Last checked ${formatDateShort(latestCheckDate)} (${ageDays} days ago, ${formatVerificationStatus(
+          property.effective_verification_status,
+          null
+        )}) — confirm current rates with leasing`,
+        "property_sources.last_checked_at"
+      );
+    } else {
+      push(
+        `No check date on record (${formatVerificationStatus(
+          property.effective_verification_status,
+          null
+        )}) — confirm current rates with leasing`,
+        "property_sources.last_checked_at"
+      );
+    }
+  }
 
   const { rent: relevantMinRent, sourceField: rentSourceField } = getRelevantMinRent(
     property,
@@ -249,25 +292,6 @@ export function buildPropertyCaveats(
       `Conditional fees excluded from monthly cost — confirm ${conditional.join(", ").slice(0, 400)} with leasing`,
       "properties.fee_schedule"
     );
-  }
-
-  // 1. Stale or missing latest VERIFIED source's last_checked_at
-  if (authDate === null) {
-    push(
-      `No verified pricing check on record (${formatVerificationStatus(
-        property.effective_verification_status,
-        null
-      )}) — confirm current rates with leasing`,
-      "property_sources.last_checked_at"
-    );
-  } else {
-    const ageDays = Math.max(0, Math.floor((nowMs - Date.parse(authDate)) / 86_400_000));
-    if (ageDays > 14 || property.effective_verification_status !== "VERIFIED") {
-      push(
-        `Latest verified check was ${formatDateShort(authDate)} (${ageDays} days ago) — confirm current rates with leasing`,
-        "property_sources.last_checked_at"
-      );
-    }
   }
 
   // 2. Stale or low-confidence feed observation

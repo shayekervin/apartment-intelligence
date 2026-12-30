@@ -466,14 +466,23 @@ describe("Project Apartment Intelligence — MVP Acceptance, RLS & Hallucination
     expect(searchRes.gated).toBe(false);
     expect(searchRes.provisional).toBe(true);
 
-    // Verify Addison Circle (>45 days stale) is explicitly flagged OUTDATED
-    const outdatedMatch = searchRes.matches.find((m) =>
-      m.property.property_name.includes("Addison Circle Parkside")
-    );
-    expect(outdatedMatch).toBeDefined();
-    expect(outdatedMatch?.verification_status).toBe("OUTDATED");
+    // OUTDATED Addison Circle (>45 days stale) is excluded from search results,
+    // while direct evaluation still explicitly flags it OUTDATED.
     expect(
-      outdatedMatch?.mismatch_reasons.some((r) => r.includes("OUTDATED"))
+      searchRes.matches.some((m) =>
+        m.property.property_name.includes("Addison Circle Parkside")
+      )
+    ).toBe(false);
+    const addison = (await listSharedPropertiesForAgent(agent.authUserId)).find((p) =>
+      p.property_name.includes("Addison Circle Parkside")
+    );
+    expect(addison).toBeDefined();
+    const outdatedMatch = evaluateDeterministicMatches(searchRes.criteria, [addison!])[0];
+    expect(outdatedMatch).toBeDefined();
+    expect(outdatedMatch.match_tier).toBeNull();
+    expect(outdatedMatch.verification_status).toBe("OUTDATED");
+    expect(
+      outdatedMatch.mismatch_reasons.some((r) => r.includes("OUTDATED"))
     ).toBe(true);
 
     // An unauthorized catalog entry stays available to the locator for review,

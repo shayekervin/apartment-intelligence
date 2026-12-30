@@ -105,6 +105,12 @@ function makeMatch(property: PropertyWithIntelligence): ApartmentMatchResult {
       moveIn: 4,
     },
     verification_status: property.effective_verification_status,
+    match_tier:
+      property.effective_verification_status === "VERIFIED"
+        ? "verified"
+        : property.effective_verification_status === "NEEDS_CONFIRMATION"
+          ? "unconfirmed"
+          : null,
   };
 }
 

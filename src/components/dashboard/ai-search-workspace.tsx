@@ -7,7 +7,10 @@ import {
   MatchRankAndChips,
   ScoreDebugBreakdown,
 } from "@/components/ui/match-rank-chips";
-import { getAuthoritativeVerificationDate } from "@/lib/provenance";
+import {
+  formatMatchDenominator,
+  getAuthoritativeVerificationDate,
+} from "@/lib/provenance";
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -16,6 +19,7 @@ import {
   Search,
   AlertTriangle,
   CheckCircle2,
+  Clock,
   FileSpreadsheet,
   HelpCircle,
   ExternalLink,
@@ -36,6 +40,7 @@ import {
   Input,
   Label,
   Select,
+  StatusBadge,
   Textarea,
   VerificationBadge,
   getNeighborhoodInputClassName,
@@ -109,6 +114,25 @@ export function LocatorMatchCard({
                 status={m.verification_status}
                 daysSinceVerified={m.property.days_since_verified}
               />
+              {m.match_tier ? (
+                <span data-match-tier={m.match_tier} className="inline-flex">
+                  {m.match_tier === "verified" ? (
+                    <StatusBadge
+                      label="Confirmed this week"
+                      variant="emerald"
+                      status="verified"
+                      icon={<CheckCircle2 className="h-3 w-3" />}
+                    />
+                  ) : (
+                    <StatusBadge
+                      label="Unconfirmed — confirm rate"
+                      variant="amber"
+                      status="unconfirmed"
+                      icon={<Clock className="h-3 w-3" />}
+                    />
+                  )}
+                </span>
+              ) : null}
               {m.hard_requirement_passed ? (
                 <Badge variant="blue">
                   <CheckCircle2 className="h-3 w-3" />
@@ -856,7 +880,7 @@ export function AiSearchWorkspace({
       {/* Matched Apartment Results */}
       {matchCounts && !gated && matches.length === 0 && budgetMax !== "" && (
         <p className="type-supporting" aria-live="polite">
-          {matchCounts.in_budget_count} of {matchCounts.evaluated_count} in your budget
+          {formatMatchDenominator(matchCounts)}
         </p>
       )}
       {matches.length > 0 ? (
@@ -867,7 +891,7 @@ export function AiSearchWorkspace({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-brand-blue-border bg-brand-blue-subtle/80 p-4">
             <div>
               <h2 className="text-base font-semibold text-brand-charcoal">
-                Grounded Property Matches{matchCounts && budgetMax !== "" ? ` · ${matchCounts.in_budget_count} of ${matchCounts.evaluated_count} in your budget` : ""}
+                Grounded Property Matches{matchCounts && budgetMax !== "" ? ` · ${formatMatchDenominator(matchCounts)}` : ""}
               </h2>
               <p className="text-xs text-brand-slate">
                 Ranked by criteria alignment with documented tie-breaks (price, latest verified check, distance). Always confirm non-verified rates before quoting.

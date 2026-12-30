@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { emptyMatchCounts } from "@/lib/provenance";
 import { toSafeErrorMessage } from "@/lib/security/api-errors";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { defaultShowStretch } from "@/lib/config/budget";
@@ -120,7 +121,7 @@ export async function POST(
         return NextResponse.json({
           criteria,
           matches: [],
-          matchCounts: { evaluated_count: 0, in_budget_count: 0 },
+          matchCounts: emptyMatchCounts(),
           gated: true,
           provisional: false,
           missingRequiredFields,

@@ -43,6 +43,7 @@ import {
   getNeighborhoodInputClassName,
 } from "@/components/ui/primitives";
 import * as authService from "@/lib/auth/service";
+import { emptyMatchCounts } from "@/lib/provenance";
 import { registerAgentAccount } from "@/lib/auth/service";
 import { signSessionToken } from "@/lib/auth/session";
 import {
@@ -560,7 +561,7 @@ describe("T10 small fixes bundle", () => {
           initialSession={{
             criteria: baseCriteria,
             matches: [],
-            matchCounts: { evaluated_count: 0, in_budget_count: 0 },
+            matchCounts: emptyMatchCounts(),
             shortlistIds: [],
             showStretch: false,
             step: 1,
