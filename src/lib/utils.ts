@@ -25,6 +25,27 @@ export function formatCurrency(amount: number | null | undefined): string {
   }).format(amount);
 }
 
+export function formatCurrencyExact(amount: number | null | undefined): string {
+  if (amount === null || amount === undefined || !Number.isFinite(amount)) {
+    return "Call for pricing";
+  }
+  const cents = Math.round(amount * 100);
+  const normalized = cents / 100;
+  if (cents % 100 === 0) {
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: "USD",
+      maximumFractionDigits: 0,
+    }).format(normalized);
+  }
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(normalized);
+}
+
 const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export function formatDateShort(dateInput: string | null | undefined): string {

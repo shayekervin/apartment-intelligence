@@ -4,7 +4,7 @@ import type {
   PropertySourceRecord,
   PropertyWithIntelligence,
 } from "@/types/domain";
-import { formatCurrency, formatDateShort } from "@/lib/utils";
+import { formatCurrency, formatCurrencyExact, formatDateShort } from "@/lib/utils";
 
 export const VERIFIED_TIER_MAX_AGE_DAYS = 7;
 export const UNCONFIRMED_TIER_MAX_AGE_DAYS = 30;
@@ -107,16 +107,27 @@ export function provenanceMarker(verifiedAt?: string | null): string {
     ? `recorded ${formatDateShort(verifiedAt)}` : "estimated";
 }
 
-export function formatCurrencyRange(value: number | null | undefined, max?: number | null): string {
+export function formatCurrencyRange(
+  value: number | null | undefined,
+  max?: number | null,
+  options?: { preserveDecimals?: boolean },
+): string {
   if (value == null || !Number.isFinite(value)) return "Call for pricing";
-  const low = formatCurrency(value);
-  const high = max != null && Number.isFinite(max) ? formatCurrency(max) : low;
+  const fmt = options?.preserveDecimals ? formatCurrencyExact : formatCurrency;
+  const low = fmt(value);
+  const high = max != null && Number.isFinite(max) ? fmt(max) : low;
   return low === high ? low : `${low} – ${high}`;
 }
 
-export function formatGroundedValue(value: number | null | undefined, verifiedAt?: string | null, max?: number | null, unit = "/mo"): string {
+export function formatGroundedValue(
+  value: number | null | undefined,
+  verifiedAt?: string | null,
+  max?: number | null,
+  unit = "/mo",
+  options?: { preserveDecimals?: boolean },
+): string {
   if (value == null || !Number.isFinite(value)) return "Call for pricing";
-  return `${formatCurrencyRange(value, max)}${unit} (${provenanceMarker(verifiedAt)})`;
+  return `${formatCurrencyRange(value, max, options)}${unit} (${provenanceMarker(verifiedAt)})`;
 }
 
 export function formatVerificationStatus(status: string, verifiedAt?: string | null): string {

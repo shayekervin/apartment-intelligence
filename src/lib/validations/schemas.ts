@@ -200,8 +200,11 @@ const feeScheduleItemSchema = z.object({
 
 const feeAmountSchema = z.number().min(0).max(50000).optional().nullable();
 
+export const monthlyFeesStatusSchema = z.enum(["verified", "none", "unknown"]);
+
 export const feeScheduleSchema = z
   .object({
+    monthly_fees_status: monthlyFeesStatusSchema.optional().nullable(),
     application_fee: feeAmountSchema,
     admin_fee: feeAmountSchema,
     security_deposit: feeAmountSchema,
@@ -225,7 +228,35 @@ export const feeScheduleSchema = z
   .refine(
     (o) => Object.keys(o).length <= 30,
     "Too many fee schedule entries"
-  );
+  )
+  .superRefine((schedule, ctx) => {
+    const hasTrash = typeof schedule.trash_fee === "number";
+    const hasAmenity = typeof schedule.amenity_fee === "number";
+    const requiredOther = (schedule.other_fees ?? []).filter(
+      (f) => f.frequency === "monthly" && f.required !== false
+    );
+    const hasMandatoryEntry = hasTrash || hasAmenity || requiredOther.length > 0;
+    const hasPositiveMandatory =
+      (schedule.trash_fee ?? 0) > 0 ||
+      (schedule.amenity_fee ?? 0) > 0 ||
+      requiredOther.some((f) => f.amount > 0);
+    if (schedule.monthly_fees_status === "none" && hasPositiveMandatory) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["monthly_fees_status"],
+        message:
+          "monthly_fees_status cannot be 'none' when positive mandatory monthly fees are recorded",
+      });
+    }
+    if (schedule.monthly_fees_status === "verified" && !hasMandatoryEntry) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["monthly_fees_status"],
+        message:
+          "Use monthly_fees_status 'none' when no mandatory monthly fees apply, or record mandatory monthly fee amounts",
+      });
+    }
+  });
 
 export const extractedPreferencesSchema = z.object({
   preferred_cities: z.array(z.string().max(80)).max(20).default([]),

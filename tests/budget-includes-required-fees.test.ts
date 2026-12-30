@@ -1,11 +1,20 @@
 import { readFileSync } from "node:fs";
-import { effectiveMonthlyCost } from "@/lib/config/budget";
+import {
+  computeStretchDelta,
+  effectiveMonthlyCost,
+  formatStretchChipLabel,
+  resolveMonthlyFeesStatus,
+} from "@/lib/config/budget";
 import { afterEach, expect, it, vi } from "vitest";
-import { executeAndPersistAgentSearch, extractRenterPreferences, matchApartments } from "@/lib/services/ai-locator";
+import { executeAndPersistAgentSearch, extractRenterPreferences, matchApartments, searchProperties } from "@/lib/services/ai-locator";
 import { evaluateDeterministicMatches } from "@/lib/services/matching";
+import * as propertiesService from "@/lib/services/properties";
+import { buildPropertyCaveats } from "@/lib/services/rationale";
 import { renterChoice } from "@/lib/services/renter-choices";
-import { extractedPreferencesSchema } from "@/lib/validations/schemas";
-import type { FeeSchedule, PropertyWithIntelligence } from "@/types/domain";
+import * as supabaseService from "@/lib/supabase/server";
+import { extractedPreferencesSchema, feeScheduleSchema } from "@/lib/validations/schemas";
+import type { FeeSchedule, MatchCounts, PropertyWithIntelligence } from "@/types/domain";
+import { emptyMatchCounts } from "@/lib/provenance";
 
 const [base, cheaper]: PropertyWithIntelligence[] = JSON.parse(
   readFileSync("fixtures/t6-200-properties.json", "utf8")
@@ -112,7 +121,7 @@ it("defaults to unknown and keeps a confirmed basis across turns", async () => {
   expect(next.preferences.budget_basis).toBe("total_monthly");
 });
 
-const monthlyExtras = { pet_rent: 30, parking_fee: 65 };
+const monthlyExtras: FeeSchedule = { monthly_fees_status: "none", pet_rent: 30, parking_fee: 65 };
 const plan = { pricing_min: 1575 };
 
 it.each(["dog", "cat", "other"] as const)("includes pet rent for %s", pets_required => {
@@ -177,4 +186,175 @@ it("uses the renter's combined charges in matching, explanations and plan stretc
   expect(JSON.stringify(result.rationale.caveats)).not.toMatch(/conditional fees/i);
   const [unknown] = evaluateDeterministicMatches({ ...criteria, budget_basis: "unknown" }, [property]);
   expect(unknown.reason_chips.some(c => c.label.includes("$1,670"))).toBe(true);
+});
+
+it.each<[string, FeeSchedule | null | undefined]>([
+  ["null", null],
+  ["undefined", undefined],
+  ["empty object", {}],
+  ["one-time fees only", { application_fee: 75, admin_fee: 175 }],
+  ["pet and parking only without status", { pet_rent: 30, parking_fee: 65 }],
+  ["zero trash without status", { trash_fee: 0 }],
+  ["one-time other_fees only", { other_fees: [{ label: "Application", frequency: "one_time", amount: 60 }] }],
+  ["optional-only other_fees", { other_fees: [{ label: "Storage", frequency: "monthly", required: false, amount: 50 }] }],
+  ["partial trash marked unknown", { trash_fee: 25, monthly_fees_status: "unknown" }],
+  ["status unknown only", { monthly_fees_status: "unknown" }],
+])("never implies $0 mandatory monthly fees for %s", async (_label, schedule) => {
+  expect(resolveMonthlyFeesStatus(schedule)).toBe("unknown");
+  const cost = effectiveMonthlyCost({ fee_schedule: schedule }, { pricing_min: 1500 }, "total_monthly");
+  expect(cost.monthlyFeesStatus).toBe("unknown");
+  expect(cost.requiredMonthlyFees).toBeNull();
+  expect(cost.total).toBeNull();
+  expect(cost.comparison).toBeNull();
+
+  const criteria = extractedPreferencesSchema.parse({ budget_max: 1650, budget_basis: "total_monthly" });
+  const property: PropertyWithIntelligence = {
+    ...base,
+    property_name: "Partial Fee Test",
+    fee_schedule: schedule ?? null,
+    floor_plans: [{ ...base.floor_plans[0], pricing_min: 1500, pricing_max: 1500, availability_status: "AVAILABLE" }],
+  };
+  const [result] = evaluateDeterministicMatches(criteria, [property]);
+  expect(result.hard_requirement_passed).toBe(false);
+  expect(result.mismatch_reasons.join(" ")).toMatch(/monthly fees not recorded/i);
+  const chipLabels = result.reason_chips.map((c) => c.label).join(" ");
+  expect(chipLabels).toMatch(/monthly fees not recorded/i);
+  expect(chipLabels).not.toMatch(/under budget|lowest rent in your budget/i);
+  const { matches } = await matchApartments(criteria, [property]);
+  expect(matches).toHaveLength(0);
+  const caveats = buildPropertyCaveats(property, property.floor_plans, criteria);
+  expect(caveats.some((c) => /fee schedule is not on file|mandatory monthly fees are not recorded/i.test(c.text))).toBe(true);
+});
+
+it.each<[string, FeeSchedule]>([
+  ["status none", { monthly_fees_status: "none" }],
+  ["status none with one-time fees", { monthly_fees_status: "none", application_fee: 75, admin_fee: 175 }],
+  ["status verified with zero trash and amenity", { monthly_fees_status: "verified", trash_fee: 0, amenity_fee: 0 }],
+])("accepts verified zero mandatory monthly fees for %s", (_label, schedule) => {
+  expect(feeScheduleSchema.safeParse(schedule).success).toBe(true);
+  expect(resolveMonthlyFeesStatus(schedule)).toBe("none");
+  const cost = effectiveMonthlyCost({ fee_schedule: schedule }, { pricing_min: 1500 }, "total_monthly");
+  expect(cost.requiredMonthlyFees).toBe(0);
+  expect(cost.total).toBe(1500);
+  expect(cost.comparison).toBe(1500);
+
+  const criteria = extractedPreferencesSchema.parse({ budget_max: 1650, budget_basis: "total_monthly" });
+  const property: PropertyWithIntelligence = {
+    ...base,
+    fee_schedule: schedule,
+    floor_plans: [{ ...base.floor_plans[0], pricing_min: 1500, pricing_max: 1500, availability_status: "AVAILABLE" }],
+  };
+  const lowerVerified: PropertyWithIntelligence = {
+    ...cheaper,
+    fee_schedule: { monthly_fees_status: "none" },
+    floor_plans: [{ ...cheaper.floor_plans[0], pricing_min: 1400, pricing_max: 1400, availability_status: "AVAILABLE" }],
+  };
+  const [single] = evaluateDeterministicMatches(criteria, [property]);
+  expect(single.hard_requirement_passed).toBe(true);
+  expect(single.score_breakdown.budget).toBe(25);
+  expect(single.reason_chips.map((c) => c.label).join(" ")).toMatch(/lowest rent in your budget/i);
+  const results = evaluateDeterministicMatches(criteria, [property, lowerVerified]);
+  const result = results.find((m) => m.property_id === property.id)!;
+  expect(result.reason_chips.map((c) => c.label).join(" ")).toMatch(/\$150\/mo.*under budget/i);
+});
+
+it("rejects contradictory monthly_fees_status in Zod and fails closed in effectiveMonthlyCost", () => {
+  const contradictoryNone: FeeSchedule = { monthly_fees_status: "none", trash_fee: 25 };
+  const contradictoryVerified: FeeSchedule = { monthly_fees_status: "verified", application_fee: 75 };
+  expect(feeScheduleSchema.safeParse(contradictoryNone).success).toBe(false);
+  expect(feeScheduleSchema.safeParse(contradictoryVerified).success).toBe(false);
+  expect(effectiveMonthlyCost({ fee_schedule: contradictoryNone }, { pricing_min: 1500 }, "total_monthly")).toMatchObject({
+    monthlyFeesStatus: "unknown",
+    requiredMonthlyFees: null,
+    total: null,
+    comparison: null,
+  });
+  expect(effectiveMonthlyCost({ fee_schedule: contradictoryVerified }, { pricing_min: 1500 }, "total_monthly")).toMatchObject({
+    monthlyFeesStatus: "unknown",
+    requiredMonthlyFees: null,
+    total: null,
+    comparison: null,
+  });
+});
+
+it("excludes unknown-fee plans from searchProperties under total_monthly", async () => {
+  const now = new Date("2026-12-30T12:00:00Z");
+  const planId = base.floor_plans[0].id;
+  const partialProperty: PropertyWithIntelligence = {
+    ...base,
+    is_demo_seed: false,
+    property_status: "ACTIVE",
+    catalog_research_only: false,
+    effective_verification_status: "VERIFIED",
+    sources: [{ ...base.sources[0], verification_status: "VERIFIED", last_checked_at: "2026-12-28T12:00:00Z", feed_confidence: null }],
+    fee_schedule: { application_fee: 75, admin_fee: 175 },
+    floor_plans: [{ ...base.floor_plans[0], id: planId, pricing_min: 1500, pricing_max: 1500, availability_status: "AVAILABLE" }],
+  };
+  vi.spyOn(supabaseService, "isSupabaseServerConfigured").mockReturnValue(true);
+  vi.spyOn(supabaseService, "createSupabaseServerClient").mockResolvedValue({
+    rpc: vi.fn().mockResolvedValue({ data: { [planId]: partialProperty.id }, error: null }),
+  } as unknown as NonNullable<Awaited<ReturnType<typeof supabaseService.createSupabaseServerClient>>>);
+  vi.spyOn(propertiesService, "hydratePropertiesFromSupabase").mockResolvedValue([partialProperty]);
+
+  const counts: MatchCounts = emptyMatchCounts();
+  const criteria = extractedPreferencesSchema.parse({ budget_max: 1650, budget_basis: "total_monthly" });
+  const results = await searchProperties(criteria, { counts, now });
+  expect(results).toHaveLength(0);
+  expect(counts.verified_evaluated_count).toBe(1);
+  expect(counts.verified_in_budget_count).toBe(0);
+  expect(counts.in_budget_count).toBe(0);
+  vi.restoreAllMocks();
+});
+
+it("preserves exact decimal cents across cost math, mismatch reasons, stretch deltas, and savings chips", () => {
+  const decimalFees: FeeSchedule = {
+    monthly_fees_status: "verified",
+    amenity_fee: 15,
+    other_fees: [
+      { label: "Pest control", frequency: "monthly", amount: 5, required: true },
+      { label: "Pest admin", frequency: "monthly", amount: 2.5, required: true },
+      { label: "Stormwater", frequency: "monthly", amount: 2.75, required: true },
+    ],
+  };
+  const cost = effectiveMonthlyCost({ fee_schedule: decimalFees }, { pricing_min: 1575 }, "total_monthly");
+  expect(cost.monthlyFeesStatus).toBe("verified");
+  expect(cost.requiredMonthlyFees).toBe(25.25);
+  expect(cost.total).toBe(1600.25);
+
+  // $1,650.40 total vs $1,650 hard cap
+  const tinyOverFees: FeeSchedule = {
+    monthly_fees_status: "verified",
+    other_fees: [{ label: "Utility admin", frequency: "monthly", amount: 50.4, required: true }],
+  };
+  const hardCriteria = extractedPreferencesSchema.parse({ budget_max: 1650, budget_basis: "total_monthly" });
+  const overProp: PropertyWithIntelligence = {
+    ...base,
+    fee_schedule: tinyOverFees,
+    floor_plans: [{ ...base.floor_plans[0], pricing_min: 1600, pricing_max: 1600, availability_status: "AVAILABLE" }],
+  };
+  const [overResult] = evaluateDeterministicMatches(hardCriteria, [overProp]);
+  expect(overResult.hard_requirement_passed).toBe(false);
+  expect(overResult.mismatch_reasons.join(" ")).toContain("$1,650.40");
+  expect(overResult.mismatch_reasons.join(" ")).toContain("$0.40");
+
+  // Stretch band preserves exact decimal delta
+  expect(computeStretchDelta(1650.4, 1650, 1800)).toBe(0.4);
+  expect(formatStretchChipLabel(0.4)).toBe("stretch, +$0.40 over");
+  const stretchCriteria = { ...hardCriteria, budget_soft: 1800 };
+  const [stretchResult] = evaluateDeterministicMatches(stretchCriteria, [overProp]);
+  expect(stretchResult.stretch_over_by).toBe(0.4);
+  expect(renterChoice(stretchResult, stretchCriteria).plans[0].stretch_over_by).toBe(0.4);
+
+  // Under-budget savings preserves $52.50 instead of rounding to $53
+  const underFees: FeeSchedule = {
+    monthly_fees_status: "verified",
+    other_fees: [{ label: "Trash admin", frequency: "monthly", amount: 22.5, required: true }],
+  };
+  const underProp: PropertyWithIntelligence = {
+    ...base,
+    fee_schedule: underFees,
+    floor_plans: [{ ...base.floor_plans[0], pricing_min: 1575, pricing_max: 1575, availability_status: "AVAILABLE" }],
+  };
+  const [underResult] = evaluateDeterministicMatches(hardCriteria, [underProp]);
+  expect(underResult.reason_chips.map((c) => c.label).join(" ")).toContain("$52.50/mo");
 });

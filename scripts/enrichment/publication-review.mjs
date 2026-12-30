@@ -22,7 +22,7 @@ export function publicationReviewSql(batch,rows) {
    select * from jsonb_to_recordset(E'${payload}'::jsonb) i(name text,street text,city text,zip text,stage_source text,facts jsonb)
  ), matched as materialized (
    select i.*,s.site_key from incoming i join intake.official_community_staging s
-   on s.site_key=i.zip||':'||intake.street(i.street) and s.property_name=i.name
+   on s.site_key in (i.zip||':'||intake.street(i.street), i.zip||':'||intake.street_legacy(i.street)) and s.property_name=i.name
    and s.address=i.street and s.city=i.city and s.source_url=i.stage_source
  ), ready as materialized (
    select m.* from matched m
