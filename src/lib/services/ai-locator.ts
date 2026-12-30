@@ -45,6 +45,7 @@ import {
   buildPropertyCaveats,
   buildStrengthsHighlights,
 } from "./rationale";
+import { assignRanksAndReasonChips } from "./reason-chips";
 import {
   hydratePropertiesFromExecutor,
   hydratePropertiesFromSupabase,
@@ -1537,10 +1538,12 @@ export async function matchApartments(
   provider: AiProviderMode;
 }> {
   const scored = evaluateDeterministicMatches(criteria, candidateProperties);
-  const top = scored.slice(0, options?.limit ?? 8);
+  const passed = scored.filter((m) => m.hard_requirement_passed);
+  const top = passed.slice(0, options?.limit ?? 8);
   const rationalized = buildMatchRationales(criteria, top);
+  const ranked = assignRanksAndReasonChips(criteria, rationalized);
 
-  return { matches: rationalized, provider: "deterministic-fallback" };
+  return { matches: ranked, provider: "deterministic-fallback" };
 }
 
 /**
@@ -2383,6 +2386,8 @@ export async function executeAndPersistAgentSearch(
         matched.matches.map((m) => ({
           search_id: savedSearch.id,
           property_id: m.property_id,
+          match_rank: m.rank,
+          reason_chips: m.reason_chips,
           match_score: m.match_score,
           match_explanation: m.match_explanation,
           match_rationale: m.rationale,
@@ -2438,12 +2443,14 @@ export async function executeAndPersistAgentSearch(
     for (const m of matched.matches) {
       await tx.query(
         `INSERT INTO public.matches (
-           search_id, property_id, match_score, match_explanation,
+           search_id, property_id, match_rank, reason_chips, match_score, match_explanation,
            match_rationale, mismatch_reasons, score_breakdown, verification_status
-         ) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb, $8)`,
+         ) VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7::jsonb, $8, $9::jsonb, $10)`,
         [
           savedSearch.id,
           m.property_id,
+          m.rank,
+          JSON.stringify(m.reason_chips),
           m.match_score,
           m.match_explanation,
           JSON.stringify(m.rationale),

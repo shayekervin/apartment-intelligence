@@ -2,6 +2,10 @@
 
 import {tourLabel} from "@/lib/tour-time";
 import { MatchRationaleSection } from "@/components/ui/match-rationale";
+import {
+  MatchRankAndChips,
+  ScoreDebugBreakdown,
+} from "@/components/ui/match-rank-chips";
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -48,9 +52,11 @@ import type { ClientProfileBundle } from "@/lib/services/crm";
 export function ClientDetailView({
   initialBundle,
   properties = [],
+  debugScore = false,
 }: {
   initialBundle: ClientProfileBundle;
   properties?: Array<{ id: string; property_name: string; city: string }>;
+  debugScore?: boolean;
 }) {
   const router = useRouter();
   const [bundle, setBundle] = useState(initialBundle);
@@ -744,12 +750,16 @@ export function ClientDetailView({
 
                       {s.matches.length > 0 ? (
                         <div className="divide-y divide-border/70">
-                          {s.matches.map((m) => (
+                          {s.matches.map((m, idx) => (
                             <div
                               key={m.id}
-                              className="py-2.5 first:pt-0 last:pb-0 flex flex-col gap-1.5 sm:flex-row sm:items-start sm:justify-between"
+                              className="py-2.5 first:pt-0 last:pb-0 space-y-2"
                             >
-                              <div className="space-y-1">
+                              <div className="space-y-1.5">
+                                <MatchRankAndChips
+                                  rank={m.match_rank ?? idx + 1}
+                                  chips={m.reason_chips ?? []}
+                                />
                                 <div className="flex flex-wrap items-center gap-2">
                                   <Link
                                     href={`/dashboard/properties/${m.property_id}`}
@@ -769,6 +779,12 @@ export function ClientDetailView({
                                     }
                                   />
                                 </div>
+                                {debugScore && m.score_breakdown ? (
+                                  <ScoreDebugBreakdown
+                                    matchScore={m.match_score}
+                                    breakdown={m.score_breakdown}
+                                  />
+                                ) : null}
                                 {m.match_rationale ? (
                                   <MatchRationaleSection
                                     rationale={m.match_rationale}
@@ -785,12 +801,6 @@ export function ClientDetailView({
                                   </p>
                                 ) : null}
                               </div>
-                              <Badge
-                                variant="charcoal"
-                                className="shrink-0 tabular-nums"
-                              >
-                                Fit Index: {m.match_score}/100
-                              </Badge>
                             </div>
                           ))}
                         </div>

@@ -6,7 +6,11 @@ import {
   isSupabaseServerConfigured,
 } from "@/lib/supabase/server";
 import { summarizeLeadIntake, type LeadListItem } from "@/lib/services/lead-intake";
-import { matchRationaleSchema } from "@/lib/validations/schemas";
+import {
+  matchRationaleSchema,
+  matchReasonChipsSchema,
+} from "@/lib/validations/schemas";
+import { deriveFallbackChipsFromRationale } from "@/lib/services/reason-chips";
 import type {
   ClientRecord,
   ClientStatus,
@@ -16,6 +20,8 @@ import type {
   LeadRecord,
   LeadStatus,
   MatchRationale,
+  MatchReasonChip,
+  MatchScoreBreakdown,
   PublicTourPassport,
   RenterPreferencesRecord,
   SearchRecord,
@@ -261,10 +267,13 @@ export interface ClientProfileBundle {
         property_name: string;
         city: string;
         neighborhood: string | null;
+        match_rank: number;
+        reason_chips: MatchReasonChip[];
         match_score: number;
         match_explanation: string;
         match_rationale?: MatchRationale | null;
         mismatch_reasons: string[];
+        score_breakdown: MatchScoreBreakdown | null;
         verification_status: string;
       }>;
     }
@@ -284,6 +293,49 @@ function parseMatchRationale(raw: unknown): MatchRationale | null {
   if (!raw || typeof raw !== "object") return null;
   const parsed = matchRationaleSchema.safeParse(raw);
   return parsed.success ? parsed.data : null;
+}
+
+function parseReasonChips(
+  raw: unknown,
+  rationale: MatchRationale | null
+): MatchReasonChip[] {
+  if (Array.isArray(raw)) {
+    const parsed = matchReasonChipsSchema.safeParse(raw);
+    if (parsed.success && parsed.data.length > 0) {
+      return parsed.data;
+    }
+  }
+  return deriveFallbackChipsFromRationale(rationale);
+}
+
+function parseScoreBreakdown(raw: unknown): MatchScoreBreakdown | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const keys = [
+    "budget",
+    "geography",
+    "bedrooms",
+    "bathrooms",
+    "amenities",
+    "parking",
+    "pets",
+    "moveIn",
+  ] as const;
+  for (const key of keys) {
+    if (typeof obj[key] !== "number" || !Number.isFinite(obj[key])) {
+      return null;
+    }
+  }
+  return {
+    budget: obj.budget as number,
+    geography: obj.geography as number,
+    bedrooms: obj.bedrooms as number,
+    bathrooms: obj.bathrooms as number,
+    amenities: obj.amenities as number,
+    parking: obj.parking as number,
+    pets: obj.pets as number,
+    moveIn: obj.moveIn as number,
+  };
 }
 
 function normalizeRenterPreferencesRow(
@@ -379,29 +431,34 @@ export async function getClientProfileBundle(
       const { data: mData } = await supabase
         .from("matches")
         .select(
-          "id, property_id, match_score, match_explanation, match_rationale, mismatch_reasons, verification_status, properties(property_name, city, neighborhood)"
+          "id, property_id, match_rank, reason_chips, match_score, match_explanation, match_rationale, mismatch_reasons, score_breakdown, verification_status, properties(property_name, city, neighborhood)"
         )
         .eq("search_id", s.id)
+        .order("match_rank", { ascending: true, nullsFirst: false })
         .order("match_score", { ascending: false });
 
       searchesWithMatches.push({
         ...s,
-        matches: (mData ?? []).map((m: Record<string, unknown>) => {
+        matches: (mData ?? []).map((m: Record<string, unknown>, idx: number) => {
           const p = m.properties as {
             property_name?: string;
             city?: string;
             neighborhood?: string | null;
           } | null;
+          const parsedRationale = parseMatchRationale(m.match_rationale);
           return {
             id: String(m.id),
             property_id: String(m.property_id),
             property_name: p?.property_name || "Apartment Community",
             city: p?.city || "DFW",
             neighborhood: p?.neighborhood ?? null,
+            match_rank: m.match_rank != null ? Number(m.match_rank) : idx + 1,
+            reason_chips: parseReasonChips(m.reason_chips, parsedRationale),
             match_score: Number(m.match_score),
             match_explanation: String(m.match_explanation),
-            match_rationale: parseMatchRationale(m.match_rationale),
+            match_rationale: parsedRationale,
             mismatch_reasons: (m.mismatch_reasons as string[]) ?? [],
+            score_breakdown: parseScoreBreakdown(m.score_breakdown),
             verification_status: String(m.verification_status),
           };
         }),
@@ -459,29 +516,40 @@ export async function getClientProfileBundle(
         property_name: string;
         city: string;
         neighborhood: string | null;
+        match_rank: number | null;
+        reason_chips: unknown;
         match_score: number;
         match_explanation: string;
         match_rationale: unknown;
         mismatch_reasons: string[];
+        score_breakdown: unknown;
         verification_status: string;
       }>(
         `SELECT m.id, m.property_id,
                 COALESCE(p.property_name, 'Apartment Community') AS property_name,
                 COALESCE(p.city, 'DFW') AS city,
                 p.neighborhood,
-                m.match_score, m.match_explanation, m.match_rationale, m.mismatch_reasons, m.verification_status
+                m.match_rank, m.reason_chips,
+                m.match_score, m.match_explanation, m.match_rationale, m.mismatch_reasons,
+                m.score_breakdown, m.verification_status
          FROM public.matches m
          LEFT JOIN public.properties p ON p.id = m.property_id
          WHERE m.search_id = $1
-         ORDER BY m.match_score DESC`,
+         ORDER BY m.match_rank ASC NULLS LAST, m.match_score DESC`,
         [s.id]
       );
       searchesWithMatches.push({
         ...s,
-        matches: mRes.rows.map((row) => ({
-          ...row,
-          match_rationale: parseMatchRationale(row.match_rationale),
-        })),
+        matches: mRes.rows.map((row, idx) => {
+          const parsedRationale = parseMatchRationale(row.match_rationale);
+          return {
+            ...row,
+            match_rank: row.match_rank != null ? Number(row.match_rank) : idx + 1,
+            reason_chips: parseReasonChips(row.reason_chips, parsedRationale),
+            match_rationale: parsedRationale,
+            score_breakdown: parseScoreBreakdown(row.score_breakdown),
+          };
+        }),
       });
     }
 

@@ -3,6 +3,10 @@
 import type { MatchCounts } from "@/types/domain";
 import { GroundedValue } from "@/components/ui/grounded-value";
 import { MatchRationaleSection } from "@/components/ui/match-rationale";
+import {
+  MatchRankAndChips,
+  ScoreDebugBreakdown,
+} from "@/components/ui/match-rank-chips";
 import { getAuthoritativeVerificationDate } from "@/lib/provenance";
 import React, { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
@@ -45,15 +49,27 @@ export function LocatorAiAssistant({
   open,
   onClose,
   clients,
+  debugScore,
 }: {
   open: boolean;
   onClose: () => void;
   clients: ClientRecord[];
+  debugScore?: boolean;
 }) {
   const router = useRouter();
   const titleId = useId();
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const [tab, setTab] = useState<AssistantTab>("intake");
+  const [urlDebugScore, setUrlDebugScore] = useState(false);
+
+  useEffect(() => {
+    if (debugScore !== undefined) return;
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    setUrlDebugScore(params.get("debug") === "score");
+  }, [debugScore, open]);
+
+  const effectiveDebugScore = debugScore ?? urlDebugScore;
 
   // Intake & Quick Match state
   const [clientId, setClientId] = useState("");
@@ -514,7 +530,8 @@ export function LocatorAiAssistant({
                         key={m.property_id}
                         className="rounded-xl border border-border bg-white p-3.5 space-y-2"
                       >
-                        <div className="flex items-start justify-between gap-2">
+                        <div className="space-y-1.5">
+                          <MatchRankAndChips rank={m.rank} chips={m.reason_chips} />
                           <div>
                             <Link
                               href={`/dashboard/properties/${m.property_id}`}
@@ -534,10 +551,14 @@ export function LocatorAiAssistant({
                               </span>
                             </p>
                           </div>
-                          <Badge variant="charcoal" className="tabular-nums shrink-0">
-                            Fit {m.match_score}/100
-                          </Badge>
                         </div>
+
+                        {effectiveDebugScore ? (
+                          <ScoreDebugBreakdown
+                            matchScore={m.match_score}
+                            breakdown={m.score_breakdown}
+                          />
+                        ) : null}
 
                         <div className="flex flex-wrap items-center gap-1.5">
                           <VerificationBadge status={m.verification_status} />

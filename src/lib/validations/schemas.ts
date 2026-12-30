@@ -278,6 +278,14 @@ export const matchRationaleSchema = z.object({
   caveats: z.array(rationaleCitedItemSchema).max(6),
 });
 
+export const matchReasonChipSchema = z.object({
+  label: z.string().trim().min(1).max(160),
+  source_field: z.string().trim().min(1).max(120),
+  kind: z.enum(["delta", "criterion", "record"]),
+});
+
+export const matchReasonChipsSchema = z.array(matchReasonChipSchema).max(3);
+
 export const FOLLOW_UP_DRAFT_MAX_LENGTH = {
   sms: 600,
   email: 2000,

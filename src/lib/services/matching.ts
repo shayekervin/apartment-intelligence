@@ -6,6 +6,12 @@ import {
   estimatePeakCommuteMinutes,
   haversineMiles,
 } from "./rationale";
+import {
+  assignRanksAndReasonChips,
+  getMatchDistanceMiles,
+  getMatchRelevantMinRent,
+  resolveDistanceHub,
+} from "./reason-chips";
 import type {
   ApartmentMatchResult,
   ExtractedSearchCriteria,
@@ -13,6 +19,76 @@ import type {
   MatchScoreBreakdown,
   PropertyWithIntelligence,
 } from "@/types/domain";
+
+/**
+ * Documented deterministic tie-break chain applied after:
+ * 1. hard_requirement_passed (desc)
+ * 2. is_stretch (asc — in-budget before stretch)
+ * 3. match_score (desc)
+ *
+ * Tie-break chain:
+ * 1. price asc (lowest matching floor plan pricing_min, fallback property.min_rent; nulls last)
+ * 2. latest VERIFIED source's last_checked_at desc (via getAuthoritativeVerificationDate;
+ *    never reads properties.last_verified_at; nulls last)
+ * 3. distance asc (Haversine miles to resolved DFW hub; nulls last)
+ * Final stability tie-breaker: property_id asc.
+ */
+export const MATCH_TIE_BREAK_CHAIN = [
+  "price_asc",
+  "latest_verified_source_last_checked_at_desc",
+  "distance_asc",
+] as const;
+
+export function compareMatches(
+  a: ApartmentMatchResult,
+  b: ApartmentMatchResult,
+  criteria: ExtractedSearchCriteria
+): number {
+  if (a.hard_requirement_passed !== b.hard_requirement_passed) {
+    return a.hard_requirement_passed ? -1 : 1;
+  }
+  if (Boolean(a.is_stretch) !== Boolean(b.is_stretch)) {
+    return a.is_stretch ? 1 : -1;
+  }
+  if (b.match_score !== a.match_score) {
+    return b.match_score - a.match_score;
+  }
+
+  // Tie-break 1: price asc (nulls last)
+  const priceA =
+    getMatchRelevantMinRent(a.property, a.matching_floor_plans).rent ??
+    Number.POSITIVE_INFINITY;
+  const priceB =
+    getMatchRelevantMinRent(b.property, b.matching_floor_plans).rent ??
+    Number.POSITIVE_INFINITY;
+  if (priceA !== priceB) {
+    return priceA - priceB;
+  }
+
+  // Tie-break 2: latest VERIFIED source's last_checked_at desc (nulls last)
+  const dateA = getAuthoritativeVerificationDate(a.property.sources);
+  const dateB = getAuthoritativeVerificationDate(b.property.sources);
+  const parsedA = dateA ? Date.parse(dateA) : Number.NEGATIVE_INFINITY;
+  const parsedB = dateB ? Date.parse(dateB) : Number.NEGATIVE_INFINITY;
+  const msA = Number.isFinite(parsedA) ? parsedA : Number.NEGATIVE_INFINITY;
+  const msB = Number.isFinite(parsedB) ? parsedB : Number.NEGATIVE_INFINITY;
+  if (msA !== msB) {
+    return msB - msA;
+  }
+
+  // Tie-break 3: distance asc (nulls last)
+  const hub = resolveDistanceHub(criteria);
+  const distA =
+    getMatchDistanceMiles(a.property, hub) ?? Number.POSITIVE_INFINITY;
+  const distB =
+    getMatchDistanceMiles(b.property, hub) ?? Number.POSITIVE_INFINITY;
+  if (Math.abs(distA - distB) > 1e-9) {
+    return distA - distB;
+  }
+
+  // Final deterministic stability tie-breaker
+  return a.property_id.localeCompare(b.property_id);
+}
 
 /**
  * Deterministic, Fair-Housing-compliant apartment evaluation engine.
@@ -400,6 +476,8 @@ export function evaluateDeterministicMatches(
       property_id: property.id,
       property,
       matching_floor_plans: candidatePlans,
+      rank: 0,
+      reason_chips: [],
       match_score: totalScore,
       match_explanation: "",
       rationale: {
@@ -417,15 +495,10 @@ export function evaluateDeterministicMatches(
     });
   }
 
-  const sorted = results.sort((a, b) => {
-    if (a.hard_requirement_passed !== b.hard_requirement_passed) {
-      return a.hard_requirement_passed ? -1 : 1;
-    }
-    if (Boolean(a.is_stretch) !== Boolean(b.is_stretch)) {
-      return a.is_stretch ? 1 : -1;
-    }
-    return b.match_score - a.match_score;
-  });
+  const sorted = results.sort((a, b) => compareMatches(a, b, criteria));
 
-  return buildMatchRationales(criteria, sorted);
+  return assignRanksAndReasonChips(
+    criteria,
+    buildMatchRationales(criteria, sorted)
+  );
 }

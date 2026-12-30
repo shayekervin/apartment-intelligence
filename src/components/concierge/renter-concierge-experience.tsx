@@ -3,6 +3,7 @@
 import type { MatchCounts } from "@/types/domain";
 import { GroundedValue } from "@/components/ui/grounded-value";
 import { MatchRationaleSection } from "@/components/ui/match-rationale";
+import { MatchRankAndChips } from "@/components/ui/match-rank-chips";
 import React, { useState, useRef } from "react";
 import Link from "next/link";
 import {
@@ -470,7 +471,8 @@ export function RenterChoiceCard({
       }
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
+        <div className="space-y-1.5">
+          <MatchRankAndChips rank={p.rank} chips={p.reason_chips} />
           <h2 className="text-lg font-bold">
             {p.name} {p.demo && "· Demo"}
           </h2>

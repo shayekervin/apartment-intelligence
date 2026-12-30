@@ -370,6 +370,14 @@ export interface MatchRationale {
   caveats: RationaleCitedItem[];
 }
 
+export type MatchReasonChipKind = "delta" | "criterion" | "record";
+
+export interface MatchReasonChip {
+  label: string;
+  source_field: string;
+  kind: MatchReasonChipKind;
+}
+
 export interface ComparisonPropertySnapshot {
   min_rent: number | null;
   max_rent: number | null;
@@ -400,6 +408,8 @@ export interface ApartmentMatchResult {
   property_id: string;
   property: PropertyWithIntelligence;
   matching_floor_plans: FloorPlanRecord[];
+  rank: number;
+  reason_chips: MatchReasonChip[];
   match_score: number;
   match_explanation: string;
   rationale: MatchRationale;

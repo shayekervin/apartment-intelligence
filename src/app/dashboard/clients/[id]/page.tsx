@@ -8,11 +8,16 @@ import { uuidParamSchema } from "@/lib/validations/schemas";
 
 export default async function ClientDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<{ debug?: string }>;
 }) {
-  const { authUserId } = await requireAgentSession();
-  const { id } = await params;
+  const { authUserId, profile } = await requireAgentSession();
+  const [{ id }, resolvedSearchParams] = await Promise.all([
+    params,
+    searchParams ?? Promise.resolve({} as { debug?: string }),
+  ]);
   if (!uuidParamSchema.safeParse(id).success) {
     notFound();
   }
@@ -23,6 +28,9 @@ export default async function ClientDetailPage({
   if (!bundle) {
     notFound();
   }
+  const debugScore =
+    resolvedSearchParams?.debug === "score" &&
+    bundle.client.agent_id === profile.id;
   return (
     <ClientDetailView
       initialBundle={bundle}
@@ -31,6 +39,7 @@ export default async function ClientDetailPage({
         property_name: p.property_name,
         city: p.city,
       }))}
+      debugScore={debugScore}
     />
   );
 }

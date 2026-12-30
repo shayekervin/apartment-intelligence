@@ -21,7 +21,15 @@
 3. **`searchProperties(criteria, dbContext)`**
    - Queries active shared PostgreSQL `properties` + `floor_plans` + `property_pricing` + `property_sources`, computing live verification status (`VERIFIED`, `NEEDS_CONFIRMATION`, `OUTDATED`).
 4. **`matchApartments(criteria, candidateProperties)`**
-   - Evaluates deterministic fit across 8 dimensions: Budget fit, Geographic/commute fit, Bedroom requirements, Bathroom requirements, Amenity fit, Parking fit, Pet requirements, and Move-in/availability compatibility. Flags any hard-requirement violation explicitly in `mismatch_reasons` so AI can never silently override a hard constraint.
+   - Evaluates deterministic fit across 8 dimensions (weights unchanged): Budget fit (0..25), Geographic/commute fit (0..20), Bedroom requirements (0..20), Bathroom requirements (0..10), Amenity fit (0..10), Parking fit (0..5), Pet requirements (0..5), and Move-in/availability compatibility (0..5). Flags any hard-requirement violation explicitly in `mismatch_reasons` so AI can never silently override a hard constraint.
+   - Filters out hard-failed matches (`hard_requirement_passed === false`) **before** taking the top-8 results.
+   - Ranks passing matches (in-budget before stretch, then `match_score` desc) using the documented tie-break chain:
+     1. **Price ascending** (lowest matching floor plan `pricing_min`, falling back to `property.min_rent`; nulls last).
+     2. **Latest `VERIFIED` source's `last_checked_at` descending** (via `getAuthoritativeVerificationDate`; never reads `properties.last_verified_at`; nulls last).
+     3. **Distance ascending** (Haversine miles to the resolved DFW hub; nulls last).
+     4. Final deterministic stability tie-breaker: `property_id` ascending.
+   - Assigns ordinal `rank` (`1..N`) and up to 3 grounded `reason_chips` derived deterministically from set-level deltas, passing criterion results, and recorded property fields (with adjacent-item collision breaking so consecutive cards do not share all reason chips).
+   - **UI score retirement:** Both the renter concierge UI and the default locator desk render ordinal rank and reason chips only — no numeric score. `match_score` and `score_breakdown` remain in authenticated locator API responses and persistence only; passing `?debug=score` on owning-locator dashboard routes (`/dashboard/search`, `/dashboard/clients/[id]`, and the dashboard assistant) reveals the component breakdown strictly to the owning locator. Public renter projections never include `match_score` or `score_breakdown`.
 5. **`explainPropertyMatch(criteria, scoredMatch)`**
    - Produces grounded natural-language trade-off explanations referencing only the property's verified database fields and explicitly calling out any `mismatch_reasons` or `NEEDS_CONFIRMATION` / `OUTDATED` pricing caveats.
 6. **`generateComparisonReport(clientCriteria, propertiesWithMatches)`**

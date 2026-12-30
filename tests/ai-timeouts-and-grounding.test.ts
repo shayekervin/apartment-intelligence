@@ -64,6 +64,14 @@ function makeMatch(property: PropertyWithIntelligence): ApartmentMatchResult {
     property_id: property.id,
     property,
     matching_floor_plans: [],
+    rank: 1,
+    reason_chips: [
+      {
+        label: `${property.city} location`,
+        source_field: "properties.city",
+        kind: "record",
+      },
+    ],
     match_score: 88,
     match_explanation: "Matches target area and layout based on recorded facts.",
     rationale: {
