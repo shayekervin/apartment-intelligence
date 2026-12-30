@@ -2,6 +2,7 @@
 
 import {tourLabel} from "@/lib/tour-time";
 import { MatchRationaleSection } from "@/components/ui/match-rationale";
+import { DraftHardeningPanel } from "@/components/ui/draft-hardening-panel";
 import {
   MatchRankAndChips,
   ScoreDebugBreakdown,
@@ -45,6 +46,9 @@ import { formatDateShort } from "@/lib/utils";
 import {
   CLIENT_STATUSES,
   type ClientStatus,
+  type DraftFieldCitation,
+  type FollowUpClientContext,
+  type FollowUpMatchRecord,
   type VerificationStatus,
 } from "@/types/domain";
 import type { ClientProfileBundle } from "@/lib/services/crm";
@@ -136,6 +140,10 @@ export function ClientDetailView({
   // Interaction logger & AI Follow-Up Assistant
   const [interactionType, setInteractionType] = useState("NOTE");
   const [interactionText, setInteractionText] = useState("");
+  const [draftRecords, setDraftRecords] = useState<FollowUpMatchRecord[]>([]);
+  const [draftClientContext, setDraftClientContext] =
+    useState<FollowUpClientContext | null>(null);
+  const [draftCitations, setDraftCitations] = useState<DraftFieldCitation[]>([]);
   const [draftLoading, setDraftLoading] = useState(false);
   const [savingInteraction, setSavingInteraction] = useState(false);
 
@@ -316,6 +324,11 @@ export function ClientDetailView({
       const data = await res.json();
       if (res.ok && data.draft) {
         setInteractionText(data.draft);
+        setDraftRecords(
+          Array.isArray(data.allowed_records) ? data.allowed_records : []
+        );
+        setDraftClientContext(data.client_context || null);
+        setDraftCitations(Array.isArray(data.citations) ? data.citations : []);
       } else {
         setActionError(data.error || "Unable to draft AI follow-up.");
       }
@@ -914,6 +927,34 @@ export function ClientDetailView({
                     value={interactionText}
                     onChange={(e) => setInteractionText(e.target.value)}
                   />
+                  {interactionType === "SMS" ||
+                  interactionType === "EMAIL" ||
+                  draftRecords.length > 0 ? (
+                    <DraftHardeningPanel
+                      className="mt-2.5"
+                      draft={interactionText}
+                      channel={interactionType === "EMAIL" ? "email" : "sms"}
+                      clientContext={
+                        draftClientContext ?? {
+                          full_name: client.full_name,
+                          budget_min: pref?.budget_min ?? client.budget_min,
+                          budget_max: pref?.budget_max ?? client.budget_max,
+                          budget_soft: pref?.budget_soft ?? null,
+                          bedroom_count:
+                            pref?.bedroom_count ?? client.bedroom_count,
+                          move_in_date:
+                            pref?.move_in_date ?? client.move_in_date,
+                          move_in_month: pref?.move_in_month ?? null,
+                          move_in_year: pref?.move_in_year ?? null,
+                        }
+                      }
+                      allowedRecords={draftRecords}
+                      citations={draftCitations}
+                      onDropNumber={(nextDraft) =>
+                        setInteractionText(nextDraft)
+                      }
+                    />
+                  ) : null}
                 </div>
                 <Button
                   type="submit"

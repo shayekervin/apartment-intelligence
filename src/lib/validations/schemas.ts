@@ -287,9 +287,15 @@ export const matchReasonChipSchema = z.object({
 export const matchReasonChipsSchema = z.array(matchReasonChipSchema).max(3);
 
 export const FOLLOW_UP_DRAFT_MAX_LENGTH = {
-  sms: 600,
+  sms: 319,
   email: 2000,
 } as const;
+
+export const followUpDraftRequestSchema = z.object({
+  clientId: z.string().uuid(),
+  channel: z.enum(["sms", "email"]).default("sms"),
+  selectedPropertyIds: z.array(z.string().uuid()).max(10).optional(),
+});
 
 export function getFollowUpDraftSchema(channel: "sms" | "email") {
   return z

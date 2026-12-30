@@ -3,6 +3,7 @@
 import type { MatchCounts } from "@/types/domain";
 import { GroundedValue } from "@/components/ui/grounded-value";
 import { MatchRationaleSection } from "@/components/ui/match-rationale";
+import { DraftHardeningPanel } from "@/components/ui/draft-hardening-panel";
 import {
   MatchRankAndChips,
   ScoreDebugBreakdown,
@@ -39,7 +40,10 @@ import { cn, formatCurrency } from "@/lib/utils";
 import type {
   ApartmentMatchResult,
   ClientRecord,
+  DraftFieldCitation,
   ExtractedSearchCriteria,
+  FollowUpClientContext,
+  FollowUpMatchRecord,
 } from "@/types/domain";
 import { ProvisionalMatchBanner } from "./ai-search-workspace";
 
@@ -93,6 +97,10 @@ export function LocatorAiAssistant({
   const [channel, setChannel] = useState<"sms" | "email">("sms");
   const [draftText, setDraftText] = useState("");
   const [draftProvider, setDraftProvider] = useState<string | null>(null);
+  const [draftRecords, setDraftRecords] = useState<FollowUpMatchRecord[]>([]);
+  const [draftClientContext, setDraftClientContext] =
+    useState<FollowUpClientContext | null>(null);
+  const [draftCitations, setDraftCitations] = useState<DraftFieldCitation[]>([]);
   const [drafting, setDrafting] = useState(false);
   const [loggingNote, setLoggingNote] = useState(false);
   const [copiedDraft, setCopiedDraft] = useState(false);
@@ -185,6 +193,11 @@ export function LocatorAiAssistant({
       } else {
         setDraftText(data.draft || "");
         setDraftProvider(data.provider || null);
+        setDraftRecords(
+          Array.isArray(data.allowed_records) ? data.allowed_records : []
+        );
+        setDraftClientContext(data.client_context || null);
+        setDraftCitations(Array.isArray(data.citations) ? data.citations : []);
       }
     } catch {
       setDraftError("Network error while drafting follow-up.");
@@ -659,6 +672,15 @@ export function LocatorAiAssistant({
                       placeholder="Click 'Draft Grounded Follow-Up' above to generate a client message referencing verified matches and accuracy caveats..."
                       value={draftText}
                       onChange={(e) => setDraftText(e.target.value)}
+                    />
+                    <DraftHardeningPanel
+                      className="mt-2.5"
+                      draft={draftText}
+                      channel={channel}
+                      clientContext={draftClientContext}
+                      allowedRecords={draftRecords}
+                      citations={draftCitations}
+                      onDropNumber={(nextDraft) => setDraftText(nextDraft)}
                     />
                   </div>
 

@@ -37,4 +37,10 @@
 7. **`summarizeClientConversation(transcriptOrInteractions)`**
    - Condenses multi-turn renter concierge messages or CRM interaction logs into an actionable locator brief.
 8. **`draftClientFollowUp(clientProfile, topMatches, channel)`**
-   - Drafts an authentic SMS or email follow-up referencing selected properties and asking to confirm tour times, clearly disclosing pricing verification status.
+   - Receives the widened follow-up input from `POST /api/ai/follow-up`: client budget/move-in context (`FollowUpClientContext`) plus hydrated matched property records (`FollowUpMatchRecord[]`) carrying floor-plan/pricing records, structured `fee_schedule` entries (or recorded fee notes when `fee_schedule` is null), and the latest `VERIFIED` source's `last_checked_at` (never `properties.last_verified_at` and never private `locator_notes`).
+   - Drafts channel-specific, field-cited outreach with `recorded [date]` or `estimated` markers:
+     - **Email:** 3 distinct sections (greeting, body with cited prices/fees and confirmation caveat, signoff).
+     - **SMS:** Single compact GSM-7 paragraph strictly under 320 characters (`FOLLOW_UP_DRAFT_MAX_LENGTH.sms = 319`).
+   - **SMS segment counting:** Telecom-accurate GSM 03.38 (GSM-7 basic = 1 septet, extended `^{}\[~]|€\f` = 2 septets; 160 single / 153 multipart) vs. UCS-2 / UTF-16 (70 single / 67 multipart), warning above 2 segments.
+   - **Pre-render number lint:** Flags any currency or numeric token not backed by a selected client/property record (exempting complete formatted verification dates and metadata field citations only, never day-of-month numbers), highlights flagged numbers in `<mark>`, and offers one-click **Drop number**.
+   - **Never auto-sends:** Drafts remain editable and unsent; locators copy or log them manually.
