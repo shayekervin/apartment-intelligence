@@ -1355,6 +1355,7 @@ Rules:
 - Preserve all already-confirmed values from existing_criteria unless the renter explicitly updates them.
 - Always return JSON arrays ([] when empty, never null) for preferred_cities, preferred_neighborhoods, and amenities, and plain numbers (not currency strings) for numeric fields.
 - Never expand budget_soft on firm budget language ("max", "under", "up to", "can't go over", "ceiling", or bare numbers); soft language only is expanded server-side.
+- Return compact single-line JSON (no pretty-printing) and include field_provenance entries ONLY for fields explicitly stated or updated in renter_message.
 - Fair Housing compliance: NEVER extract or infer protected characteristics (race, religion, national origin, sex, familial status, disability). Never invent requirements not stated by the renter.`,
         },
         {
