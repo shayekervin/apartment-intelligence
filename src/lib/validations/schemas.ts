@@ -532,19 +532,35 @@ export const conciergeChatSchema = z.object({
   currentCriteria: extractedPreferencesSchema.partial().optional(),
 });
 
-export const conciergeLeadCaptureSchema = z.object({
-  fullName: z.string().trim().min(2, "Your name is required").max(120),
-  email: z.string().trim().email("Enter a valid email address").toLowerCase(),
-  phone: z.string().trim().max(30).optional().nullable(),
-  consentGranted: z.literal(true, {
-    errorMap: () => ({
-      message: "Explicit consent is required before saving your contact information.",
-    }),
-  }),
-  consentText: z.string().trim().min(10).max(800),
-  criteria: extractedPreferencesSchema,
-  transcript: z.string().max(12000).optional().nullable(),
+export const renterSessionCreateSchema = z.object({
+  criteria: extractedPreferencesSchema.partial().default({}),
   shortlistIds: z.array(z.string().uuid()).max(3).default([]),
-  requestedTourPropertyId: z.string().uuid().optional().nullable().or(z.literal("")),
-  preferredTourDate: z.string().max(80).optional().nullable(),
+  showStretch: z.boolean().default(false),
 });
+
+export const conciergeLeadCaptureSchema = z
+  .object({
+    fullName: z.string().trim().min(2, "Your name is required").max(120),
+    email: z.string().trim().email("Enter a valid email address").toLowerCase(),
+    phone: z.string().trim().max(30).optional().nullable(),
+    consentGranted: z.literal(true, {
+      errorMap: () => ({
+        message: "Explicit consent is required before saving your contact information.",
+      }),
+    }),
+    consentText: z.string().trim().min(10).max(800),
+    criteria: extractedPreferencesSchema,
+    transcript: z.string().max(12000).optional().nullable(),
+    shortlistIds: z.array(z.string().uuid()).max(3).default([]),
+    requestedTourPropertyId: z.string().uuid().optional().nullable().or(z.literal("")),
+    preferredTourDate: z.string().max(80).optional().nullable(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.requestedTourPropertyId && !data.preferredTourDate?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["preferredTourDate"],
+        message: "Preferred tour date is required to request a tour.",
+      });
+    }
+  });

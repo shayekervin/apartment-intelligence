@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { CheckSquare, Plus, CheckCircle2, Circle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge, Input, Label, Select, Textarea } from "@/components/ui/primitives";
+import { Input, Label, Select, StatusBadge, Textarea } from "@/components/ui/primitives";
 import { EmptyState, PageHeader, StatusBanner } from "@/components/ui/workspace-primitives";
 import { formatDateShort } from "@/lib/utils";
 import type { ClientRecord, TaskRecord, TaskStatus } from "@/types/domain";
@@ -206,13 +206,24 @@ export function TasksManager({
                           </Link>
                         ) : null}
                       </div>
-                      <Badge
+                      <StatusBadge
                         variant={
                           done ? "emerald" : task.due_date ? "amber" : "default"
                         }
-                      >
-                        {task.due_date ? formatDateShort(task.due_date) : task.status}
-                      </Badge>
+                        status={task.status}
+                        label={
+                          done
+                            ? "Completed"
+                            : task.status === "IN_PROGRESS"
+                              ? "In Progress"
+                              : "Pending"
+                        }
+                        detail={
+                          task.due_date
+                            ? `Due ${formatDateShort(task.due_date)}`
+                            : null
+                        }
+                      />
                     </li>
                   );
                 })}

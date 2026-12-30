@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
 import { toSafeErrorMessage } from "@/lib/security/api-errors";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import { defaultShowStretch } from "@/lib/config/budget";
 import { getMissingRequiredFields } from "@/lib/config/completeness";
-import { inferMoveInWindow } from "@/lib/config/move-in";
+import {
+  inferMoveInWindow,
+  validateMoveInMonthYear,
+} from "@/lib/config/move-in";
+import { createRenterSessionToken } from "@/lib/security/renter-session";
 import {
   classifyPetsRequired,
   generateFollowUpQuestions,
@@ -92,6 +97,23 @@ export async function POST(
         });
       }
 
+      const moveInCheck = validateMoveInMonthYear(
+        criteria.move_in_month,
+        criteria.move_in_year
+      );
+      if (!moveInCheck.valid) {
+        return NextResponse.json(
+          { error: moveInCheck.error },
+          { status: 400 }
+        );
+      }
+
+      const resumeSession = await createRenterSessionToken({
+        agentSlug,
+        criteria,
+        showStretch: defaultShowStretch(criteria.budget_soft),
+      });
+
       const missingRequiredFields = getMissingRequiredFields(criteria);
       if (missingRequiredFields.length > 0) {
         const followUps = await generateFollowUpQuestions(criteria);
@@ -103,6 +125,8 @@ export async function POST(
           provisional: false,
           missingRequiredFields,
           followUpQuestions: followUps.questions,
+          resumeToken: resumeSession?.token ?? null,
+          resumeExpiresAt: resumeSession?.expiresAt ?? null,
         });
       }
 
@@ -115,6 +139,8 @@ export async function POST(
         provisional: false,
         missingRequiredFields: [],
         followUpQuestions: [],
+        resumeToken: resumeSession?.token ?? null,
+        resumeExpiresAt: resumeSession?.expiresAt ?? null,
       });
     }
     const parsed = conciergeChatSchema.safeParse(body);
@@ -131,9 +157,16 @@ export async function POST(
       history: parsed.data.history,
       currentCriteria: parsed.data.currentCriteria,
     });
+    const resumeSession = await createRenterSessionToken({
+      agentSlug,
+      criteria: result.criteria,
+      showStretch: defaultShowStretch(result.criteria.budget_soft),
+    });
     return NextResponse.json({
       ...result,
       matches: result.matches.map((m) => renterChoice(m, result.criteria)),
+      resumeToken: resumeSession?.token ?? null,
+      resumeExpiresAt: resumeSession?.expiresAt ?? null,
     });
   } catch (err) {
     const message = toSafeErrorMessage(

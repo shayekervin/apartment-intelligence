@@ -21,6 +21,7 @@ import {
   Select,
   Textarea,
   VerificationBadge,
+  getNeighborhoodInputClassName,
 } from "@/components/ui/primitives";
 import {
   EmptyState,
@@ -216,6 +217,12 @@ export function PropertiesCatalog({
                   <Input
                     id="p_neighborhood"
                     placeholder="Uptown"
+                    data-field-state={
+                      neighborhood.trim().length > 0 ? "value" : "placeholder"
+                    }
+                    className={getNeighborhoodInputClassName(
+                      neighborhood.trim().length > 0
+                    )}
                     value={neighborhood}
                     onChange={(e) => setNeighborhood(e.target.value)}
                   />

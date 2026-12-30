@@ -33,11 +33,19 @@ export async function POST(
     const body = await request.json();
     const parsed = conciergeLeadCaptureSchema.safeParse(body);
     if (!parsed.success) {
+      const isTourRequest = Boolean(
+        body &&
+          typeof body === "object" &&
+          "requestedTourPropertyId" in body &&
+          (body as { requestedTourPropertyId?: unknown }).requestedTourPropertyId
+      );
       return NextResponse.json(
         {
           error:
             parsed.error.issues[0]?.message ||
-            "Please complete required contact and consent fields.",
+            (isTourRequest
+              ? "Name, email, consent, and preferred tour date are required to request a tour."
+              : "Please complete required contact and consent fields."),
         },
         { status: 400 },
       );

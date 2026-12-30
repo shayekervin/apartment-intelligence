@@ -3,6 +3,21 @@ import type { FieldProvenanceEntry } from "@/types/domain";
 export const MOVE_IN_INFERRED_CONFIDENCE = 0.7;
 export const MOVE_IN_MAX_INFER_MONTHS_AHEAD = 12;
 
+export const MOVE_IN_MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
 const MONTH_NAME_MAP: Record<string, number> = {
   january: 1,
   jan: 1,
@@ -79,6 +94,56 @@ export function getChicagoYearMonth(now: Date = new Date()): {
     year: yearPart ? Number(yearPart) : now.getUTCFullYear(),
     month: monthPart ? Number(monthPart) : now.getUTCMonth() + 1,
   };
+}
+
+/**
+ * Defaults the move-in year for a selected month (1-12) using America/Chicago:
+ * returns current year when month >= current month, else current year + 1.
+ */
+export function defaultMoveInYearForMonth(
+  month: number,
+  options?: { now?: Date }
+): number {
+  const { year: currentYear, month: currentMonth } = getChicagoYearMonth(
+    options?.now
+  );
+  return month >= currentMonth ? currentYear : currentYear + 1;
+}
+
+export function getMoveInYearOptions(
+  now: Date = new Date(),
+  existingYear?: number | null
+): number[] {
+  const { year: currentYear } = getChicagoYearMonth(now);
+  const years = new Set<number>([currentYear, currentYear + 1, currentYear + 2]);
+  if (
+    typeof existingYear === "number" &&
+    Number.isInteger(existingYear) &&
+    existingYear >= 1900 &&
+    existingYear <= 2100
+  ) {
+    years.add(existingYear);
+  }
+  return Array.from(years).sort((a, b) => a - b);
+}
+
+export function formatMoveInMonthYear(month: number, year: number): string {
+  const name = MOVE_IN_MONTH_NAMES[month - 1];
+  if (!name) return String(year);
+  return `${name} ${year}`;
+}
+
+export function validateMoveInMonthYear(
+  month: number | null | undefined,
+  year: number | null | undefined
+): { valid: true } | { valid: false; error: string } {
+  if (month !== null && month !== undefined && (year === null || year === undefined)) {
+    return {
+      valid: false,
+      error: "Move-in month requires a move-in year.",
+    };
+  }
+  return { valid: true };
 }
 
 function addMonths(
@@ -261,8 +326,7 @@ export function inferMoveInWindow(
       };
     }
 
-    const inferredYear =
-      statedMonth >= currentMonth ? currentYear : currentYear + 1;
+    const inferredYear = defaultMoveInYearForMonth(statedMonth, options);
     return {
       moveInDateText: span,
       month: statedMonth,
