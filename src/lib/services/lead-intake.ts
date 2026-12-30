@@ -1,15 +1,29 @@
-import type { LeadRecord } from "@/types/domain";
+import type {
+  LeadRecord,
+  LeadSuggestedNextAction,
+  LeadSummaryField,
+  LeadVerificationGap,
+} from "@/types/domain";
 
 export type LeadListItem = Omit<LeadRecord, "intake_transcript" | "consent_text"> & {
   summary: { label: string; value: string }[];
+  structuredSummary?: LeadSummaryField[];
+  suggestedNextAction?: LeadSuggestedNextAction | null;
+  openTaskCount?: number;
+  lastActivityAt?: string | null;
+  lastActivityType?: string | null;
+  verificationGaps?: LeadVerificationGap[];
   tourStatus: "REQUESTED" | "CONFIRMED" | null;
   tourPropertyName?: string | null;
 };
 
 type IntakeFields = {
-  budget_min?: unknown; budget_max?: unknown; bedroom_count?: unknown; bathroom_count?: unknown;
-  move_in_date?: unknown; preferred_locations?: unknown; preferred_cities?: unknown;
-  preferred_neighborhoods?: unknown; pet_requirements?: unknown; parking_requirements?: unknown;
+  budget_min?: unknown; budget_max?: unknown; budget_soft?: unknown;
+  bedroom_count?: unknown; bathroom_count?: unknown;
+  move_in_date?: unknown; move_in_month?: unknown; move_in_year?: unknown; move_in_flexible?: unknown;
+  preferred_locations?: unknown; preferred_cities?: unknown;
+  preferred_neighborhoods?: unknown; pet_requirements?: unknown; pets_required?: unknown;
+  parking_requirements?: unknown; parking_required?: unknown;
   amenities?: unknown; commute_destination?: unknown; maximum_commute_minutes?: unknown;
   additional_requirements?: unknown;
 };
@@ -35,19 +49,40 @@ function limited(items: string[], max: number) {
   return items.slice(0, max).join(", ") + (items.length > max ? ` +${items.length - max} more` : "");
 }
 
-export function summarizeLeadIntake(client: IntakeFields, preferences: IntakeFields = {}): LeadListItem["summary"] {
+export function summarizeLeadIntake(client: IntakeFields, preferences: IntakeFields = {}): { label: string; value: string }[] {
   const get = (key: keyof IntakeFields) => preferences[key] ?? client[key];
   const money = (v: number) => "$" + v.toLocaleString("en-US", { maximumFractionDigits: 0 });
-  const min = number(get("budget_min")), max = number(get("budget_max"));
-  const budget = max !== null
+  const min = number(get("budget_min")), max = number(get("budget_max")), soft = number(get("budget_soft"));
+  const baseBudget = max !== null
     ? min !== null && min < max ? `${money(min)}–${money(max)}/mo` : `Up to ${money(max)}/mo`
     : min !== null ? `From ${money(min)}/mo` : "";
+  const budget =
+    max !== null && soft !== null && soft > max
+      ? `${baseBudget} (soft up to ${money(soft)}/mo)`
+      : baseBudget;
   const beds = number(get("bedroom_count")), baths = number(get("bathroom_count"));
-  const localeDate = short(get("move_in_date"), 42);
+  const moveInMonth = number(get("move_in_month"));
+  const moveInYear = number(get("move_in_year"));
+  const moveInFlexible = get("move_in_flexible") === true;
+  const structuredMoveIn =
+    moveInMonth !== null && moveInYear !== null
+      ? `${moveInMonth}/${moveInYear}${moveInFlexible ? " (flexible)" : ""}`
+      : "";
+  const localeDate = short(get("move_in_date"), 42) || structuredMoveIn;
   const areas = list(preferences.preferred_neighborhoods, preferences.preferred_cities);
   const destination = short(preferences.commute_destination, 60);
   const commute = number(preferences.maximum_commute_minutes);
-  const pets = short(preferences.pet_requirements, 70), parking = short(preferences.parking_requirements, 60);
+  const rawPetEnum = get("pets_required");
+  const structuredPet =
+    typeof rawPetEnum === "string" &&
+    (rawPetEnum === "none" || rawPetEnum === "dog" || rawPetEnum === "cat" || rawPetEnum === "other")
+      ? rawPetEnum === "none"
+        ? "No pets"
+        : rawPetEnum
+      : "";
+  const pets = short(preferences.pet_requirements, 70) || structuredPet;
+  const structuredParking = get("parking_required") === true ? "Required" : "";
+  const parking = short(preferences.parking_requirements, 60) || structuredParking;
   const needs = [pets && `Pets: ${pets}`, parking && `Parking: ${parking}`, limited(list(preferences.amenities), 3)].filter(Boolean).join(" · ");
   return [
     { label: "Budget & timing", value: [budget, localeDate && `Move-in: ${localeDate}`].filter(Boolean).join(" · ") },

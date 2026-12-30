@@ -35,7 +35,14 @@
 6. **`generateComparisonReport(clientCriteria, propertiesWithMatches)`**
    - Synthesizes concise property-by-property pros, cons, and verification reminders for an agent's shareable comparison report without inventing fees.
 7. **`summarizeClientConversation(transcriptOrInteractions)`**
-   - Condenses multi-turn renter concierge messages or CRM interaction logs into an actionable locator brief.
+   - Condenses multi-turn renter concierge messages or CRM interaction logs into an actionable locator brief without free model generation.
+   - **Lead Summary & Next Action (`src/lib/services/lead-summary.ts`):** Builds inbound lead summaries strictly from structured fields — criteria (`clients` + `renter_preferences`, including T1 fields), consent state (`leads.consent_status`), renter picks (`leads.shortlist_names`) and reactions (`comparison_properties.renter_reaction`), last activity (`interactions.interaction_date`, `renter_reacted_at`, `tours.created_at`, or `leads.created_at`), and open verification gaps (`matches.verification_status`, latest `VERIFIED` source's `property_sources.last_checked_at`, and `properties.fee_schedule`). Zero model calls are used.
+   - **Fixed Next-Action Rule Table** (evaluated in priority order, each creating a task on one click in `/dashboard/leads`):
+     1. `unverified_rate` → `"confirm rate"` (unverified or stale >14d latest `VERIFIED` source check)
+     2. `renter_picked` → `"book tour"` (shortlist pick, `LOVE`/`LIKE` reaction, or `REQUESTED` tour without a `CONFIRMED` tour)
+     3. `no_response_48h` → `"follow up"` (open lead with >= 48h since last activity)
+     4. `initial_follow_up` → `"follow up"` (`NEW` lead with no higher-priority trigger)
+   - **Automatic task on new leads:** `createClientRecord` and `capture_public_concierge_lead` automatically create a rule-table task when a lead is created. `listLeads` is read-only and never creates tasks.
 8. **`draftClientFollowUp(clientProfile, topMatches, channel)`**
    - Receives the widened follow-up input from `POST /api/ai/follow-up`: client budget/move-in context (`FollowUpClientContext`) plus hydrated matched property records (`FollowUpMatchRecord[]`) carrying floor-plan/pricing records, structured `fee_schedule` entries (or recorded fee notes when `fee_schedule` is null), and the latest `VERIFIED` source's `last_checked_at` (never `properties.last_verified_at` and never private `locator_notes`).
    - Drafts channel-specific, field-cited outreach with `recorded [date]` or `estimated` markers:
