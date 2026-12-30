@@ -1446,32 +1446,79 @@ export async function listLeads(authUserId: string): Promise<LeadListItem[]> {
   });
 }
 
-// Raw conversation is retrieved only on the explicit detail path. The original
-// concierge search belongs to the same client and intake transaction.
+// Raw conversation is retrieved only on the explicit detail path. Prefer the
+// explicit leads.search_id link when present, falling back to the legacy
+// same-transaction created_at match when search_id is null.
 export async function getLeadIntakeDetails(authUserId: string, agentId: string, leadId: string) {
-  type DetailLead = Pick<LeadRecord, "id"|"agent_id"|"client_id"|"created_at"|"source"|"consent_text">;
   type SearchText = { raw_conversation: string | null };
+  type LinkedSearch = { agent_id: string; raw_conversation: string | null };
+  type DetailLead = Pick<
+    LeadRecord,
+    "id" | "agent_id" | "client_id" | "search_id" | "created_at" | "source" | "consent_text"
+  > & {
+    search?: LinkedSearch | LinkedSearch[] | null;
+  };
   if (isSupabaseServerConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (!supabase) throw new Error("Intake unavailable.");
-    const { data: lead, error } = await supabase.from("leads")
-      .select("id,agent_id,client_id,created_at,source,consent_text").eq("id",leadId).eq("agent_id",agentId).maybeSingle<DetailLead>();
+    const { data: lead, error } = await supabase
+      .from("leads")
+      .select(
+        "id,agent_id,client_id,search_id,created_at,source,consent_text,search:searches(agent_id,raw_conversation)"
+      )
+      .eq("id", leadId)
+      .eq("agent_id", agentId)
+      .maybeSingle<DetailLead>();
     if (error) throw new Error("Intake unavailable.");
     if (!lead) return null;
-    if (lead.source !== "RENTER_CONCIERGE") return { transcript:null, consentText:lead.consent_text };
-    const { data: search, error: searchError } = await supabase.from("searches")
-      .select("raw_conversation").eq("agent_id",agentId).eq("client_id",lead.client_id)
-      .eq("created_at",lead.created_at).like("search_name","Concierge Intake%").limit(1).maybeSingle<SearchText>();
+    if (lead.source !== "RENTER_CONCIERGE") {
+      return { transcript: null, consentText: lead.consent_text };
+    }
+    if (lead.search_id) {
+      const linked = Array.isArray(lead.search) ? lead.search[0] : lead.search;
+      const transcript =
+        linked && linked.agent_id === agentId
+          ? (linked.raw_conversation ?? null)
+          : null;
+      return { transcript, consentText: lead.consent_text };
+    }
+    const { data: search, error: searchError } = await supabase
+      .from("searches")
+      .select("raw_conversation")
+      .eq("agent_id", agentId)
+      .eq("client_id", lead.client_id)
+      .eq("created_at", lead.created_at)
+      .like("search_name", "Concierge Intake%")
+      .limit(1)
+      .maybeSingle<SearchText>();
     if (searchError) throw new Error("Intake unavailable.");
-    return { transcript:search?.raw_conversation ?? null, consentText:lead.consent_text };
+    return { transcript: search?.raw_conversation ?? null, consentText: lead.consent_text };
   }
-  return withTenantDb(authUserId, async tx => {
-    const r = await tx.query<{ transcript:string|null; consentText:string|null }>(
+  return withTenantDb(authUserId, async (tx) => {
+    const r = await tx.query<{ transcript: string | null; consentText: string | null }>(
       `SELECT l.consent_text AS "consentText",
-          CASE WHEN l.source='RENTER_CONCIERGE' THEN (SELECT s.raw_conversation FROM public.searches s
-            WHERE s.agent_id=l.agent_id AND s.client_id=l.client_id AND s.created_at=l.created_at
-            AND s.search_name LIKE 'Concierge Intake%' ORDER BY s.id LIMIT 1) END AS transcript
-        FROM public.leads l WHERE l.id=$1 AND l.agent_id=$2`, [leadId, agentId]
+          CASE
+            WHEN l.source = 'RENTER_CONCIERGE' THEN
+              CASE
+                WHEN l.search_id IS NOT NULL THEN s_direct.raw_conversation
+                ELSE (
+                  SELECT s.raw_conversation
+                  FROM public.searches s
+                  WHERE s.agent_id = l.agent_id
+                    AND s.client_id = l.client_id
+                    AND s.created_at = l.created_at
+                    AND s.search_name LIKE 'Concierge Intake%'
+                  ORDER BY s.id
+                  LIMIT 1
+                )
+              END
+          END AS transcript
+        FROM public.leads l
+        LEFT JOIN public.searches s_direct
+          ON s_direct.id = l.search_id
+         AND s_direct.agent_id = l.agent_id
+        WHERE l.id = $1 AND l.agent_id = $2`,
+      [leadId, agentId]
     );
     return r.rows[0] ?? null;
   });
