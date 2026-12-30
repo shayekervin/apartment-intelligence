@@ -1,6 +1,7 @@
 "use client";
 
 import {tourLabel} from "@/lib/tour-time";
+import { MatchRationaleSection } from "@/components/ui/match-rationale";
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -768,9 +769,16 @@ export function ClientDetailView({
                                     }
                                   />
                                 </div>
-                                <p className="text-xs text-brand-slate">
-                                  {m.match_explanation}
-                                </p>
+                                {m.match_rationale ? (
+                                  <MatchRationaleSection
+                                    rationale={m.match_rationale}
+                                    compact
+                                  />
+                                ) : (
+                                  <p className="text-xs text-brand-slate">
+                                    {m.match_explanation}
+                                  </p>
+                                )}
                                 {m.mismatch_reasons?.length > 0 ? (
                                   <p className="text-xs text-amber-900">
                                     Trade-offs: {m.mismatch_reasons.join(" · ")}

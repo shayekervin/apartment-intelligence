@@ -66,6 +66,24 @@ function makeMatch(property: PropertyWithIntelligence): ApartmentMatchResult {
     matching_floor_plans: [],
     match_score: 88,
     match_explanation: "Matches target area and layout based on recorded facts.",
+    rationale: {
+      criterion_results: [
+        {
+          field: "city",
+          required: "Dallas",
+          actual: property.city,
+          pass: true,
+          source_field: "properties.city",
+        },
+      ],
+      differentiators: [
+        {
+          text: `${property.neighborhood || property.city} location`,
+          source_field: "properties.neighborhood",
+        },
+      ],
+      caveats: [],
+    },
     mismatch_reasons: [],
     hard_requirement_passed: true,
     score_breakdown: {

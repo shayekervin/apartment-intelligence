@@ -2,6 +2,7 @@
 
 import type { MatchCounts } from "@/types/domain";
 import { GroundedValue } from "@/components/ui/grounded-value";
+import { MatchRationaleSection } from "@/components/ui/match-rationale";
 import React, { useState, useRef } from "react";
 import Link from "next/link";
 import {
@@ -509,6 +510,7 @@ export function RenterChoiceCard({
           {p.amenities.slice(0, 5).join(" · ")}
         </p>
       )}
+      <MatchRationaleSection rationale={p.rationale} compact />
       {(p.warnings.length > 0 || p.pets || p.parking) && (
         <details className="text-xs leading-5">
           <summary className="cursor-pointer font-medium">

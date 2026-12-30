@@ -1,5 +1,11 @@
 import { computeStretchDelta } from "@/lib/config/budget";
 import { getAuthoritativeVerificationDate, groundRecordedProse, formatGroundedValue } from "@/lib/provenance";
+import {
+  DFW_HUBS,
+  buildMatchRationales,
+  estimatePeakCommuteMinutes,
+  haversineMiles,
+} from "./rationale";
 import type {
   ApartmentMatchResult,
   ExtractedSearchCriteria,
@@ -7,47 +13,6 @@ import type {
   MatchScoreBreakdown,
   PropertyWithIntelligence,
 } from "@/types/domain";
-
-/**
- * Known DFW employment & transit coordinates for deterministic commute distance estimation.
- */
-const DFW_HUBS: Record<string, { lat: number; lng: number; label: string }> = {
-  "downtown dallas": { lat: 32.7791, lng: -96.8003, label: "Downtown Dallas" },
-  downtown: { lat: 32.7791, lng: -96.8003, label: "Downtown Dallas" },
-  uptown: { lat: 32.8029, lng: -96.7997, label: "Uptown Dallas" },
-  "medical district": { lat: 32.8125, lng: -96.8407, label: "Dallas Medical District" },
-  "las colinas": { lat: 32.8682, lng: -96.9378, label: "Las Colinas" },
-  irving: { lat: 32.8682, lng: -96.9378, label: "Irving / Las Colinas" },
-  "dfw airport": { lat: 32.8998, lng: -97.0403, label: "DFW Airport" },
-  "legacy west": { lat: 33.0785, lng: -96.8257, label: "Legacy West / Plano" },
-  plano: { lat: 33.0508, lng: -96.8211, label: "Plano" },
-  frisco: { lat: 33.1087, lng: -96.8275, label: "Frisco" },
-  addison: { lat: 32.9618, lng: -96.8292, label: "Addison" },
-  "fort worth": { lat: 32.7555, lng: -97.3308, label: "Downtown Fort Worth" },
-  "downtown fort worth": { lat: 32.7555, lng: -97.3308, label: "Downtown Fort Worth" },
-};
-
-function haversineMiles(
-  lat1: number,
-  lon1: number,
-  lat2: number,
-  lon2: number
-): number {
-  const R = 3958.8;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(a));
-}
-
-function estimatePeakCommuteMinutes(miles: number): number {
-  // Conservative urban DFW drive estimate (~24 mph peak average + 4 min parking/access)
-  return Math.round((miles / 24) * 60 + 4);
-}
 
 /**
  * Deterministic, Fair-Housing-compliant apartment evaluation engine.
@@ -431,30 +396,17 @@ export function evaluateDeterministicMatches(
       )
     );
 
-    const bestPlan = candidatePlans[0];
-    const priceText = bestPlan?.pricing_min
-      ? `starting at ${formatGroundedValue(bestPlan.pricing_min, getAuthoritativeVerificationDate(property.sources))} (${bestPlan.floor_plan_name})`
-      : property.min_rent
-      ? `starting at ${formatGroundedValue(property.min_rent, getAuthoritativeVerificationDate(property.sources))}`
-      : "pricing requires confirmation";
-
-    const explanationParts: string[] = [
-      `${property.property_name} in ${property.neighborhood ? `${property.neighborhood} (${property.city})` : property.city} offers ${bestPlan ? `${bestPlan.bedrooms}BR/${bestPlan.bathrooms}BA layouts` : "apartments"} ${priceText} [${property.effective_verification_status}].`,
-    ];
-
-    if (property.parking_information) {
-      explanationParts.push(`Parking: ${property.parking_information}`);
-    }
-    if (mismatchReasons.length > 0) {
-      explanationParts.push(`Note trade-offs: ${mismatchReasons.join("; ")}.`);
-    }
-
     results.push({
       property_id: property.id,
       property,
       matching_floor_plans: candidatePlans,
       match_score: totalScore,
-      match_explanation: groundRecordedProse(explanationParts.join(" "), getAuthoritativeVerificationDate(property.sources)),
+      match_explanation: "",
+      rationale: {
+        criterion_results: [],
+        differentiators: [],
+        caveats: [],
+      },
       mismatch_reasons: mismatchReasons.map((reason) => groundRecordedProse(reason, getAuthoritativeVerificationDate(property.sources))),
       hard_requirement_passed: hardPassed,
       is_stretch: isStretch,
@@ -465,7 +417,7 @@ export function evaluateDeterministicMatches(
     });
   }
 
-  return results.sort((a, b) => {
+  const sorted = results.sort((a, b) => {
     if (a.hard_requirement_passed !== b.hard_requirement_passed) {
       return a.hard_requirement_passed ? -1 : 1;
     }
@@ -474,4 +426,6 @@ export function evaluateDeterministicMatches(
     }
     return b.match_score - a.match_score;
   });
+
+  return buildMatchRationales(criteria, sorted);
 }

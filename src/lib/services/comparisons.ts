@@ -1,13 +1,16 @@
 import crypto from "node:crypto";
 import { withAnonDb, withTenantDb } from "@/lib/db";
+import { getAuthoritativeVerificationDate } from "@/lib/provenance";
 import {
   createSupabaseServerClient,
   isSupabaseServerConfigured,
 } from "@/lib/supabase/server";
 import type {
   ComparisonPropertyItem,
+  ComparisonPropertySnapshot,
   ComparisonReportRecord,
   ComparisonStatus,
+  PropertyWithIntelligence,
   PublicAgentProfile,
   RenterReaction,
 } from "@/types/domain";
@@ -20,6 +23,194 @@ import {
 
 export function generateSecureShareToken(): string {
   return crypto.randomBytes(24).toString("base64url");
+}
+
+function normalizeIsoTimestamp(value: unknown): string | null {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(String(value));
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+}
+
+function canonicalJson(value: unknown): string {
+  if (value === null || value === undefined) return "null";
+  if (typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
+}
+
+/**
+ * Captures ONLY public property attributes for drift detection. Never includes
+ * private agent IDs, client IDs, or locator_notes.
+ */
+export function buildComparisonPropertySnapshot(
+  property: PropertyWithIntelligence
+): ComparisonPropertySnapshot {
+  const authDate = getAuthoritativeVerificationDate(property.sources);
+  return {
+    min_rent: property.min_rent ?? null,
+    max_rent: property.max_rent ?? null,
+    effective_verification_status: property.effective_verification_status,
+    verification_date: normalizeIsoTimestamp(authDate),
+    active_special: property.active_special ?? null,
+    verified_fee_notes: property.verified_fee_notes ?? null,
+    fee_schedule: property.fee_schedule ?? null,
+    pet_policy: property.pet_policy ?? null,
+    parking_information: property.parking_information ?? null,
+    amenities: [...(property.amenities ?? [])].map((a) => a.trim()).filter(Boolean),
+    property_status: property.property_status,
+    floor_plans: [...(property.floor_plans ?? [])]
+      .map((fp) => ({
+        id: fp.id,
+        floor_plan_name: fp.floor_plan_name,
+        bedrooms: Number(fp.bedrooms),
+        bathrooms: Number(fp.bathrooms),
+        square_feet: fp.square_feet ?? null,
+        pricing_min: fp.pricing_min ?? null,
+        pricing_max: fp.pricing_max ?? null,
+        availability_status: fp.availability_status,
+      }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
+  };
+}
+
+function normalizeSnapshotForCompare(
+  snapshot: ComparisonPropertySnapshot
+): ComparisonPropertySnapshot {
+  return {
+    min_rent: snapshot.min_rent ?? null,
+    max_rent: snapshot.max_rent ?? null,
+    effective_verification_status: snapshot.effective_verification_status,
+    verification_date: normalizeIsoTimestamp(snapshot.verification_date),
+    active_special: snapshot.active_special ?? null,
+    verified_fee_notes: snapshot.verified_fee_notes ?? null,
+    fee_schedule: snapshot.fee_schedule ?? null,
+    pet_policy: snapshot.pet_policy ?? null,
+    parking_information: snapshot.parking_information ?? null,
+    amenities: [...(snapshot.amenities ?? [])].map((a) => a.trim()).filter(Boolean),
+    property_status: snapshot.property_status,
+    floor_plans: [...(snapshot.floor_plans ?? [])]
+      .map((fp) => ({
+        id: fp.id,
+        floor_plan_name: fp.floor_plan_name,
+        bedrooms: Number(fp.bedrooms),
+        bathrooms: Number(fp.bathrooms),
+        square_feet: fp.square_feet ?? null,
+        pricing_min: fp.pricing_min ?? null,
+        pricing_max: fp.pricing_max ?? null,
+        availability_status: fp.availability_status,
+      }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
+  };
+}
+
+export function diffComparisonPropertySnapshot(
+  sharedSnapshot: ComparisonPropertySnapshot | null | undefined,
+  currentProperty: PropertyWithIntelligence,
+  comparisonCreatedAt?: string | Date | null
+): { updated_since_shared: boolean; updated_fields: string[] } {
+  if (!sharedSnapshot || typeof sharedSnapshot !== "object") {
+    // Legacy fallback for pre-T5 comparison rows saved without shared_snapshot.
+    const createdIso = normalizeIsoTimestamp(comparisonCreatedAt);
+    const createdMs = createdIso ? Date.parse(createdIso) : NaN;
+    if (!Number.isFinite(createdMs)) {
+      return { updated_since_shared: false, updated_fields: [] };
+    }
+    const candidateTimestamps = [
+      currentProperty.updated_at,
+      ...currentProperty.floor_plans.map((fp) => fp.updated_at),
+      ...currentProperty.pricing_records.map((pr) => pr.created_at),
+      ...currentProperty.sources.map((s) => s.last_checked_at),
+    ]
+      .map((v) => {
+        const iso = normalizeIsoTimestamp(v);
+        return iso ? Date.parse(iso) : NaN;
+      })
+      .filter(Number.isFinite);
+    const latestMs = candidateTimestamps.length > 0 ? Math.max(...candidateTimestamps) : NaN;
+    if (Number.isFinite(latestMs) && latestMs > createdMs + 5_000) {
+      return { updated_since_shared: true, updated_fields: ["property record"] };
+    }
+    return { updated_since_shared: false, updated_fields: [] };
+  }
+
+  const shared = normalizeSnapshotForCompare(sharedSnapshot);
+  const current = buildComparisonPropertySnapshot(currentProperty);
+  const changed: string[] = [];
+
+  const sharedPlanPrices = shared.floor_plans.map((fp) => ({
+    id: fp.id,
+    pricing_min: fp.pricing_min,
+    pricing_max: fp.pricing_max,
+  }));
+  const currentPlanPrices = current.floor_plans.map((fp) => ({
+    id: fp.id,
+    pricing_min: fp.pricing_min,
+    pricing_max: fp.pricing_max,
+  }));
+  if (
+    shared.min_rent !== current.min_rent ||
+    shared.max_rent !== current.max_rent ||
+    canonicalJson(sharedPlanPrices) !== canonicalJson(currentPlanPrices)
+  ) {
+    changed.push("pricing");
+  }
+
+  const sharedPlanStructure = shared.floor_plans.map((fp) => ({
+    id: fp.id,
+    floor_plan_name: fp.floor_plan_name,
+    bedrooms: fp.bedrooms,
+    bathrooms: fp.bathrooms,
+    square_feet: fp.square_feet,
+    availability_status: fp.availability_status,
+  }));
+  const currentPlanStructure = current.floor_plans.map((fp) => ({
+    id: fp.id,
+    floor_plan_name: fp.floor_plan_name,
+    bedrooms: fp.bedrooms,
+    bathrooms: fp.bathrooms,
+    square_feet: fp.square_feet,
+    availability_status: fp.availability_status,
+  }));
+  if (canonicalJson(sharedPlanStructure) !== canonicalJson(currentPlanStructure)) {
+    changed.push("floor plans / availability");
+  }
+
+  if (
+    shared.effective_verification_status !== current.effective_verification_status ||
+    shared.verification_date !== current.verification_date
+  ) {
+    changed.push("verification status");
+  }
+
+  if (
+    canonicalJson(shared.fee_schedule) !== canonicalJson(current.fee_schedule) ||
+    shared.verified_fee_notes !== current.verified_fee_notes
+  ) {
+    changed.push("fees");
+  }
+
+  if (shared.active_special !== current.active_special) {
+    changed.push("leasing special");
+  }
+
+  if (
+    canonicalJson(shared.amenities) !== canonicalJson(current.amenities) ||
+    shared.pet_policy !== current.pet_policy ||
+    shared.parking_information !== current.parking_information ||
+    shared.property_status !== current.property_status
+  ) {
+    changed.push("amenities / policies");
+  }
+
+  return {
+    updated_since_shared: changed.length > 0,
+    updated_fields: changed,
+  };
 }
 
 export async function createComparisonReportRecord(
@@ -95,6 +286,7 @@ export async function createComparisonReportRecord(
       const synth = aiSynthesis.items.find(
         (s) => s.property_id === item.property_id
       );
+      const prop = orderedProps.find((p) => p.id === item.property_id);
       return {
         comparison_id: compRow.id,
         property_id: item.property_id,
@@ -104,6 +296,7 @@ export async function createComparisonReportRecord(
         cons: synth?.cons ?? [],
         estimated_monthly_note: synth?.estimated_monthly_note ?? null,
         verified_move_in_fees_note: synth?.verified_move_in_fees_note ?? null,
+        shared_snapshot: prop ? buildComparisonPropertySnapshot(prop) : null,
       };
     });
 
@@ -154,11 +347,14 @@ export async function createComparisonReportRecord(
       const synth = aiSynthesis.items.find(
         (s) => s.property_id === item.property_id
       );
+      const prop = orderedProps.find((p) => p.id === item.property_id);
+      const snapshot = prop ? buildComparisonPropertySnapshot(prop) : null;
       await tx.query(
         `INSERT INTO public.comparison_properties (
            comparison_id, property_id, display_order, agent_notes,
-           pros, cons, estimated_monthly_note, verified_move_in_fees_note
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+           pros, cons, estimated_monthly_note, verified_move_in_fees_note,
+           shared_snapshot
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)`,
         [
           compId,
           item.property_id,
@@ -168,6 +364,7 @@ export async function createComparisonReportRecord(
           synth?.cons ?? [],
           synth?.estimated_monthly_note ?? null,
           synth?.verified_move_in_fees_note ?? null,
+          snapshot ? JSON.stringify(snapshot) : null,
         ]
       );
     }
@@ -236,6 +433,7 @@ export async function listAgentComparisons(
       cons: string[];
       estimated_monthly_note: string | null;
       verified_move_in_fees_note: string | null;
+      shared_snapshot?: ComparisonPropertySnapshot | null;
       renter_reaction: RenterReaction | null;
       renter_comment: string | null;
       renter_reacted_at: string | null;
@@ -255,13 +453,24 @@ export async function listAgentComparisons(
     return compRows.map((rawComp: Record<string, unknown>) => {
       const c = rawComp.clients as { full_name?: string } | null;
       const compId = String(rawComp.id);
+      const createdAt = String(rawComp.created_at);
       const items: ComparisonPropertyItem[] = itemsList
         .filter((i) => i.comparison_id === compId)
-        .map((i) => ({
-          ...i,
-          property: propMap.get(i.property_id)!,
-        }))
-        .filter((i) => Boolean(i.property));
+        .map((i) => {
+          const property = propMap.get(i.property_id);
+          if (!property) return null;
+          const drift = diffComparisonPropertySnapshot(
+            i.shared_snapshot,
+            property,
+            createdAt
+          );
+          return {
+            ...i,
+            ...drift,
+            property,
+          };
+        })
+        .filter((i): i is NonNullable<typeof i> => Boolean(i));
 
       return {
         id: compId,
@@ -272,7 +481,8 @@ export async function listAgentComparisons(
         summary_note: (rawComp.summary_note as string | null) ?? null,
         share_token: String(rawComp.share_token),
         status: rawComp.status as ComparisonStatus,
-        created_at: String(rawComp.created_at),
+        created_at: createdAt,
+        has_updates_since_shared: items.some((i) => i.updated_since_shared),
         items,
       };
     });
@@ -309,6 +519,7 @@ export async function listAgentComparisons(
       cons: string[];
       estimated_monthly_note: string | null;
       verified_move_in_fees_note: string | null;
+      shared_snapshot: ComparisonPropertySnapshot | null;
       renter_reaction: RenterReaction | null;
       renter_comment: string | null;
       renter_reacted_at: string | null;
@@ -331,14 +542,25 @@ export async function listAgentComparisons(
     return compRes.rows.map((comp) => {
       const items: ComparisonPropertyItem[] = itemsRes.rows
         .filter((i) => i.comparison_id === comp.id)
-        .map((i) => ({
-          ...i,
-          property: propMap.get(i.property_id)!,
-        }))
-        .filter((i) => Boolean(i.property));
+        .map((i) => {
+          const property = propMap.get(i.property_id);
+          if (!property) return null;
+          const drift = diffComparisonPropertySnapshot(
+            i.shared_snapshot,
+            property,
+            comp.created_at
+          );
+          return {
+            ...i,
+            ...drift,
+            property,
+          };
+        })
+        .filter((i): i is NonNullable<typeof i> => Boolean(i));
 
       return {
         ...comp,
+        has_updates_since_shared: items.some((i) => i.updated_since_shared),
         items,
       };
     });
@@ -382,6 +604,7 @@ export async function getPublicComparisonByShareToken(
         cons: string[];
         estimated_monthly_note: string | null;
         verified_move_in_fees_note: string | null;
+        shared_snapshot?: ComparisonPropertySnapshot | null;
         renter_reaction: RenterReaction | null;
         renter_comment: string | null;
         renter_reacted_at: string | null;
@@ -398,11 +621,21 @@ export async function getPublicComparisonByShareToken(
     const propMap = new Map(hydrated.map((p) => [p.id, p]));
 
     const items: ComparisonPropertyItem[] = (payload.raw_items ?? [])
-      .map((i) => ({
-        ...i,
-        property: propMap.get(i.property_id)!,
-      }))
-      .filter((i) => Boolean(i.property));
+      .map((i) => {
+        const property = propMap.get(i.property_id);
+        if (!property) return null;
+        const drift = diffComparisonPropertySnapshot(
+          i.shared_snapshot,
+          property,
+          payload.created_at
+        );
+        return {
+          ...i,
+          ...drift,
+          property,
+        };
+      })
+      .filter((i): i is NonNullable<typeof i> => Boolean(i));
 
     return {
       id: payload.id,
@@ -414,6 +647,7 @@ export async function getPublicComparisonByShareToken(
       status: payload.status,
       created_at: payload.created_at,
       agent: payload.agent,
+      has_updates_since_shared: items.some((i) => i.updated_since_shared),
       items,
     };
   }
@@ -440,6 +674,7 @@ export async function getPublicComparisonByShareToken(
           cons: string[];
           estimated_monthly_note: string | null;
           verified_move_in_fees_note: string | null;
+          shared_snapshot?: ComparisonPropertySnapshot | null;
           renter_reaction: RenterReaction | null;
           renter_comment: string | null;
           renter_reacted_at: string | null;
@@ -464,11 +699,21 @@ export async function getPublicComparisonByShareToken(
   const propMap = new Map(hydrated.map((p) => [p.id, p]));
 
   const items: ComparisonPropertyItem[] = (rpcRes.raw_items ?? [])
-    .map((i) => ({
-      ...i,
-      property: propMap.get(i.property_id)!,
-    }))
-    .filter((i) => Boolean(i.property));
+    .map((i) => {
+      const property = propMap.get(i.property_id);
+      if (!property) return null;
+      const drift = diffComparisonPropertySnapshot(
+        i.shared_snapshot,
+        property,
+        rpcRes.created_at
+      );
+      return {
+        ...i,
+        ...drift,
+        property,
+      };
+    })
+    .filter((i): i is NonNullable<typeof i> => Boolean(i));
 
   return {
     id: rpcRes.id,
@@ -480,6 +725,7 @@ export async function getPublicComparisonByShareToken(
     status: rpcRes.status,
     created_at: rpcRes.created_at,
     agent: rpcRes.agent,
+    has_updates_since_shared: items.some((i) => i.updated_since_shared),
     items,
   };
 }

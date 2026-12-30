@@ -1,4 +1,8 @@
 import { GroundedValue } from "@/components/ui/grounded-value";
+import {
+  ComparisonUpdatedNotice,
+  StrengthsHighlightsSection,
+} from "@/components/ui/match-rationale";
 import { getAuthoritativeVerificationDate } from "@/lib/provenance";
 import React from "react";
 import Link from "next/link";
@@ -8,7 +12,6 @@ import {
   ExternalLink,
   Phone,
   Mail,
-  CheckCircle2,
   AlertTriangle,
   MapPin,
 } from "lucide-react";
@@ -105,6 +108,10 @@ export default async function PublicComparisonReportPage({
           </p>
         </div>
 
+        {report.has_updates_since_shared ? (
+          <ComparisonUpdatedNotice scope="report" />
+        ) : null}
+
         {/* Property Cards */}
         <div className="space-y-6">
           {report.items.map((item, idx) => {
@@ -172,6 +179,13 @@ export default async function PublicComparisonReportPage({
                 </CardHeader>
 
                 <CardContent className="p-5 sm:p-6 space-y-5">
+                  {item.updated_since_shared ? (
+                    <ComparisonUpdatedNotice
+                      scope="card"
+                      updatedFields={item.updated_fields}
+                    />
+                  ) : null}
+
                   {item.agent_notes ? (
                     <div className="rounded-lg border border-brand-blue-border bg-brand-blue-subtle p-3.5 text-sm text-brand-charcoal">
                       <span className="font-semibold block text-xs uppercase tracking-wider text-brand-blue-hover mb-1">
@@ -255,39 +269,41 @@ export default async function PublicComparisonReportPage({
 
                   {/* Pros & Cons */}
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 text-xs">
-                    <div>
-                      <p className="font-semibold text-emerald-900 flex items-center gap-1.5 mb-1.5">
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
-                        Strengths &amp; Highlights
-                      </p>
-                      <ul className="list-disc pl-4 space-y-1 text-brand-slate">
-                        {item.pros.map((pro, i) => (
-                          <li key={i}>{pro}</li>
-                        ))}
-                      </ul>
-                    </div>
+                    <StrengthsHighlightsSection items={item.pros} />
 
                     <div>
                       <p className="font-semibold text-amber-900 flex items-center gap-1.5 mb-1.5">
                         <AlertTriangle className="h-3.5 w-3.5 text-amber-700" />
                         Considerations &amp; Verification Caveats
                       </p>
-                      <ul className="list-disc pl-4 space-y-1 text-brand-slate">
-                        {item.cons.map((con, i) => (
-                          <li key={i}>{con}</li>
-                        ))}
-                      </ul>
+                      {item.cons.length > 0 ? (
+                        <ul className="list-disc pl-4 space-y-1 text-brand-slate">
+                          {item.cons.map((con, i) => (
+                            <li key={i}>{con}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-brand-slate">
+                          No record gaps flagged when shared.
+                        </p>
+                      )}
                     </div>
                   </div>
 
                   {/* Amenities & Source Attribution Footer */}
                   <div className="pt-3 border-t border-border/70 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex flex-wrap gap-1.5">
-                      {p.amenities.map((a) => (
-                        <Badge key={a} variant="default">
-                          {a}
-                        </Badge>
-                      ))}
+                      {p.amenities.length > 0 ? (
+                        p.amenities.map((a) => (
+                          <Badge key={a} variant="default">
+                            {a}
+                          </Badge>
+                        ))
+                      ) : (
+                        <span className="text-xs text-muted-foreground">
+                          No recorded amenities on file
+                        </span>
+                      )}
                     </div>
 
                     <div className="text-[11px] text-muted-foreground shrink-0">

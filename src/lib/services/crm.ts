@@ -6,6 +6,7 @@ import {
   isSupabaseServerConfigured,
 } from "@/lib/supabase/server";
 import { summarizeLeadIntake, type LeadListItem } from "@/lib/services/lead-intake";
+import { matchRationaleSchema } from "@/lib/validations/schemas";
 import type {
   ClientRecord,
   ClientStatus,
@@ -14,6 +15,7 @@ import type {
   InteractionRecord,
   LeadRecord,
   LeadStatus,
+  MatchRationale,
   PublicTourPassport,
   RenterPreferencesRecord,
   SearchRecord,
@@ -261,6 +263,7 @@ export interface ClientProfileBundle {
         neighborhood: string | null;
         match_score: number;
         match_explanation: string;
+        match_rationale?: MatchRationale | null;
         mismatch_reasons: string[];
         verification_status: string;
       }>;
@@ -275,6 +278,12 @@ export interface ClientProfileBundle {
       "id" | "title" | "share_token" | "status" | "created_at"
     >
   >;
+}
+
+function parseMatchRationale(raw: unknown): MatchRationale | null {
+  if (!raw || typeof raw !== "object") return null;
+  const parsed = matchRationaleSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
 }
 
 function normalizeRenterPreferencesRow(
@@ -370,7 +379,7 @@ export async function getClientProfileBundle(
       const { data: mData } = await supabase
         .from("matches")
         .select(
-          "id, property_id, match_score, match_explanation, mismatch_reasons, verification_status, properties(property_name, city, neighborhood)"
+          "id, property_id, match_score, match_explanation, match_rationale, mismatch_reasons, verification_status, properties(property_name, city, neighborhood)"
         )
         .eq("search_id", s.id)
         .order("match_score", { ascending: false });
@@ -391,6 +400,7 @@ export async function getClientProfileBundle(
             neighborhood: p?.neighborhood ?? null,
             match_score: Number(m.match_score),
             match_explanation: String(m.match_explanation),
+            match_rationale: parseMatchRationale(m.match_rationale),
             mismatch_reasons: (m.mismatch_reasons as string[]) ?? [],
             verification_status: String(m.verification_status),
           };
@@ -451,6 +461,7 @@ export async function getClientProfileBundle(
         neighborhood: string | null;
         match_score: number;
         match_explanation: string;
+        match_rationale: unknown;
         mismatch_reasons: string[];
         verification_status: string;
       }>(
@@ -458,7 +469,7 @@ export async function getClientProfileBundle(
                 COALESCE(p.property_name, 'Apartment Community') AS property_name,
                 COALESCE(p.city, 'DFW') AS city,
                 p.neighborhood,
-                m.match_score, m.match_explanation, m.mismatch_reasons, m.verification_status
+                m.match_score, m.match_explanation, m.match_rationale, m.mismatch_reasons, m.verification_status
          FROM public.matches m
          LEFT JOIN public.properties p ON p.id = m.property_id
          WHERE m.search_id = $1
@@ -467,7 +478,10 @@ export async function getClientProfileBundle(
       );
       searchesWithMatches.push({
         ...s,
-        matches: mRes.rows,
+        matches: mRes.rows.map((row) => ({
+          ...row,
+          match_rationale: parseMatchRationale(row.match_rationale),
+        })),
       });
     }
 

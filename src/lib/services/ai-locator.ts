@@ -41,6 +41,11 @@ import type {
 } from "@/types/domain";
 import { evaluateDeterministicMatches } from "./matching";
 import {
+  buildMatchRationales,
+  buildPropertyCaveats,
+  buildStrengthsHighlights,
+} from "./rationale";
+import {
   hydratePropertiesFromExecutor,
   hydratePropertiesFromSupabase,
 } from "./properties";
@@ -1533,30 +1538,9 @@ export async function matchApartments(
 }> {
   const scored = evaluateDeterministicMatches(criteria, candidateProperties);
   const top = scored.slice(0, options?.limit ?? 8);
+  const rationalized = buildMatchRationales(criteria, top);
 
-  const client = getOpenAiClient();
-  if (!client) {
-    return { matches: top, provider: "deterministic-fallback" };
-  }
-
-  const enriched = await Promise.all(
-    top.map(async (m, idx) => {
-      if (idx > 3) return m;
-      const explained = await explainPropertyMatch(criteria, m);
-      return {
-        ...m,
-        match_explanation: explained.explanation,
-        ai_provider: explained.provider,
-      };
-    })
-  );
-
-  return {
-    matches: enriched,
-    provider: enriched.some((m) => m.ai_provider === "openai")
-      ? "openai"
-      : "deterministic-fallback",
-  };
+  return { matches: rationalized, provider: "deterministic-fallback" };
 }
 
 /**
@@ -1579,44 +1563,17 @@ export async function generateComparisonReport(
   provider: AiProviderMode;
 }> {
   const deterministicItems = properties.map((p) => {
-    const pros: string[] = [];
-    const cons: string[] = [];
-
-    if (p.neighborhood) {
-      pros.push(`${p.neighborhood} (${p.city}) location`);
-    }
-    if (p.amenities.length > 0) {
-      pros.push(`Highlights: ${p.amenities.slice(0, 4).join(", ")}`);
-    }
-    if (p.active_special) {
-      pros.push(`Recorded special: ${p.active_special}`);
-    }
-
-    if (p.effective_verification_status === "OUTDATED") {
-      cons.push(
-        `Pricing is OUTDATED (${p.days_since_verified ?? "30+"} days since check) — must re-verify before touring`
-      );
-    } else if (p.effective_verification_status === "NEEDS_CONFIRMATION") {
-      cons.push("Rate & availability require current leasing desk confirmation");
-    }
-
-    if (
-      criteria?.budget_max &&
-      p.min_rent !== null &&
-      p.min_rent > criteria.budget_max
-    ) {
-      cons.push(
-        `Starting base rent (${formatGroundedValue(p.min_rent, getAuthoritativeVerificationDate(p.sources))}) is above ${formatGroundedValue(criteria.budget_max)} target`
-      );
-    }
-
-    if (cons.length === 0) {
-      cons.push("Standard subject-to-change daily pricing; lock rate upon application");
-    }
+    const authDate = getAuthoritativeVerificationDate(p.sources);
+    const pros = buildStrengthsHighlights(p, criteria).map((item) =>
+      groundRecordedProse(item.text, authDate)
+    );
+    const cons = buildPropertyCaveats(p, p.floor_plans, criteria, { limit: 4 }).map(
+      (item) => item.text
+    );
 
     const monthlyNote =
       p.min_rent !== null
-        ? `Base rent: ${formatGroundedValue(p.min_rent, getAuthoritativeVerificationDate(p.sources), p.max_rent)} (non-guaranteed; excludes utilities unless verified).`
+        ? `Base rent: ${formatGroundedValue(p.min_rent, authDate, p.max_rent)} (non-guaranteed; excludes utilities unless verified).`
         : "Base rent not currently on file — request live quote from leasing office.";
 
     const moveInNote =
@@ -1626,10 +1583,10 @@ export async function generateComparisonReport(
 
     return {
       property_id: p.id,
-      pros: pros.map(text => groundRecordedProse(text, getAuthoritativeVerificationDate(p.sources))),
-      cons: cons.map(text => groundRecordedProse(text, getAuthoritativeVerificationDate(p.sources))),
+      pros,
+      cons,
       estimated_monthly_note: monthlyNote,
-      verified_move_in_fees_note: groundRecordedProse(moveInNote, getAuthoritativeVerificationDate(p.sources)),
+      verified_move_in_fees_note: groundRecordedProse(moveInNote, authDate),
     };
   });
 
@@ -1653,7 +1610,7 @@ export async function generateComparisonReport(
         {
           role: "system",
           content:
-            'Synthesize an apartment comparison summary strictly from the provided database records. Preserve complete recorded-date/estimated monetary citations from fallback_baseline. Return JSON matching {"summary_note": string, "items": [{"property_id": string, "pros": string[], "cons": string[], "estimated_monthly_note": string, "verified_move_in_fees_note": string}]}. NEVER invent fees, deposits, or guaranteed totals.',
+            'Synthesize an apartment comparison summary strictly from the provided database records. Keep pros strictly to recorded amenities and nearby facts (return [] if none are on file). Keep cons strictly to real record gaps (fee_schedule null, stale last_checked_at, unconfirmed availability, or missing policies/criteria). Preserve complete recorded-date/estimated monetary citations from fallback_baseline. Return JSON matching {"summary_note": string, "items": [{"property_id": string, "pros": string[], "cons": string[], "estimated_monthly_note": string, "verified_move_in_fees_note": string}]}. NEVER invent fees, deposits, or guaranteed totals.',
         },
         {
           role: "user",
@@ -2428,6 +2385,7 @@ export async function executeAndPersistAgentSearch(
           property_id: m.property_id,
           match_score: m.match_score,
           match_explanation: m.match_explanation,
+          match_rationale: m.rationale,
           mismatch_reasons: m.mismatch_reasons,
           score_breakdown: m.score_breakdown,
           verification_status: m.verification_status,
@@ -2481,13 +2439,14 @@ export async function executeAndPersistAgentSearch(
       await tx.query(
         `INSERT INTO public.matches (
            search_id, property_id, match_score, match_explanation,
-           mismatch_reasons, score_breakdown, verification_status
-         ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)`,
+           match_rationale, mismatch_reasons, score_breakdown, verification_status
+         ) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb, $8)`,
         [
           savedSearch.id,
           m.property_id,
           m.match_score,
           m.match_explanation,
+          JSON.stringify(m.rationale),
           m.mismatch_reasons,
           JSON.stringify(m.score_breakdown),
           m.verification_status,

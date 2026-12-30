@@ -2,6 +2,7 @@
 
 import type { MatchCounts } from "@/types/domain";
 import { GroundedValue } from "@/components/ui/grounded-value";
+import { MatchRationaleSection } from "@/components/ui/match-rationale";
 import { getAuthoritativeVerificationDate } from "@/lib/provenance";
 import React, { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
@@ -546,9 +547,7 @@ export function LocatorAiAssistant({
                             <Badge variant="amber">Has mismatch</Badge>
                           )}
                         </div>
-                        <p className="text-xs text-brand-slate leading-relaxed">
-                          {m.match_explanation}
-                        </p>
+                        <MatchRationaleSection rationale={m.rationale} compact />
                       </div>
                     ))}
                   </div>
