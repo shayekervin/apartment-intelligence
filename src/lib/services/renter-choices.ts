@@ -8,6 +8,7 @@ import type {
 import { evaluateDeterministicMatches } from "./matching";
 import { searchProperties } from "./ai-locator";
 import { buildMatchRationales } from "./rationale";
+import { assignRanksAndReasonChips } from "./reason-chips";
 
 // Both intake modes and the final consent submission use the same inventory gate.
 export async function renterMatches(criteria: ExtractedSearchCriteria) {
@@ -25,7 +26,10 @@ export async function renterMatchesWithCounts(criteria: ExtractedSearchCriteria)
   const filtered = evaluateDeterministicMatches(criteria, candidates)
     .filter((m) => m.hard_requirement_passed && m.matching_floor_plans.length)
     .slice(0, 5);
-  const matches = buildMatchRationales(criteria, filtered);
+  const matches = assignRanksAndReasonChips(
+    criteria,
+    buildMatchRationales(criteria, filtered)
+  );
   return { matches, matchCounts };
 }
 
@@ -43,6 +47,8 @@ export function renterChoice(
   return {
     id: m.property_id,
     name: p.property_name,
+    rank: m.rank,
+    reason_chips: m.reason_chips,
     verification_date: getAuthoritativeVerificationDate(p.sources),
     city: p.city,
     address: p.address,

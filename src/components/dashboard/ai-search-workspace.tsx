@@ -3,6 +3,10 @@
 import type { MatchCounts } from "@/types/domain";
 import { GroundedValue } from "@/components/ui/grounded-value";
 import { MatchRationaleSection } from "@/components/ui/match-rationale";
+import {
+  MatchRankAndChips,
+  ScoreDebugBreakdown,
+} from "@/components/ui/match-rank-chips";
 import { getAuthoritativeVerificationDate } from "@/lib/provenance";
 import React, { useState } from "react";
 import Link from "next/link";
@@ -65,16 +69,147 @@ export function ProvisionalMatchBanner({
   return <StatusBanner variant="warning">{message}</StatusBanner>;
 }
 
+export function LocatorMatchCard({
+  match: m,
+  checked,
+  onToggle,
+  debugScore = false,
+}: {
+  match: ApartmentMatchResult;
+  checked: boolean;
+  onToggle: () => void;
+  debugScore?: boolean;
+}) {
+  return (
+    <Card
+      className={cn(
+        "transition-colors",
+        checked && "border-brand-blue ring-1 ring-brand-blue/20"
+      )}
+    >
+      <CardContent className="p-5 space-y-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="space-y-1.5">
+            <MatchRankAndChips rank={m.rank} chips={m.reason_chips} />
+            <div className="flex flex-wrap items-center gap-2.5">
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <Checkbox checked={checked} onChange={onToggle} />
+                <span className="text-base font-semibold text-brand-charcoal">
+                  {m.property.property_name}
+                </span>
+              </label>
+              <VerificationBadge
+                status={m.verification_status}
+                daysSinceVerified={m.property.days_since_verified}
+              />
+              {m.hard_requirement_passed ? (
+                <Badge variant="blue">
+                  <CheckCircle2 className="h-3 w-3" />
+                  Meets Hard Criteria
+                </Badge>
+              ) : (
+                <Badge variant="amber">
+                  <AlertTriangle className="h-3 w-3" />
+                  Has Requirement Mismatch
+                </Badge>
+              )}
+              {m.is_stretch && m.stretch_over_by != null ? (
+                <Badge variant="amber">
+                  {formatStretchChipLabel(m.stretch_over_by)}
+                </Badge>
+              ) : null}
+              {m.property.locator_notes ? (
+                <Badge variant="slate" className="tabular-nums">
+                  Send {m.property.locator_notes.send_commission_pct ?? "—"}% /
+                  Escort {m.property.locator_notes.escort_commission_pct ?? "—"}
+                  %
+                </Badge>
+              ) : null}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {m.property.address}, {m.property.city}, {m.property.state}{" "}
+              {m.property.postal_code}
+              {m.property.neighborhood ? ` · ${m.property.neighborhood}` : ""}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href={`/dashboard/properties/${m.property_id}`}
+              className={buttonVariants({
+                variant: "outline",
+                size: "sm",
+              })}
+            >
+              Verify / Details
+              <ExternalLink className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        </div>
+
+        {debugScore ? (
+          <ScoreDebugBreakdown
+            matchScore={m.match_score}
+            breakdown={m.score_breakdown}
+          />
+        ) : null}
+
+        <MatchRationaleSection rationale={m.rationale} />
+
+        {/* Matching Floor Plans */}
+        {m.matching_floor_plans.length > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {m.matching_floor_plans.map((fp) => (
+              <div
+                key={fp.id}
+                className="rounded-lg border border-border bg-brand-gray-canvas px-3 py-1.5 text-xs text-brand-slate"
+              >
+                <span className="font-semibold text-brand-charcoal">
+                  {fp.floor_plan_name}
+                </span>{" "}
+                · {fp.bedrooms}BR/{fp.bathrooms}BA
+                {fp.square_feet ? ` · ${fp.square_feet} sf` : ""} ·{" "}
+                <span className="font-semibold text-brand-blue-hover tabular-nums">
+                  <GroundedValue
+                    value={fp.pricing_min}
+                    max={fp.pricing_max}
+                    verifiedAt={getAuthoritativeVerificationDate(
+                      m.property.sources
+                    )}
+                  />
+                </span>{" "}
+                ({fp.availability_status})
+              </div>
+            ))}
+          </div>
+        ) : null}
+
+        {/* Explicit Mismatch Reasons */}
+        {m.mismatch_reasons.length > 0 ? (
+          <div className="rounded-lg border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs text-amber-950">
+            <span className="font-semibold">
+              Disclosed Mismatches &amp; Verification Notes:{" "}
+            </span>
+            {m.mismatch_reasons.join(" · ")}
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function AiSearchWorkspace({
   clients,
   recentSearches,
   initialClientId,
   initialCriteria,
+  debugScore = false,
 }: {
   clients: ClientRecord[];
   recentSearches: SearchRecord[];
   initialClientId?: string;
   initialCriteria?: Partial<ExtractedSearchCriteria>;
+  debugScore?: boolean;
 }) {
   const router = useRouter();
   const [clientId, setClientId] = useState(initialClientId || "");
@@ -638,7 +773,7 @@ export function AiSearchWorkspace({
                 <Search className="h-4 w-4" />
                 {searching
                   ? "Matching Grounded Records..."
-                  : "Find & Score Matching Apartments"}
+                  : "Find Matching Apartments"}
               </Button>
             </div>
           </CardContent>
@@ -662,7 +797,7 @@ export function AiSearchWorkspace({
                 Grounded Property Matches{matchCounts && budgetMax !== "" ? ` · ${matchCounts.in_budget_count} of ${matchCounts.evaluated_count} in your budget` : ""}
               </h2>
               <p className="text-xs text-brand-slate">
-                Fit Index reflects heuristic alignment with stated criteria. Always confirm non-verified rates before quoting.
+                Ranked by criteria alignment with documented tie-breaks (price, latest verified check, distance). Always confirm non-verified rates before quoting.
               </p>
             </div>
             {selectedPropertyIds.length > 0 ? (
@@ -674,129 +809,15 @@ export function AiSearchWorkspace({
           </div>
 
           <div className="grid grid-cols-1 gap-4">
-            {matches.map((m) => {
-              const checked = selectedPropertyIds.includes(m.property_id);
-              return (
-                <Card
-                  key={m.property_id}
-                  className={cn(
-                    "transition-colors",
-                    checked && "border-brand-blue ring-1 ring-brand-blue/20"
-                  )}
-                >
-                  <CardContent className="p-5 space-y-3">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          <label className="inline-flex items-center gap-2 cursor-pointer">
-                            <Checkbox
-                              checked={checked}
-                              onChange={() => toggleSelection(m.property_id)}
-                            />
-                            <span className="text-base font-semibold text-brand-charcoal">
-                              {m.property.property_name}
-                            </span>
-                          </label>
-                          <VerificationBadge
-                            status={m.verification_status}
-                            daysSinceVerified={m.property.days_since_verified}
-                          />
-                          {m.hard_requirement_passed ? (
-                            <Badge variant="blue">
-                              <CheckCircle2 className="h-3 w-3" />
-                              Meets Hard Criteria
-                            </Badge>
-                          ) : (
-                            <Badge variant="amber">
-                              <AlertTriangle className="h-3 w-3" />
-                              Has Requirement Mismatch
-                            </Badge>
-                          )}
-                          {m.is_stretch && m.stretch_over_by != null ? (
-                            <Badge variant="amber">
-                              {formatStretchChipLabel(m.stretch_over_by)}
-                            </Badge>
-                          ) : null}
-                          {m.property.locator_notes ? (
-                            <Badge variant="slate" className="tabular-nums">
-                              Send{" "}
-                              {m.property.locator_notes.send_commission_pct ??
-                                "—"}
-                              % / Escort{" "}
-                              {m.property.locator_notes.escort_commission_pct ??
-                                "—"}
-                              %
-                            </Badge>
-                          ) : null}
-                        </div>
-                        <p className="text-xs text-muted-foreground">
-                          {m.property.address}, {m.property.city},{" "}
-                          {m.property.state} {m.property.postal_code}
-                          {m.property.neighborhood
-                            ? ` · ${m.property.neighborhood}`
-                            : ""}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        <div className="rounded-lg bg-brand-charcoal px-3 py-1.5 text-right text-white">
-                          <div className="text-[10px] uppercase tracking-wider text-[#B4BCCB]">
-                            Fit Index
-                          </div>
-                          <div className="text-base font-semibold tabular-nums">
-                            {m.match_score}/100
-                          </div>
-                        </div>
-                        <Link
-                          href={`/dashboard/properties/${m.property_id}`}
-                          className={buttonVariants({
-                            variant: "outline",
-                            size: "sm",
-                          })}
-                        >
-                          Verify / Details
-                          <ExternalLink className="h-3.5 w-3.5" />
-                        </Link>
-                      </div>
-                    </div>
-
-                    <MatchRationaleSection rationale={m.rationale} />
-
-                    {/* Matching Floor Plans */}
-                    {m.matching_floor_plans.length > 0 ? (
-                      <div className="flex flex-wrap gap-2">
-                        {m.matching_floor_plans.map((fp) => (
-                          <div
-                            key={fp.id}
-                            className="rounded-lg border border-border bg-brand-gray-canvas px-3 py-1.5 text-xs text-brand-slate"
-                          >
-                            <span className="font-semibold text-brand-charcoal">
-                              {fp.floor_plan_name}
-                            </span>{" "}
-                            · {fp.bedrooms}BR/{fp.bathrooms}BA
-                            {fp.square_feet ? ` · ${fp.square_feet} sf` : ""} ·{" "}
-                            <span className="font-semibold text-brand-blue-hover tabular-nums">
-                              <GroundedValue value={fp.pricing_min} max={fp.pricing_max} verifiedAt={getAuthoritativeVerificationDate(m.property.sources)} />
-                            </span>{" "}
-                            ({fp.availability_status})
-                          </div>
-                        ))}
-                      </div>
-                    ) : null}
-
-                    {/* Explicit Mismatch Reasons */}
-                    {m.mismatch_reasons.length > 0 ? (
-                      <div className="rounded-lg border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs text-amber-950">
-                        <span className="font-semibold">
-                          Disclosed Mismatches &amp; Verification Notes:{" "}
-                        </span>
-                        {m.mismatch_reasons.join(" · ")}
-                      </div>
-                    ) : null}
-                  </CardContent>
-                </Card>
-              );
-            })}
+            {matches.map((m) => (
+              <LocatorMatchCard
+                key={m.property_id}
+                match={m}
+                checked={selectedPropertyIds.includes(m.property_id)}
+                onToggle={() => toggleSelection(m.property_id)}
+                debugScore={debugScore}
+              />
+            ))}
           </div>
         </div>
       ) : null}

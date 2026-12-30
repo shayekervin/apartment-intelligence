@@ -8,10 +8,10 @@ import { uuidParamSchema } from "@/lib/validations/schemas";
 export default async function DashboardSearchPage({
   searchParams,
 }: {
-  searchParams: Promise<{ clientId?: string }>;
+  searchParams: Promise<{ clientId?: string; debug?: string }>;
 }) {
-  const { authUserId } = await requireAgentSession();
-  const { clientId } = await searchParams;
+  const { authUserId, profile } = await requireAgentSession();
+  const { clientId, debug } = await searchParams;
 
   const [clients, recentSearches, selectedClientBundle] = await Promise.all([
     listClients(authUserId),
@@ -21,12 +21,17 @@ export default async function DashboardSearchPage({
       : Promise.resolve(null),
   ]);
 
+  const ownsClient =
+    !selectedClientBundle || selectedClientBundle.client.agent_id === profile.id;
+  const debugScore = debug === "score" && ownsClient;
+
   return (
     <AiSearchWorkspace
       clients={clients}
       recentSearches={recentSearches}
       initialClientId={selectedClientBundle?.client.id}
       initialCriteria={selectedClientBundle?.preferences || undefined}
+      debugScore={debugScore}
     />
   );
 }

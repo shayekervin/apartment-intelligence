@@ -183,6 +183,8 @@ export async function capturePublicConciergeLead(input: {
         p_transcript: input.transcript || null,
         p_matches: matches.map((m) => ({
           property_id: m.property_id,
+          match_rank: m.rank,
+          reason_chips: m.reason_chips,
           match_score: m.match_score,
           match_explanation: m.match_explanation,
           match_rationale: m.rationale,
@@ -231,6 +233,8 @@ export async function capturePublicConciergeLead(input: {
         JSON.stringify(
           matches.map((m) => ({
             property_id: m.property_id,
+            match_rank: m.rank,
+            reason_chips: m.reason_chips,
             match_score: m.match_score,
             match_explanation: m.match_explanation,
             match_rationale: m.rationale,
