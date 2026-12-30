@@ -1355,8 +1355,8 @@ Rules:
 - Preserve all already-confirmed values from existing_criteria unless the renter explicitly updates them.
 - Always return JSON arrays ([] when empty, never null) for preferred_cities, preferred_neighborhoods, and amenities, and plain numbers (not currency strings) for numeric fields.
 - Never expand budget_soft on firm budget language ("max", "under", "up to", "can't go over", "ceiling", or bare numbers); soft language only is expanded server-side.
-- Keep JSON compact and include field_provenance entries ONLY for fields explicitly stated or updated in renter_message.
-- Use null (never 0) for omitted numeric fields: set bedroom_count to 0 ONLY when "studio" or "0 bed" is explicitly stated, and set budget_min ONLY when an explicit range or minimum rent is stated.
+- Return compact single-line JSON (no pretty-printing) and include field_provenance entries ONLY for fields explicitly stated or updated in renter_message.
+- Use null (never 0) for omitted numeric fields: set bedroom_count to 0 ONLY when "studio" or "0 bed" is explicitly stated, set budget_min ONLY when an explicit range or minimum rent is stated, and set pets_required to "unknown" when pets are not mentioned in renter_message or existing_criteria.
 - Fair Housing compliance: NEVER extract or infer protected characteristics (race, religion, national origin, sex, familial status, disability). Never invent requirements not stated by the renter.`,
         },
         {
