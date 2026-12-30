@@ -2,6 +2,7 @@
 
 import type { MatchCounts } from "@/types/domain";
 import { GroundedValue } from "@/components/ui/grounded-value";
+import { MatchRationaleSection } from "@/components/ui/match-rationale";
 import { getAuthoritativeVerificationDate } from "@/lib/provenance";
 import React, { useState } from "react";
 import Link from "next/link";
@@ -759,9 +760,7 @@ export function AiSearchWorkspace({
                       </div>
                     </div>
 
-                    <p className="text-sm text-brand-slate">
-                      {m.match_explanation}
-                    </p>
+                    <MatchRationaleSection rationale={m.rationale} />
 
                     {/* Matching Floor Plans */}
                     {m.matching_floor_plans.length > 0 ? (

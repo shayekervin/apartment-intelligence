@@ -351,6 +351,49 @@ export interface MatchScoreBreakdown {
   moveIn: number;
 }
 
+export interface RationaleCriterionResult {
+  field: string;
+  required: string;
+  actual: string;
+  pass: boolean;
+  source_field: string;
+}
+
+export interface RationaleCitedItem {
+  text: string;
+  source_field: string;
+}
+
+export interface MatchRationale {
+  criterion_results: RationaleCriterionResult[];
+  differentiators: RationaleCitedItem[];
+  caveats: RationaleCitedItem[];
+}
+
+export interface ComparisonPropertySnapshot {
+  min_rent: number | null;
+  max_rent: number | null;
+  effective_verification_status: VerificationStatus;
+  verification_date: string | null;
+  active_special: string | null;
+  verified_fee_notes: string | null;
+  fee_schedule: FeeSchedule | null;
+  pet_policy: string | null;
+  parking_information: string | null;
+  amenities: string[];
+  property_status: PropertyStatus;
+  floor_plans: Array<{
+    id: string;
+    floor_plan_name: string;
+    bedrooms: number;
+    bathrooms: number;
+    square_feet: number | null;
+    pricing_min: number | null;
+    pricing_max: number | null;
+    availability_status: FloorPlanAvailability;
+  }>;
+}
+
 export interface ApartmentMatchResult {
   id?: string;
   search_id?: string;
@@ -359,6 +402,7 @@ export interface ApartmentMatchResult {
   matching_floor_plans: FloorPlanRecord[];
   match_score: number;
   match_explanation: string;
+  rationale: MatchRationale;
   mismatch_reasons: string[];
   hard_requirement_passed: boolean;
   is_stretch?: boolean;
@@ -392,6 +436,9 @@ export interface ComparisonPropertyItem {
   cons: string[];
   estimated_monthly_note: string | null;
   verified_move_in_fees_note: string | null;
+  shared_snapshot?: ComparisonPropertySnapshot | null;
+  updated_since_shared?: boolean;
+  updated_fields?: string[];
   renter_reaction?: RenterReaction | null;
   renter_comment?: string | null;
   renter_reacted_at?: string | null;
@@ -408,6 +455,7 @@ export interface ComparisonReportRecord {
   share_token: string;
   status: ComparisonStatus;
   created_at: string;
+  has_updates_since_shared?: boolean;
   items: ComparisonPropertyItem[];
   agent?: PublicAgentProfile;
 }

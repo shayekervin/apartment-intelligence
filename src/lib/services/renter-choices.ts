@@ -7,6 +7,7 @@ import type {
 } from "@/types/domain";
 import { evaluateDeterministicMatches } from "./matching";
 import { searchProperties } from "./ai-locator";
+import { buildMatchRationales } from "./rationale";
 
 // Both intake modes and the final consent submission use the same inventory gate.
 export async function renterMatches(criteria: ExtractedSearchCriteria) {
@@ -21,9 +22,10 @@ export async function renterMatchesWithCounts(criteria: ExtractedSearchCriteria)
   const candidates = (await searchProperties(criteria, { counts: matchCounts })).filter(
     (p) => !cities.length || cities.includes(p.city.toLowerCase()),
   );
-  const matches = evaluateDeterministicMatches(criteria, candidates)
+  const filtered = evaluateDeterministicMatches(criteria, candidates)
     .filter((m) => m.hard_requirement_passed && m.matching_floor_plans.length)
     .slice(0, 5);
+  const matches = buildMatchRationales(criteria, filtered);
   return { matches, matchCounts };
 }
 
@@ -49,6 +51,7 @@ export function renterChoice(
     pets: p.pet_policy,
     demo: p.is_demo_seed,
     warnings: m.mismatch_reasons,
+    rationale: m.rationale,
     is_stretch: Boolean(m.is_stretch),
     stretch_over_by: m.stretch_over_by ?? null,
     plans: m.matching_floor_plans

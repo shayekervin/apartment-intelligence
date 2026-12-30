@@ -259,6 +259,25 @@ export const matchExplanationSchema = z.object({
   explanation: z.string().min(10).max(1200),
 });
 
+export const rationaleCriterionResultSchema = z.object({
+  field: z.string().trim().min(1).max(60),
+  required: z.string().trim().min(1).max(300),
+  actual: z.string().trim().min(1).max(400),
+  pass: z.boolean(),
+  source_field: z.string().trim().min(1).max(120),
+});
+
+export const rationaleCitedItemSchema = z.object({
+  text: z.string().trim().min(1).max(600),
+  source_field: z.string().trim().min(1).max(120),
+});
+
+export const matchRationaleSchema = z.object({
+  criterion_results: z.array(rationaleCriterionResultSchema).max(20),
+  differentiators: z.array(rationaleCitedItemSchema).max(6),
+  caveats: z.array(rationaleCitedItemSchema).max(6),
+});
+
 export const FOLLOW_UP_DRAFT_MAX_LENGTH = {
   sms: 600,
   email: 2000,
