@@ -8,8 +8,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "tsc --noEmit",
+    "lint:fair-housing": "tsx scripts/lint-fair-housing.ts",
     "db:migrate": "tsx scripts/migrate.ts",
-    "test": "vitest run tests && node --test scripts/enrichment/*.test.mjs"
+    "test": "vitest run tests && node --test scripts/enrichment/*.test.mjs && tsx scripts/lint-fair-housing.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.2.17",

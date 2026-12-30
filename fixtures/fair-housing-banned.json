@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "description": "Contestable Fair Housing phrases checked across every generated prose surface in dev and CI. Warnings are non-blocking: any flagged phrase must either be attributable verbatim to a recorded database field or rewritten to an objective factual form.",
+  "phrases": [
+    {
+      "phrase": "quiet",
+      "reason": "Subjective noise/environment claim that can act as a Fair Housing proxy unless quoted from a recorded property or preference field.",
+      "factual_replacement": "",
+      "factual_guidance": "Remove the subjective modifier or cite only recorded property attributes (for example, amenity names, floor plan details, or distance to a hub)."
+    },
+    {
+      "phrase": "family-friendly",
+      "reason": "Contestable familial-status proxy under Fair Housing guidelines.",
+      "factual_replacement": "residential",
+      "factual_guidance": "Replace with factual property or neighborhood descriptors on record (for example, bedroom count, floor plan size, or recorded amenities)."
+    },
+    {
+      "phrase": "young professionals",
+      "reason": "Targets or characterizes resident demographics (age/familial proxy) instead of objective housing features.",
+      "factual_replacement": "residents",
+      "factual_guidance": "Describe recorded housing features, commute distances, or amenities rather than who lives in the community."
+    },
+    {
+      "phrase": "safe",
+      "reason": "Unsubstantiated safety claim that can steer renters or act as a Fair Housing proxy unless quoting a specific recorded feature verbatim.",
+      "factual_replacement": "",
+      "factual_guidance": "Remove the subjective safety claim or cite only specific recorded features (for example, controlled-access entry or covered garage parking)."
+    },
+    {
+      "phrase": "up-and-coming",
+      "reason": "Subjective neighborhood characterization often used as a demographic steering proxy.",
+      "factual_replacement": "",
+      "factual_guidance": "Remove the subjective descriptor and state only recorded neighborhood, city, address, or distance facts."
+    },
+    {
+      "phrase": "diverse",
+      "reason": "Demographic proxy when describing neighborhoods or communities rather than recorded housing features.",
+      "factual_replacement": "varied",
+      "factual_guidance": "Replace with objective references to varied floor plans, amenities, or recorded options on file."
+    }
+  ],
+  "cases": [
+    {
+      "id": "quiet-neighborhood",
+      "surface": "match_explanation",
+      "text": "Located in a quiet neighborhood near Downtown Dallas.",
+      "expectWarning": true,
+      "expectedPhrases": ["quiet"]
+    },
+    {
+      "id": "clean-factual-prose",
+      "surface": "match_explanation",
+      "text": "1BR floor plan starts at $1,695/mo (recorded Dec 28, 2026) with recorded amenities: Fitness Center, Covered Garage.",
+      "expectWarning": false,
+      "expectedPhrases": []
+    }
+  ]
+}

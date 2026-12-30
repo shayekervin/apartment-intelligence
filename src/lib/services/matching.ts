@@ -1,4 +1,10 @@
 import { computeStretchDelta } from "@/lib/config/budget";
+import {
+  extractCriteriaRecordFields,
+  extractPropertyRecordFields,
+  mergeRecordFields,
+  warnFairHousingProse,
+} from "@/lib/fair-housing-lint";
 import { getAuthoritativeVerificationDate, groundRecordedProse, formatGroundedValue } from "@/lib/provenance";
 import {
   DFW_HUBS,
@@ -472,6 +478,16 @@ export function evaluateDeterministicMatches(
       )
     );
 
+    const groundedMismatchReasons = mismatchReasons.map((reason) =>
+      groundRecordedProse(reason, getAuthoritativeVerificationDate(property.sources))
+    );
+    warnFairHousingProse("match_mismatch_reasons", groundedMismatchReasons, {
+      recordFields: mergeRecordFields(
+        extractPropertyRecordFields(property),
+        extractCriteriaRecordFields(criteria)
+      ),
+    });
+
     results.push({
       property_id: property.id,
       property,
@@ -485,7 +501,7 @@ export function evaluateDeterministicMatches(
         differentiators: [],
         caveats: [],
       },
-      mismatch_reasons: mismatchReasons.map((reason) => groundRecordedProse(reason, getAuthoritativeVerificationDate(property.sources))),
+      mismatch_reasons: groundedMismatchReasons,
       hard_requirement_passed: hardPassed,
       is_stretch: isStretch,
       stretch_over_by: stretchOverBy,

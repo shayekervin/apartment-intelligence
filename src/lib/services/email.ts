@@ -1,3 +1,8 @@
+import {
+  extractCriteriaRecordFields,
+  mergeRecordFields,
+  warnFairHousingProse,
+} from "@/lib/fair-housing-lint";
 import type { ExtractedSearchCriteria, PublicAgentProfile } from "@/types/domain";
 
 export interface EmailSendResult {
@@ -252,6 +257,14 @@ export function buildRenterConfirmationEmail(input: {
   </table>
 </body>
 </html>`;
+
+  warnFairHousingProse("renter_confirmation_email", [subject, text], {
+    recordFields: mergeRecordFields(extractCriteriaRecordFields(input.criteria), {
+      "agent_profiles.full_name": input.agent.full_name,
+      "agent_profiles.business_name": input.agent.business_name,
+      "agent_profiles.market_focus": input.agent.market_focus,
+    }),
+  });
 
   return { subject, html, text };
 }
