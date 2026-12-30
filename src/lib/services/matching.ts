@@ -186,7 +186,7 @@ export function evaluateDeterministicMatches(
     const relevantMinRent =
       planMins.length > 0 ? Math.min(...planMins) : property.min_rent;
     const { comparison: price } = effectiveMonthlyCost(
-      property, { pricing_min: relevantMinRent }, criteria.budget_basis
+      property, { pricing_min: relevantMinRent }, criteria.budget_basis, criteria
     );
     const effectiveBudgetCap = criteria.budget_soft ?? criteria.budget_max;
     const stretchOverBy = computeStretchDelta(

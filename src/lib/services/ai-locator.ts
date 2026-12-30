@@ -2031,7 +2031,7 @@ export async function searchProperties(
       (criteria.bedroom_count == null || f.bedrooms === criteria.bedroom_count) &&
       (criteria.bathroom_count == null || f.bathrooms >= criteria.bathroom_count));
     const cost = (plan: (typeof eligiblePlans)[number]) =>
-      effectiveMonthlyCost(p, plan, criteria.budget_basis).comparison;
+      effectiveMonthlyCost(p, plan, criteria.budget_basis, criteria).comparison;
     const inRequestedCity = !criteria.preferred_cities.length || criteria.preferred_cities.some(c => c.trim().toLowerCase() === p.city.toLowerCase());
     if (options?.counts && eligiblePlans.length && inRequestedCity && (demo || p.effective_verification_status === "VERIFIED")) {
       options.counts.evaluated_count++;

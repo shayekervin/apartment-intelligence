@@ -235,7 +235,7 @@ export function buildPropertyCaveats(
     candidatePlans
   );
   const { total, conditional, comparison } = effectiveMonthlyCost(
-    property, { pricing_min: relevantMinRent }, criteria?.budget_basis
+    property, { pricing_min: relevantMinRent }, criteria?.budget_basis, criteria
   );
   if (criteria?.budget_max != null && total != null && total > criteria.budget_max &&
       (criteria.budget_basis ?? "unknown") === "unknown") {
@@ -545,7 +545,7 @@ function evaluateCriterionResults(
       candidatePlans
     );
     const { comparison: price } = effectiveMonthlyCost(
-      property, { pricing_min: relevantMinRent }, criteria.budget_basis
+      property, { pricing_min: relevantMinRent }, criteria.budget_basis, criteria
     );
     const allIn = criteria.budget_basis === "total_monthly";
     const requiredText =

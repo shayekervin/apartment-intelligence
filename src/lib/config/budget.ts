@@ -1,4 +1,4 @@
-import type { BudgetBasis, PropertyWithIntelligence, FloorPlanRecord } from "@/types/domain";
+import type { BudgetBasis, ExtractedSearchCriteria, PropertyWithIntelligence, FloorPlanRecord } from "@/types/domain";
 
 /**
  * Soft budget configuration and pure calculation helpers.
@@ -79,7 +79,8 @@ export function defaultShowStretch(
 export function effectiveMonthlyCost(
   property: Pick<PropertyWithIntelligence, "fee_schedule">,
   plan: Pick<FloorPlanRecord, "pricing_min">,
-  basis: BudgetBasis = "unknown"
+  basis: BudgetBasis = "unknown",
+  criteria?: Pick<ExtractedSearchCriteria, "pets_required" | "parking_required"> | null
 ) {
   const schedule = property.fee_schedule;
   const rent = plan.pricing_min;
@@ -87,8 +88,21 @@ export function effectiveMonthlyCost(
   let required = 0;
   if (schedule != null) {
     required = (schedule.trash_fee ?? 0) + (schedule.amenity_fee ?? 0);
-    if (schedule.pet_rent) conditional.push("pet rent");
-    if (schedule.parking_fee) conditional.push("parking");
+    if (schedule.pet_rent) {
+      const pet = criteria?.pets_required;
+      if (pet === "dog" || pet === "cat" || pet === "other") {
+        required += schedule.pet_rent;
+      } else {
+        conditional.push("pet rent");
+      }
+    }
+    if (schedule.parking_fee) {
+      if (criteria?.parking_required === true) {
+        required += schedule.parking_fee;
+      } else {
+        conditional.push("parking");
+      }
+    }
     for (const fee of schedule.other_fees ?? []) {
       if (fee.frequency === "conditional" ||
           (fee.frequency === "monthly" && fee.required === false)) {
