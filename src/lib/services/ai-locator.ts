@@ -180,6 +180,8 @@ export function deduplicateAmenities(
   return out;
 }
 
+// Best-effort city-qualification list used by deduplicateNeighborhoods();
+// city-suffix/prefix dedup applies only to these listed cities (expansion deferred).
 const DFW_CITIES = [
   "Dallas",
   "Fort Worth",
@@ -481,16 +483,16 @@ const PET_ALLERGY_REGEX =
 const PET_ALLERGY_GLOBAL_REGEX =
   /\b(?:allergic to|allergy to|can'?t be around|cannot be around)\s+(cats?|dogs?|pets?)(?:\s*[-–—]\s*no\s+(?:cats?|dogs?|pets?))?\b/gi;
 const PET_POLICY_PHRASE_GLOBAL_REGEX =
-  /\b(?:pet[- ]?friendly|pets?\s+allowed|pet\s+polic(?:y|ies))\b/gi;
+  /(?:\b(?:(?:pet|dog|cat)[- ]?friendly|pets?\s+allowed|pet\s+polic(?:y|ies)|dog[- ]?parks?|dog[- ]?runs?|cat[- ]?cafes?)\b|\bcat[- ]?café(?:s\b|(?![a-z])))/gi;
 const NO_PETS_REGEX =
   /\b(?:no\s+pets?|pets?\s*[:=-]\s*none|pet[- ]?free|don'?t\s+(?:have|own)\s+(?:any\s+)?(?:pets?|animals?)|sin\s+mascotas|pas\s+d'?animaux)\b/i;
 const NO_PETS_GLOBAL_REGEX =
   /\b(?:no\s+pets?|pets?\s*[:=-]\s*none|pet[- ]?free|don'?t\s+(?:have|own)\s+(?:any\s+)?(?:pets?|animals?)|sin\s+mascotas|pas\s+d'?animaux)\b/gi;
 
 const DOG_ANIMAL_ATOM =
-  "(?:dogg?s?|pupp(?:y|ies)|golden\\s+retre?i?e?vers?|retre?i?e?vers?|labradors?|labs?|hounds?|terriers?|husk(?:y|ies)|poodles?|bulldogs?|chihuahuas?|beagles?|shepherds?|corgis?|pit\\s*bulls?|pugs?|spaniels?|boxers?|doodles?|dachshunds?|rottweilers?|maltese|shih\\s*tzu|canines?|perr(?:o|a)s?|chiens?)";
+  "(?:dogg?s?(?![-\\s]+friendly\\b|[-\\s]+parks?\\b|[-\\s]+runs?\\b)|pupp(?:y|ies)|golden\\s+retre?i?e?vers?|retre?i?e?vers?|labradors?|labs?|hounds?|terriers?|husk(?:y|ies)|poodles?|bulldogs?|chihuahuas?|beagles?|shepherds?|corgis?|pit\\s*bulls?|pugs?|spaniels?|boxers?|doodles?|dachshunds?|rottweilers?|maltese|shih\\s*tzu|canines?|perr(?:o|a)s?|chiens?)";
 const CAT_ANIMAL_ATOM =
-  "(?:catt?s?|kitt(?:y|ies|ens?)|felines?|tabb(?:y|ies)|siamese|gat(?:o|a)s?|chats?)";
+  "(?:catt?s?(?![-\\s]+friendly\\b|[-\\s]+caf(?:es?\\b|é(?:s\\b|(?![a-z]))))|kitt(?:y|ies|ens?)|felines?|tabb(?:y|ies)|siamese|gat(?:o|a)s?|chats?)";
 const OTHER_PET_ANIMAL_ATOM =
   "(?:rabbits?|bunn(?:y|ies)|birds?|parrots?|ferrets?|hamsters?|guinea\\s+pigs?|gerbils?|turtles?|tortoises?|lizards?|geckos?|snakes?|reptiles?|fish|hedgehogs?|chinchillas?|pigs?|pets?(?![-\\s]+friendly\\b|\\s+allowed\\b|\\s+polic(?:y|ies)\\b)|animals?|mascotas?|animaux)";
 const ANY_PET_ANIMAL_ATOM = `(?:${DOG_ANIMAL_ATOM}|${CAT_ANIMAL_ATOM}|${OTHER_PET_ANIMAL_ATOM})`;
@@ -1803,6 +1805,12 @@ Rules:
       !hasExplicitRemovalOrNoPets;
     const baselinePetsRequired: PetsRequired =
       baseline.pets_required ?? "unknown";
+    const isBaselinePetGrounded =
+      baselinePetsRequired !== "unknown" &&
+      baselinePetsRequired !== "none" &&
+      isPetTypeGroundedInText(baselinePetsRequired, petGroundingText) &&
+      (!(inputAllergyMatch || hasExplicitRemovalOrNoPets) ||
+        hasOwnedPetOutsideAllergy);
     if (
       (guardedPetsRequired === "dog" ||
         guardedPetsRequired === "cat" ||
@@ -1810,14 +1818,15 @@ Rules:
       !isPreservedFromExisting &&
       !isPetTypeGroundedInText(guardedPetsRequired, petGroundingText)
     ) {
-      if (
-        inputAllergyMatch &&
-        hasOwnedPetOutsideAllergy &&
-        baselinePetsRequired !== "unknown" &&
-        baselinePetsRequired !== "none" &&
-        isPetTypeGroundedInText(baselinePetsRequired, petGroundingText)
-      ) {
+      if (isBaselinePetGrounded) {
         guardedPetsRequired = baselinePetsRequired;
+        if (baseline.field_provenance?.pets_required) {
+          setProvenance(
+            guardProvenance,
+            "pets_required",
+            baseline.field_provenance.pets_required
+          );
+        }
       } else if (hasExplicitRemovalOrNoPets) {
         guardedPetsRequired = "none";
         setProvenance(guardProvenance, "pets_required", {
@@ -1835,11 +1844,15 @@ Rules:
             method: "literal",
           });
         }
-      } else if (
-        baselinePetsRequired !== "unknown" &&
-        isPetTypeGroundedInText(baselinePetsRequired, petGroundingText)
-      ) {
-        guardedPetsRequired = baselinePetsRequired;
+      } else if (baselinePetsRequired === "none") {
+        guardedPetsRequired = "none";
+        if (baseline.field_provenance?.pets_required) {
+          setProvenance(
+            guardProvenance,
+            "pets_required",
+            baseline.field_provenance.pets_required
+          );
+        }
       } else {
         guardedPetsRequired = existingCriteria?.pets_required ?? "unknown";
         if (guardedPetsRequired === "unknown") {

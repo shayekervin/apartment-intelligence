@@ -893,5 +893,119 @@ describe("intake extraction fixes", () => {
         expect(openAiRes.preferences.pets_required).toBe("none");
       }
     );
+
+    it("resolves 'we rehomed the dog but we have a cat' to 'cat' even if model returns 'dog'", async () => {
+      const utterance = "we rehomed the dog but we have a cat";
+
+      const fallbackRes = await extractRenterPreferences(utterance);
+      expect(fallbackRes.provider).toBe("deterministic-fallback");
+      expect(fallbackRes.preferences.pets_required).toBe("cat");
+
+      stubOpenAiResponse({
+        pets_required: "dog",
+        pet_requirements: "dog",
+      });
+      const openAiRes = await extractRenterPreferences(utterance);
+      expect(openAiRes.provider).toBe("openai");
+      expect(openAiRes.preferences.pets_required).toBe("cat");
+
+      stubOpenAiResponse({
+        pets_required: "dog",
+        pet_requirements: "1 dog",
+      });
+      const openAiWithExisting = await extractRenterPreferences(utterance, {
+        pets_required: "dog",
+        pet_requirements: "1 dog",
+      });
+      expect(openAiWithExisting.provider).toBe("openai");
+      expect(openAiWithExisting.preferences.pets_required).toBe("cat");
+    });
+
+    it("excludes 'dog-friendly' and 'cat-friendly' from ownership and grounding", async () => {
+      expect(classifyPetsRequired("dog-friendly, cat-friendly")).toBe("unknown");
+
+      const fallbackRes = await extractRenterPreferences(
+        "2br in Dallas, dog-friendly, cat-friendly"
+      );
+      expect(fallbackRes.provider).toBe("deterministic-fallback");
+      expect(fallbackRes.preferences.pets_required).toBe("unknown");
+
+      stubOpenAiResponse({
+        preferred_cities: ["Dallas"],
+        bedroom_count: 2,
+        pets_required: "dog",
+      });
+      const dogFriendlyRes = await extractRenterPreferences(
+        "2br in Dallas, dog-friendly building"
+      );
+      expect(dogFriendlyRes.provider).toBe("openai");
+      expect(dogFriendlyRes.preferences.pets_required).toBe("unknown");
+
+      stubOpenAiResponse({
+        preferred_cities: ["Dallas"],
+        bedroom_count: 2,
+        pets_required: "cat",
+      });
+      const catFriendlyRes = await extractRenterPreferences(
+        "2br in Dallas, cat-friendly community"
+      );
+      expect(catFriendlyRes.provider).toBe("openai");
+      expect(catFriendlyRes.preferences.pets_required).toBe("unknown");
+    });
+
+    it("excludes 'dog park', 'dog run', and 'cat cafe' from ownership and grounding", async () => {
+      expect(classifyPetsRequired("dog park, dog run, cat cafe")).toBe(
+        "unknown"
+      );
+
+      const allergyUtterance = "1br with a dog park, allergic to cats";
+      const fallbackRes = await extractRenterPreferences(allergyUtterance);
+      expect(fallbackRes.provider).toBe("deterministic-fallback");
+      expect(fallbackRes.preferences.pets_required).toBe("none");
+      expect(fallbackRes.preferences.pet_requirements).toContain(
+        "allergic to cats - no cats"
+      );
+      expect(fallbackRes.preferences.amenities).toContain("Dog Park");
+
+      for (const modelPet of ["dog", "cat"] as const) {
+        stubOpenAiResponse({
+          bedroom_count: 1,
+          amenities: ["Dog Park"],
+          pet_requirements: "allergic to cats",
+          pets_required: modelPet,
+        });
+        const openAiRes = await extractRenterPreferences(allergyUtterance);
+        expect(openAiRes.provider).toBe("openai");
+        expect(openAiRes.preferences.pets_required).toBe("none");
+        expect(openAiRes.preferences.pet_requirements).toContain(
+          "allergic to cats - no cats"
+        );
+      }
+
+      stubOpenAiResponse({
+        preferred_cities: ["Dallas"],
+        bedroom_count: 1,
+        pets_required: "dog",
+      });
+      const dogRunRes = await extractRenterPreferences(
+        "1br with a dog run in Dallas"
+      );
+      expect(dogRunRes.provider).toBe("openai");
+      expect(dogRunRes.preferences.pets_required).toBe("unknown");
+
+      for (const utterance of [
+        "1br near a cat cafe in Dallas",
+        "1br near a cat café in Dallas",
+      ]) {
+        stubOpenAiResponse({
+          preferred_cities: ["Dallas"],
+          bedroom_count: 1,
+          pets_required: "cat",
+        });
+        const catCafeRes = await extractRenterPreferences(utterance);
+        expect(catCafeRes.provider).toBe("openai");
+        expect(catCafeRes.preferences.pets_required).toBe("unknown");
+      }
+    });
   });
 });
