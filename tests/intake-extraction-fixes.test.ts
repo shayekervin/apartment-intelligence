@@ -7,6 +7,8 @@ import {
 } from "@/lib/config/move-in";
 import {
   classifyPetsRequired,
+  deduplicateAmenities,
+  deduplicateNeighborhoods,
   extractRenterPreferences,
   getOpenAiClient,
   normalizeAndMergeCriteria,
@@ -564,6 +566,215 @@ describe("intake extraction fixes", () => {
       expect(rangeRes.provider).toBe("openai");
       expect(rangeRes.preferences.budget_min).toBe(1400);
       expect(rangeRes.preferences.budget_max).toBe(1750);
+    });
+  });
+
+  describe("FIX A: strengthened pet allergy and grounding guard", () => {
+    it.each(["dog", "cat", "other", "unknown"] as const)(
+      "forces pets_required to 'none' on fixture 38 even when OpenAI returns %j",
+      async (modelPet) => {
+        const utterance =
+          "2br in Plano, $1,900 max, moving August 2027. I'm severely allergic to cats and don't own any animals.";
+
+        stubOpenAiResponse({
+          preferred_cities: ["Plano"],
+          bedroom_count: 2,
+          budget_max: 1900,
+          move_in_date: "August 2027",
+          move_in_month: 8,
+          move_in_year: 2027,
+          pet_requirements: "allergic to cats",
+          pets_required: modelPet,
+        });
+
+        const res = await extractRenterPreferences(utterance);
+        expect(res.provider).toBe("openai");
+        expect(res.preferences.pets_required).toBe("none");
+        expect(res.preferences.pet_requirements).toContain(
+          "allergic to cats - no cats"
+        );
+      }
+    );
+
+    it("keeps 'dog' on fixture 39 and falls back to 'dog' if OpenAI hallucinates 'cat'", async () => {
+      const utterance =
+        "1br in Frisco around $1,700 for July 2027. Allergic to cats, but bringing my 45 lb golden retriever.";
+
+      stubOpenAiResponse({
+        preferred_cities: ["Frisco"],
+        bedroom_count: 1,
+        budget_max: 1700,
+        move_in_date: "July 2027",
+        move_in_month: 7,
+        move_in_year: 2027,
+        pet_requirements: "45 lb golden retriever",
+        pets_required: "dog",
+      });
+      const validRes = await extractRenterPreferences(utterance);
+      expect(validRes.provider).toBe("openai");
+      expect(validRes.preferences.pets_required).toBe("dog");
+      expect(validRes.preferences.pet_requirements).toContain(
+        "allergic to cats - no cats"
+      );
+
+      stubOpenAiResponse({
+        preferred_cities: ["Frisco"],
+        bedroom_count: 1,
+        budget_max: 1700,
+        move_in_date: "July 2027",
+        move_in_month: 7,
+        move_in_year: 2027,
+        pet_requirements: "45 lb golden retriever",
+        pets_required: "cat",
+      });
+      const hallucinatedCatRes = await extractRenterPreferences(utterance);
+      expect(hallucinatedCatRes.provider).toBe("openai");
+      expect(hallucinatedCatRes.preferences.pets_required).toBe("dog");
+      expect(hallucinatedCatRes.preferences.pet_requirements).toContain(
+        "allergic to cats - no cats"
+      );
+    });
+
+    it("rejects ungrounded pet types when no pet is mentioned and respects explicit no-pets statements", async () => {
+      stubOpenAiResponse({
+        preferred_cities: ["Fort Worth"],
+        bedroom_count: 1,
+        budget_max: 1550,
+        move_in_date: "March 2027",
+        move_in_month: 3,
+        move_in_year: 2027,
+        pets_required: "dog",
+      });
+      const unmentionedRes = await extractRenterPreferences(
+        "1br in Fort Worth under $1,550, moving in March 2027, work in Downtown Fort Worth within 20 minutes"
+      );
+      expect(unmentionedRes.provider).toBe("openai");
+      expect(unmentionedRes.preferences.pets_required).toBe("unknown");
+
+      stubOpenAiResponse({
+        preferred_cities: ["Dallas"],
+        bedroom_count: 1,
+        budget_max: 1500,
+        move_in_date: "June 2027",
+        move_in_month: 6,
+        move_in_year: 2027,
+        pets_required: "dog",
+      });
+      const noAnimalsRes = await extractRenterPreferences(
+        "1br in Dallas under $1,500, moving June 2027, don't own any animals"
+      );
+      expect(noAnimalsRes.provider).toBe("openai");
+      expect(noAnimalsRes.preferences.pets_required).toBe("none");
+    });
+
+    it("preserves a previously confirmed pet across multi-turn follow-ups", async () => {
+      stubOpenAiResponse({
+        budget_max: 1700,
+        pets_required: "dog",
+      });
+      const followUpRes = await extractRenterPreferences(
+        "Wait, let's bring the rent down to around $1,700 instead.",
+        {
+          preferred_cities: ["Plano"],
+          bedroom_count: 2,
+          budget_max: 2200,
+          move_in_month: 8,
+          move_in_year: 2027,
+          pets_required: "dog",
+        }
+      );
+      expect(followUpRes.provider).toBe("openai");
+      expect(followUpRes.preferences.pets_required).toBe("dog");
+    });
+  });
+
+  describe("FIX B: amenity deduplication", () => {
+    it("deduplicates amenities across casing, whitespace, hyphens, and slashes keeping first-seen casing", () => {
+      expect(
+        deduplicateAmenities(
+          ["In-Unit Washer/Dryer"],
+          ["in unit washer dryer"]
+        )
+      ).toEqual(["In-Unit Washer/Dryer"]);
+      expect(
+        deduplicateAmenities(
+          ["In-Unit Washer/Dryer"],
+          ["in-unit washer dryer"]
+        )
+      ).toEqual(["In-Unit Washer/Dryer"]);
+      expect(
+        deduplicateAmenities(
+          ["In-Unit Washer/Dryer", "Pool"],
+          ["in unit washer/dryer", "pool"]
+        )
+      ).toEqual(["In-Unit Washer/Dryer", "Pool"]);
+    });
+
+    it("deduplicates fixture 04 amenities through normalizeAndMergeCriteria and extractRenterPreferences", async () => {
+      const merged = normalizeAndMergeCriteria(
+        { amenities: ["in unit washer dryer"] },
+        { amenities: ["In-Unit Washer/Dryer"] }
+      );
+      expect(merged?.amenities).toEqual(["In-Unit Washer/Dryer"]);
+
+      stubOpenAiResponse({
+        preferred_cities: ["Fort Worth"],
+        bedroom_count: 3,
+        bathroom_count: 2,
+        budget_max: 2400,
+        move_in_date: "September 2027",
+        move_in_month: 9,
+        move_in_year: 2027,
+        pets_required: "none",
+        amenities: ["in unit washer dryer"],
+      });
+      const res = await extractRenterPreferences(
+        "3 bedrom 2 bth in Fort Wroth up to $2,400, Septmber 2027, no pets, in unit wsher dryer"
+      );
+      expect(res.provider).toBe("openai");
+      expect(res.preferences.amenities).toEqual(["In-Unit Washer/Dryer"]);
+    });
+  });
+
+  describe("FIX C: neighborhood deduplication", () => {
+    it("keeps the shorter canonical neighborhood when one entry is a superset of another", () => {
+      expect(deduplicateNeighborhoods(["Uptown"], ["Uptown Dallas"])).toEqual([
+        "Uptown",
+      ]);
+      expect(deduplicateNeighborhoods(["Uptown Dallas"], ["Uptown"])).toEqual([
+        "Uptown",
+      ]);
+      expect(
+        deduplicateNeighborhoods(["Legacy West"], ["Legacy West Plano"])
+      ).toEqual(["Legacy West"]);
+      expect(deduplicateNeighborhoods(["Uptown"], ["Deep Ellum"])).toEqual([
+        "Uptown",
+        "Deep Ellum",
+      ]);
+    });
+
+    it("deduplicates fixture 24 neighborhoods through normalizeAndMergeCriteria and extractRenterPreferences", async () => {
+      const merged = normalizeAndMergeCriteria(
+        { preferred_neighborhoods: ["Uptown Dallas"] },
+        { preferred_neighborhoods: ["Uptown"] }
+      );
+      expect(merged?.preferred_neighborhoods).toEqual(["Uptown"]);
+
+      stubOpenAiResponse({
+        preferred_cities: ["Dallas"],
+        preferred_neighborhoods: ["Uptown Dallas"],
+        bedroom_count: 2,
+        move_in_date: "June 2027",
+        move_in_month: 6,
+        move_in_year: 2027,
+        pets_required: "dog",
+        amenities: ["Pool"],
+      });
+      const res = await extractRenterPreferences(
+        "Need a 2br in Uptown Dallas moving June 2027, I have a small dog and want a pool"
+      );
+      expect(res.provider).toBe("openai");
+      expect(res.preferences.preferred_neighborhoods).toEqual(["Uptown"]);
     });
   });
 });

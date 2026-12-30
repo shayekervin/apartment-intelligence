@@ -155,6 +155,59 @@ function unionStringLists(existingList: string[] | undefined, nextList: string[]
   return out;
 }
 
+function normalizeAmenityKey(val: string): string {
+  return val
+    .trim()
+    .toLowerCase()
+    .replace(/[-–—/\s]+/g, " ")
+    .trim();
+}
+
+export function deduplicateAmenities(
+  existingList: string[] | undefined,
+  nextList: string[]
+): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of [...(existingList ?? []), ...nextList]) {
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    const key = normalizeAmenityKey(trimmed);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+export function deduplicateNeighborhoods(
+  existingList: string[] | undefined,
+  nextList: string[]
+): string[] {
+  const normalize = (val: string) =>
+    val.trim().toLowerCase().replace(/\s+/g, " ");
+  const exactSeen = new Set<string>();
+  const deduped: Array<{ raw: string; norm: string }> = [];
+  for (const item of [...(existingList ?? []), ...nextList]) {
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    const norm = normalize(trimmed);
+    if (!norm || exactSeen.has(norm)) continue;
+    exactSeen.add(norm);
+    deduped.push({ raw: trimmed, norm });
+  }
+  return deduped
+    .filter(
+      (candidate) =>
+        !deduped.some(
+          (other) =>
+            other.norm.length < candidate.norm.length &&
+            candidate.norm.includes(other.norm)
+        )
+    )
+    .map((entry) => entry.raw);
+}
+
 function cleanNullableString(val: unknown): string | null {
   if (typeof val !== "string") return null;
   const trimmed = val.trim();
@@ -386,7 +439,28 @@ const PET_ALLERGY_REGEX =
 const PET_ALLERGY_GLOBAL_REGEX =
   /\b(?:allergic to|allergy to|can'?t be around|cannot be around)\s+(cats?|dogs?|pets?)(?:\s*[-–—]\s*no\s+(?:cats?|dogs?|pets?))?\b/gi;
 const NO_PETS_REGEX =
-  /\b(?:no\s+pets?|none|pet[- ]?free|don'?t\s+(?:have|own)\s+(?:any\s+)?(?:pets?|animals?))\b/i;
+  /\b(?:no\s+pets?|none|pet[- ]?free|don'?t\s+(?:have|own)\s+(?:any\s+)?(?:pets?|animals?)|sin\s+mascotas|pas\s+d'?animaux)\b/i;
+const NO_PETS_GLOBAL_REGEX =
+  /\b(?:no\s+pets?|pet[- ]?free|don'?t\s+(?:have|own)\s+(?:any\s+)?(?:pets?|animals?)|sin\s+mascotas|pas\s+d'?animaux)\b/gi;
+
+const DOG_MENTION_REGEX =
+  /\b(?:dogg?s?|pupp(?:y|ies)|golden\s+retre?i?e?vers?|retre?i?e?vers?|labradors?|labs?|hounds?|terriers?|husk(?:y|ies)|poodles?|bulldogs?|chihuahuas?|beagles?|shepherds?|corgis?|pit\s*bulls?|pugs?|spaniels?|boxers?|doodles?|dachshunds?|rottweilers?|maltese|shih\s*tzu|canines?|perr(?:o|a)s?|chiens?)\b/i;
+const CAT_MENTION_REGEX =
+  /\b(?:catt?s?|kitt(?:y|ies|ens?)|felines?|tabb(?:y|ies)|siamese|gat(?:o|a)s?|chats?)\b/i;
+const OTHER_PET_MENTION_REGEX =
+  /\b(?:rabbits?|bunn(?:y|ies)|birds?|parrots?|ferrets?|hamsters?|guinea\s+pigs?|gerbils?|turtles?|tortoises?|lizards?|geckos?|snakes?|reptiles?|fish|hedgehogs?|chinchillas?|pigs?|pets?|animals?|mascotas?|animaux)\b/i;
+const PET_OWNERSHIP_CUE_REGEX =
+  /\b(?:(?:i|we)\s+(?:have|own|got|bring|am\s+bringing|are\s+bringing)|have\s+(?:a|an|\d+|one|two|three)\b|bringing\s+(?:my|our|a|an|\d+|one|two|three)\b|moving\s+with\s+(?:my|our|a|an|\d+|one|two|three)\b|with\s+(?:my|our|a|an|\d+|one|two|three)\b|(?:my|our)\s+(?:\d+\s*(?:lbs?|pounds?)\s+)?(?:[a-z]+\s+){0,2}(?:dogg?s?|catt?s?|pupp(?:y|ies)|kitt(?:y|ies|ens?)|retre?i?e?vers?|labradors?|labs?|hounds?|terriers?|husk(?:y|ies)|poodles?|bulldogs?|pets?|rabbits?|bunn(?:y|ies))|(?:\d+|one|two|three)\s+(?:(?:small|medium|large|indoor|outdoor|friendly)\s+){0,2}(?:dogg?s?|catt?s?|pupp(?:y|ies)|kitt(?:y|ies|ens?)|retre?i?e?vers?|pets?|rabbits?|bunn(?:y|ies))\b|tengo\s+(?:un|una|\d+)\b)/i;
+
+function isPetTypeGroundedInText(
+  petType: PetsRequired,
+  groundingText: string
+): boolean {
+  if (petType === "dog") return DOG_MENTION_REGEX.test(groundingText);
+  if (petType === "cat") return CAT_MENTION_REGEX.test(groundingText);
+  if (petType === "other") return OTHER_PET_MENTION_REGEX.test(groundingText);
+  return true;
+}
 
 function formatPetAllergyRestriction(match: RegExpMatchArray): string {
   const allergen = match[1].toLowerCase();
@@ -598,7 +672,7 @@ export function normalizeAndMergeCriteria(
       existing?.preferred_cities,
       normalizeStringList(r.preferred_cities)
     ),
-    preferred_neighborhoods: unionStringLists(
+    preferred_neighborhoods: deduplicateNeighborhoods(
       existing?.preferred_neighborhoods,
       normalizeStringList(r.preferred_neighborhoods)
     ),
@@ -642,7 +716,10 @@ export function normalizeAndMergeCriteria(
       })() ??
       existing?.bathroom_count ??
       null,
-    amenities: unionStringLists(existing?.amenities, normalizeStringList(r.amenities)),
+    amenities: deduplicateAmenities(
+      existing?.amenities,
+      normalizeStringList(r.amenities)
+    ),
     pet_requirements: rawPetText,
     pets_required: mergedPetsRequired,
     parking_requirements:
@@ -1290,7 +1367,10 @@ function deterministicExtractPreferences(
 
   return extractedPreferencesSchema.parse({
     preferred_cities: Array.from(cities),
-    preferred_neighborhoods: Array.from(neighborhoods),
+    preferred_neighborhoods: deduplicateNeighborhoods(
+      undefined,
+      Array.from(neighborhoods)
+    ),
     commute_destination: commuteDestination,
     maximum_commute_minutes: maxCommute,
     budget_min: budgetMin,
@@ -1298,7 +1378,7 @@ function deterministicExtractPreferences(
     budget_soft: budgetSoft,
     bedroom_count: bedroomCount,
     bathroom_count: bathroomCount,
-    amenities: Array.from(amenities),
+    amenities: deduplicateAmenities(undefined, Array.from(amenities)),
     pet_requirements: petRequirements,
     pets_required: petsRequired,
     parking_requirements: parking,
@@ -1518,38 +1598,45 @@ Rules:
       });
     }
 
-    // Deterministic pet allergy guard: never classify "allergic to cats/dogs/pets"
-    // as owning that allergen, and always preserve the restriction in pet_requirements.
+    // Deterministic pet allergy & grounding guard:
+    // 1. If the renter mentions a pet allergy with no ownership statement for any pet
+    //    (and no previously confirmed pet in existingCriteria), force pets_required to "none"
+    //    regardless of what the model returned, and preserve the restriction in pet_requirements.
+    // 2. Any model-returned pet type ("dog" | "cat" | "other") not already confirmed in
+    //    existingCriteria must be grounded by an actual mention of that animal in the renter message.
     let guardedPetsRequired: PetsRequired = merged.pets_required ?? "unknown";
     let guardedPetRequirements = merged.pet_requirements;
     const inputAllergyMatch = conversationInput.match(PET_ALLERGY_REGEX);
-    if (inputAllergyMatch) {
-      const allergen = inputAllergyMatch[1].toLowerCase();
-      const allergyNote = formatPetAllergyRestriction(inputAllergyMatch);
-      const strippedInput = conversationInput.replace(PET_ALLERGY_GLOBAL_REGEX, " ");
-      const mentionsCat = /\b(?:cats?|kittens?|gatos?|chats?)\b/i.test(strippedInput);
-      const mentionsDog =
-        /\b(?:dogs?|pupp(?:y|ies)|golden retrievers?|labradors?|hounds?|terriers?|husk(?:y|ies)|poodles?|bulldogs?|perros?|chiens?)\b/i.test(
-          strippedInput
-        );
-      const mentionsAnyPet =
-        mentionsCat ||
-        mentionsDog ||
-        /\b(?:pets?|animals?|rabbits?|bunn(?:y|ies)|birds?|fish|hamsters?|mascotas?|animaux)\b/i.test(
-          strippedInput
-        );
-      const allergicToCat = allergen.startsWith("cat");
-      const allergicToDog = allergen.startsWith("dog");
-      const allergicToAllPets = allergen.startsWith("pet");
+    const textWithoutAllergies = conversationInput.replace(
+      PET_ALLERGY_GLOBAL_REGEX,
+      " "
+    );
+    const petGroundingText = textWithoutAllergies.replace(
+      NO_PETS_GLOBAL_REGEX,
+      " "
+    );
+    const existingConfirmedPet =
+      existingCriteria?.pets_required &&
+      existingCriteria.pets_required !== "unknown" &&
+      existingCriteria.pets_required !== "none"
+        ? existingCriteria.pets_required
+        : null;
+    const isPreservedFromExisting =
+      existingConfirmedPet !== null &&
+      guardedPetsRequired === existingConfirmedPet;
 
-      if (
-        (allergicToCat && guardedPetsRequired === "cat" && !mentionsCat) ||
-        (allergicToDog && guardedPetsRequired === "dog" && !mentionsDog) ||
-        (allergicToAllPets &&
-          guardedPetsRequired !== "none" &&
-          guardedPetsRequired !== "unknown" &&
-          !mentionsAnyPet)
-      ) {
+    const hasAnyAnimalOutsideAllergy =
+      DOG_MENTION_REGEX.test(petGroundingText) ||
+      CAT_MENTION_REGEX.test(petGroundingText) ||
+      OTHER_PET_MENTION_REGEX.test(petGroundingText);
+    const hasOwnedPetOutsideAllergy =
+      hasAnyAnimalOutsideAllergy &&
+      PET_OWNERSHIP_CUE_REGEX.test(petGroundingText);
+
+    if (inputAllergyMatch) {
+      const allergyNote = formatPetAllergyRestriction(inputAllergyMatch);
+
+      if (!hasOwnedPetOutsideAllergy && !isPreservedFromExisting) {
         guardedPetsRequired = "none";
         setProvenance(guardProvenance, "pets_required", {
           source_span: inputAllergyMatch[0],
@@ -1558,7 +1645,12 @@ Rules:
         });
       }
 
-      if (!guardedPetRequirements || /^no\s+pets?$/i.test(guardedPetRequirements.trim())) {
+      if (
+        !guardedPetRequirements ||
+        /^no\s+pets?$/i.test(guardedPetRequirements.trim()) ||
+        guardedPetRequirements.trim().toLowerCase() ===
+          inputAllergyMatch[0].trim().toLowerCase()
+      ) {
         guardedPetRequirements = allergyNote;
         setProvenance(guardProvenance, "pet_requirements", {
           source_span: inputAllergyMatch[0],
@@ -1571,10 +1663,54 @@ Rules:
           500
         );
         setProvenance(guardProvenance, "pet_requirements", {
-          source_span: `${guardedPetRequirements}`,
+          source_span: guardedPetRequirements,
           confidence: 1,
           method: "literal",
         });
+      }
+    }
+
+    const baselinePetsRequired: PetsRequired =
+      baseline.pets_required ?? "unknown";
+    if (
+      (guardedPetsRequired === "dog" ||
+        guardedPetsRequired === "cat" ||
+        guardedPetsRequired === "other") &&
+      !isPreservedFromExisting &&
+      !isPetTypeGroundedInText(guardedPetsRequired, petGroundingText)
+    ) {
+      if (
+        inputAllergyMatch &&
+        hasOwnedPetOutsideAllergy &&
+        baselinePetsRequired !== "unknown" &&
+        baselinePetsRequired !== "none" &&
+        isPetTypeGroundedInText(baselinePetsRequired, petGroundingText)
+      ) {
+        guardedPetsRequired = baselinePetsRequired;
+      } else if (inputAllergyMatch || NO_PETS_REGEX.test(textWithoutAllergies)) {
+        guardedPetsRequired = "none";
+        setProvenance(guardProvenance, "pets_required", {
+          source_span:
+            inputAllergyMatch?.[0] ??
+            textWithoutAllergies.match(NO_PETS_REGEX)?.[0] ??
+            null,
+          confidence: 1,
+          method: "literal",
+        });
+      } else if (
+        baselinePetsRequired !== "unknown" &&
+        isPetTypeGroundedInText(baselinePetsRequired, petGroundingText)
+      ) {
+        guardedPetsRequired = baselinePetsRequired;
+      } else {
+        guardedPetsRequired = existingCriteria?.pets_required ?? "unknown";
+        if (guardedPetsRequired === "unknown") {
+          setProvenance(guardProvenance, "pets_required", {
+            source_span: null,
+            confidence: 0,
+            method: "default",
+          });
+        }
       }
     }
 
