@@ -42,7 +42,7 @@
      2. `renter_picked` → `"book tour"` (shortlist pick, `LOVE`/`LIKE` reaction, or `REQUESTED` tour without a `CONFIRMED` tour)
      3. `no_response_48h` → `"follow up"` (open lead with >= 48h since last activity)
      4. `initial_follow_up` → `"follow up"` (`NEW` lead with no higher-priority trigger)
-   - **Automatic task on new leads:** `createClientRecord`, `capture_public_concierge_lead`, and `listLeads` (idempotent safeguard when a `NEW` lead has zero tasks) automatically create a rule-table task.
+   - **Automatic task on new leads:** `createClientRecord` and `capture_public_concierge_lead` automatically create a rule-table task when a lead is created. `listLeads` is read-only and never creates tasks.
 8. **`draftClientFollowUp(clientProfile, topMatches, channel)`**
    - Receives the widened follow-up input from `POST /api/ai/follow-up`: client budget/move-in context (`FollowUpClientContext`) plus hydrated matched property records (`FollowUpMatchRecord[]`) carrying floor-plan/pricing records, structured `fee_schedule` entries (or recorded fee notes when `fee_schedule` is null), and the latest `VERIFIED` source's `last_checked_at` (never `properties.last_verified_at` and never private `locator_notes`).
    - Drafts channel-specific, field-cited outreach with `recorded [date]` or `estimated` markers:
