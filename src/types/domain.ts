@@ -663,6 +663,7 @@ export interface LeadRecord {
   id: string;
   agent_id: string;
   client_id: string;
+  search_id?: string | null;
   client_name?: string | null;
   client_email?: string | null;
   client_phone?: string | null;
