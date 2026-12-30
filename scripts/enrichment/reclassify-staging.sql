@@ -3,9 +3,8 @@
 begin;
 update intake.official_community_staging
 set source_tier = intake.directory_source_tier(source_url), expression_blocked = true
-where intake.directory_source_tier(source_url) is not null
-  and (source_tier is distinct from intake.directory_source_tier(source_url)
-       or expression_blocked is not true);
+where source_tier is distinct from intake.directory_source_tier(source_url)
+   or expression_blocked is not true;
 
 select source_tier, count(*) as communities
 from intake.official_community_staging group by source_tier order by source_tier;

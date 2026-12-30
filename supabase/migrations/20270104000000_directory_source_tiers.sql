@@ -18,22 +18,22 @@ $$;
 alter table intake.official_community_staging
   add column source_tier text check (source_tier in ('A','C')),
   add column expression_blocked boolean,
-  add constraint directory_expression_rule check (source_tier is null or expression_blocked is true);
+  add constraint directory_expression_rule check (expression_blocked is not false);
 
 comment on column intake.official_community_staging.source_tier is
   'A = facts only. C = verify independently. Neither tier withholds facts or grants publication.';
 comment on column intake.official_community_staging.expression_blocked is
-  'Exclude copied descriptions, photos and floor plan artwork. NULL means unmapped.';
+  'Exclude copied descriptions, photos and floor plan artwork. NULL pending backfill is treated as blocked.';
 
 create function intake.classify_directory_source() returns trigger
 language plpgsql set search_path='' as $$
 begin
   new.source_tier := intake.directory_source_tier(new.source_url);
-  new.expression_blocked := case when new.source_tier is not null then true end;
+  new.expression_blocked := true;
   return new;
 end
 $$;
-create trigger classify_directory_source before insert or update of source_url, source_tier, expression_blocked
+create trigger classify_directory_source before insert or update
 on intake.official_community_staging for each row execute function intake.classify_directory_source();
 revoke all on function intake.classify_directory_source(), intake.directory_source_tier(text)
   from public, anon, authenticated;
@@ -45,7 +45,7 @@ create function private.directory_snapshot_facts(snapshot jsonb) returns jsonb
 language sql immutable strict set search_path='' as $$
   select coalesce((select jsonb_object_agg(key,value) from jsonb_each(snapshot)
     where key in ('min_rent','max_rent','effective_verification_status','verification_date',
-      'active_special','verified_fee_notes','fee_schedule','pet_policy','parking_information',
+      'verified_fee_notes','fee_schedule','pet_policy','parking_information',
       'amenities','property_status')), '{}'::jsonb)
     || jsonb_build_object('floor_plans', coalesce((
       select jsonb_agg(jsonb_build_object(
@@ -126,8 +126,9 @@ BEGIN
       AND (p.directory_site_key IS NOT NULL OR
         (s.property_name=p.property_name AND s.address=p.address AND s.city=p.city AND s.state=p.state))
     -- Protect existing links during the interval before the staging backfill.
-    CROSS JOIN LATERAL (SELECT coalesce(s.expression_blocked,
-      intake.directory_source_tier(s.source_url) IS NOT NULL) AS expression_blocked) policy
+    -- A missing LEFT JOIN row belongs to a different catalog source.
+    CROSS JOIN LATERAL (SELECT s.site_key IS NOT NULL AND coalesce(s.expression_blocked, true)
+      AS expression_blocked) policy
     WHERE cp.comparison_id = v_comp.id
       AND private.directory_origin_visible(p.directory_site_key,p.property_name,p.address,p.city,p.state,p.postal_code)
     ORDER BY cp.display_order ASC

@@ -569,23 +569,31 @@ export async function listAgentComparisons(
 
 // Both cloud and local link reads hydrate live rows after the snapshot RPC.
 function publicComparisonProperty(property: PropertyWithIntelligence, blocked: boolean) {
-  if (!blocked) return property;
+  if (blocked === false) return property;
   // Explicit fields also exclude unexpected media columns from SELECT *.
   const {
     id, property_name, slug, address, city, state, postal_code, neighborhood,
     latitude, longitude, website_url, phone, pet_policy, parking_information,
     amenities, property_status, catalog_research_only, is_demo_seed, created_at,
-    updated_at, sources, pricing_records, effective_verification_status,
-    last_verified_at, days_since_verified, min_rent, max_rent, active_special,
+    updated_at, effective_verification_status,
+    last_verified_at, days_since_verified, min_rent, max_rent,
     verified_fee_notes, verification_source, verified_at, fee_schedule,
   } = property;
   return {
     id, property_name, slug, address, city, state, postal_code, neighborhood,
     latitude, longitude, website_url, phone, pet_policy, parking_information,
     amenities, property_status, catalog_research_only, is_demo_seed, created_at,
-    updated_at, sources, pricing_records, effective_verification_status,
-    last_verified_at, days_since_verified, min_rent, max_rent, active_special,
+    updated_at, effective_verification_status,
+    last_verified_at, days_since_verified, min_rent, max_rent,
     verified_fee_notes, verification_source, verified_at, fee_schedule,
+    // Source labels, notes and specials are free text without provenance.
+    sources: property.sources.map(({ id, property_id, source_type, source_url,
+      last_checked_at, verification_status, feed_confidence }) => ({
+      id, property_id, source_type, source_url, last_checked_at, verification_status,
+      feed_confidence, source_name: source_type.replaceAll("_", " "), verification_notes: null,
+    })),
+    active_special: null,
+    pricing_records: property.pricing_records.map(record => ({ ...record, special_offer: null })),
     description: null,
     floor_plans: property.floor_plans.map((plan) => ({
       id: plan.id, property_id: plan.property_id,

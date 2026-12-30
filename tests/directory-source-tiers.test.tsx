@@ -61,13 +61,13 @@ it("backfills only policy fields, reports unmatched rows and keeps both tiers fa
   const before = await research();
   for (let pass = 0; pass < 2; pass++) {
     const results = await pg.exec(script);
-    expect(results[1].affectedRows).toBe(pass ? 0 : 2);
+    expect(results[1].affectedRows).toBe(pass ? 0 : 3);
     expect(results[3].rows).toEqual([expect.objectContaining({property_name:"Unmapped"})]);
     expect(await research()).toEqual(before);
   }
   expect((await pg.query("select source_tier,expression_blocked from intake.official_community_staging order by property_name")).rows)
     .toEqual([{source_tier:"A",expression_blocked:true},{source_tier:"C",expression_blocked:true},
-      {source_tier:null,expression_blocked:null}]);
+      {source_tier:null,expression_blocked:true}]);
   const read = () => withAnonDb(async tx => (await tx.query("select public.apartment_directory('Grove',1) as d")).rows[0].d);
   expect(await read()).toEqual({total:2,rows:["A","C"].map((tier,i)=>({
     name:tier+" Grove",street:(10+i*2)+" Fact Street",city:"Dallas",zip:"75201",
@@ -82,4 +82,19 @@ it("backfills only policy fields, reports unmatched rows and keeps both tiers fa
     .toEqual({source_tier:"C",expression_blocked:true});
   await pg.exec("update intake.independent_directory_release set withheld_at=now()");
   expect(await read()).toEqual({total:0,rows:[]});
+});
+
+it("lets the staging owner run the trigger without granting application roles write or helper access", async () => {
+  const pg = await getPgDatabase();
+  const result = await pg.query(`
+    select
+      has_any_column_privilege(role_name, 'intake.official_community_staging', 'INSERT,UPDATE') as writes,
+      has_function_privilege(role_name, 'intake.classify_directory_source()', 'EXECUTE') as trigger_exec,
+      has_function_privilege(role_name, 'intake.directory_source_tier(text)', 'EXECUTE') as helper_exec
+    from (values ('anon'), ('authenticated'), (current_user::text)) roles(role_name)`);
+  expect(result.rows).toEqual([
+    { writes: false, trigger_exec: false, helper_exec: false },
+    { writes: false, trigger_exec: false, helper_exec: false },
+    { writes: true, trigger_exec: true, helper_exec: true },
+  ]);
 });
