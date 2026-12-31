@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const migration = "20261227000100_property_address_identity.sql";
 let pg: PGlite;
@@ -112,4 +112,150 @@ it("records distinct alias provenance without renaming or confirming the propert
   expect((await pg.query("select alias,confirmed from name_alias where community_id=$1", [id])).rows)
     .toEqual([{ alias: "Rebranded Name", confirmed: false }, { alias: "Rebranded Name", confirmed: false }]);
   expect((await pg.query("select property_name from properties where id=$1", [id])).rows[0]).toEqual({ property_name: "Same Name" });
+});
+
+describe("20270106000000 address normalization alignment", () => {
+  const alignMigration = "20270106000000_address_normalization_alignment.sql";
+  const dir = path.join(process.cwd(), "supabase/migrations");
+  const rollbackPath = path.join(process.cwd(), "supabase/rollbacks", alignMigration);
+  let pg2: PGlite;
+  let preOriginals: unknown[];
+
+  beforeAll(async () => {
+    pg2 = await PGlite.create();
+    for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".sql") && f < alignMigration).sort()) {
+      await pg2.transaction((tx) => tx.exec(fs.readFileSync(path.join(dir, file), "utf8")));
+    }
+    await pg2.exec(`insert into public.properties(property_name,slug,address,city,postal_code) values
+      ('Existing Main','align-main','100 North Main Street Suite 20','Dallas','75201-1234'),
+      ('Plaza Name','align-plaza','100 Plaza Drive','Dallas','75201'),
+      ('Crossing Name','align-crossing','200 Crossing Blvd','Dallas','75201'),
+      ('LBJ A','align-lbj-a','6104 LBJ Freeway','Dallas','75240'),
+      ('LBJ B','align-lbj-b','6104 LBJ Fwy','Dallas','75240'),
+      ('Stemmons','align-stemmons','899 N Stemmons Fwy','Dallas','75207'),
+      ('Webb Chapel','align-webb','3130 Webb Chapel Extension','Dallas','75220'),
+      ('Churchill','align-churchill','7601 Churchill Way','Dallas','75251'),
+      ('Bush Tpke','align-tpke','3301 President George Bush Tpke','Dallas','75287'),
+      ('Central Expwy','align-expwy','10658 North Central Expwy','Dallas','75231'),
+      ('Denton Cutoff','align-cutoff','5502 Denton Drive Cutoff','Dallas','75235'),
+      ('Washington Row','align-row','2403 N Washington Row','Dallas','75204')`);
+    await pg2.exec(`insert into intake.official_community_staging
+      (site_key,property_name,address,city,state,postal_code,phone,website_url,operator_brand,source_url,source_type,checked_on,phone_type)
+      values ('75231:10843ncentralexpressway','Legacy Express','10843 N Central Expressway','Dallas','TX','75231','+12145550100',
+        'https://example.invalid','Legacy Op','https://example.invalid/source','official_community_website',current_date,
+        'published leasing contact; not phone-confirmed')`);
+    preOriginals = (await pg2.query(
+      "select to_jsonb(p)-'house_number'-'street_norm'-'zip5'-'address_key' original from public.properties p where slug like 'align-%' order by slug"
+    )).rows;
+    await pg2.transaction((tx) => tx.exec(fs.readFileSync(path.join(dir, alignMigration), "utf8")));
+  });
+
+  afterAll(async () => { await pg2?.close(); });
+
+  it("preserves original columns, updated_at, existing identities, and legacy staging site_key", async () => {
+    expect((await pg2.query(
+      "select to_jsonb(p)-'house_number'-'street_norm'-'zip5'-'address_key' original from public.properties p where slug like 'align-%' order by slug"
+    )).rows).toEqual(preOriginals);
+
+    const rows = (await pg2.query<{ slug: string; address_key: string | null }>(
+      "select slug, address_key from public.properties where slug like 'align-%' order by slug"
+    )).rows;
+    expect(rows).toEqual([
+      { slug: "align-churchill", address_key: "7601|churchill way|75251" },
+      { slug: "align-crossing", address_key: "200|crossing blvd|75201" },
+      { slug: "align-cutoff", address_key: "5502|denton dr cutoff|75235" },
+      { slug: "align-expwy", address_key: "10658|n central expy|75231" },
+      { slug: "align-lbj-a", address_key: "6104|lbj fwy|75240" },
+      { slug: "align-lbj-b", address_key: "6104|lbj fwy|75240" },
+      { slug: "align-main", address_key: "100|n main st|75201" },
+      { slug: "align-plaza", address_key: "100|plaza dr|75201" },
+      { slug: "align-row", address_key: "2403|n washington row|75204" },
+      { slug: "align-stemmons", address_key: "899|n stemmons fwy|75207" },
+      { slug: "align-tpke", address_key: "3301|president george bush tpke|75287" },
+      { slug: "align-webb", address_key: "3130|webb chapel ext|75220" },
+    ]);
+
+    // Legacy official_community_staging row remains valid on update.
+    await pg2.exec("update intake.official_community_staging set operator_brand='Updated Op' where site_key='75231:10843ncentralexpressway'");
+    expect((await pg2.query<{ site_key: string; operator_brand: string }>(
+      "select site_key, operator_brand from intake.official_community_staging where site_key='75231:10843ncentralexpressway'"
+    )).rows).toEqual([{ site_key: "75231:10843ncentralexpressway", operator_brand: "Updated Op" }]);
+  });
+
+  const alignedPairs: [string, string, string, string, string][] = [
+    ["6104 LBJ Freeway", "6104 LBJ Fwy", "75240", "6104", "lbj fwy"],
+    ["6104 LBJ Frwy", "6104 LBJ Fwy.", "75240", "6104", "lbj fwy"],
+    ["3130 Webb Chapel Extension", "3130 Webb Chapel Ext", "75220", "3130", "webb chapel ext"],
+    ["3301 President George Bush Turnpike", "3301 President George Bush Tpke", "75287", "3301", "president george bush tpke"],
+    ["3301 President George Bush Trnpk", "3301 President George Bush Tpke.", "75287", "3301", "president george bush tpke"],
+    ["10658 North Central Expwy", "10658 N Central Expressway", "75231", "10658", "n central expy"],
+    ["10658 N Central Expy", "10658 N. Central Expwy.", "75231", "10658", "n central expy"],
+    ["15480 Dallas Tollway", "15480 Dallas Tlwy", "75248", "15480", "dallas tlwy"],
+    ["7601 Churchill Way", "7601 Churchill Way, Suite 10", "75251", "7601", "churchill way"],
+    ["100 West Plaza", "100 W Plz", "75201", "100", "w plz"],
+    ["100 West Plaza East", "100 W Plz E", "75201", "100", "w plz e"],
+    ["100 Market Square", "100 Market Sq", "75201", "100", "market sq"],
+    ["100 Creek Crossing", "100 Creek Xing", "75201", "100", "creek xing"],
+    ["2403 N Washington Row", "2403 North Washington Row", "75204", "2403", "n washington row"],
+    ["5502 Denton Drive Cutoff", "5502 Denton Dr. Cutoff", "75235", "5502", "denton dr cutoff"],
+    ["100 North Loop", "100 N Loop", "75201", "100", "n loop"],
+    ["6104 LBJ Freeway East", "6104 LBJ Fwy E", "75240", "6104", "lbj fwy e"],
+    ["100 Plaza Drive", "100 Plaza Dr", "75201", "100", "plaza dr"],
+    ["200 Crossing Boulevard", "200 Crossing Blvd", "75201", "200", "crossing blvd"],
+  ];
+
+  it.each(alignedPairs)(
+    "aligns clean_property_address and intake.street for %s vs %s",
+    async (addrA, addrB, zip, house_number, street_norm) => {
+      const res = await pg2.query<{
+        a: { house_number: string; street_norm: string; zip5: string };
+        b: { house_number: string; street_norm: string; zip5: string };
+        sa: string;
+        sb: string;
+        expected_key: string;
+      }>(
+        `select public.clean_property_address($1,$3) a,
+                public.clean_property_address($2,$3) b,
+                intake.street($1) sa,
+                intake.street($2) sb,
+                intake.key($4 || ' ' || $5) expected_key`,
+        [addrA, addrB, zip, house_number, street_norm]
+      );
+      expect(res.rows[0].a).toEqual({ house_number, street_norm, zip5: zip });
+      expect(res.rows[0].b).toEqual({ house_number, street_norm, zip5: zip });
+      expect(res.rows[0].sa).toBe(res.rows[0].expected_key);
+      expect(res.rows[0].sb).toBe(res.rows[0].expected_key);
+    }
+  );
+
+  it.each<[string, string | null]>([
+    ["3377 Blackburn St, Dallas, TX", null],
+    ["6104 LBJ Freeway", null],
+    ["6010-6014 Victor Street", "75214"],
+    ["2215 Cedar Springs", "75201"],
+    ["123 1/2 LBJ Fwy", "75240"],
+    ["PO Box 123", "75201"],
+    ["6104 LBJ Fwy & Preston Rd", "75240"],
+    ["6104 LBJ Fwy 75241", "75240"],
+  ])("keeps ambiguous or missing-ZIP address %s (%s) unresolved", async (address, zip) => {
+    const res = await pg2.query<{ parts: unknown }>("select public.clean_property_address($1,$2) parts", [address, zip]);
+    expect(res.rows[0].parts).toBeNull();
+  });
+
+  it("rolls back and reapplies cleanly without altering original property rows", async () => {
+    await pg2.transaction((tx) => tx.exec(fs.readFileSync(rollbackPath, "utf8")));
+    expect((await pg2.query<{ slug: string; address_key: string | null }>(
+      "select slug, address_key from public.properties where slug in ('align-main','align-lbj-a') order by slug"
+    )).rows).toEqual([
+      { slug: "align-lbj-a", address_key: null },
+      { slug: "align-main", address_key: "100|n main st|75201" },
+    ]);
+    await pg2.transaction((tx) => tx.exec(fs.readFileSync(path.join(dir, alignMigration), "utf8")));
+    expect((await pg2.query<{ slug: string; address_key: string | null }>(
+      "select slug, address_key from public.properties where slug in ('align-main','align-lbj-a') order by slug"
+    )).rows).toEqual([
+      { slug: "align-lbj-a", address_key: "6104|lbj fwy|75240" },
+      { slug: "align-main", address_key: "100|n main st|75201" },
+    ]);
+  });
 });
