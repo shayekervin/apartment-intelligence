@@ -24,6 +24,11 @@ beforeAll(async () => {
     ["unrelated", "Same Name", "100 Oak Ave", "75201", false],
     ["demo", "Demo Name", "100 N Sycamore St", "75201", true],
     ["unknown", "Same Name", "Unknown", "75201", false],
+    ["lbj", "LBJ One", "6104 LBJ Freeway", "75240", false],
+    ["lbj-next", "LBJ Two", "6106 LBJ Freeway", "75240", false],
+    ["central", "Central One", "10658 N Central Expy", "75231", false],
+    ["churchill", "Churchill One", "7601 Churchill Way", "75251", false],
+    ["churchill-next", "Churchill Two", "7603 Churchill Way", "75251", false],
   ]) {
     ids[String(slug)] = (await pg.query<{ id: string }>(`insert into properties
       (slug,property_name,address,city,postal_code,is_demo_seed) values ($1,$2,$3,'Dallas',$4,$5) returning id`,
@@ -170,4 +175,29 @@ it("requires independent current AI matching permission, even when the provider 
   expect(await propose(id)).toEqual([]);
   await pg.exec("update source_rights set expires_at=null where source='direct' and field_group='identity'");
   expect((await propose(id)).length).toBeGreaterThan(0);
+});
+
+it("matches aligned Dallas suffixes and never aliases different street numbers", async () => {
+  const lbjRows = await propose(await source({
+    property_name: "LBJ Two",
+    address: "6104 LBJ Fwy",
+    postal_code: "75240",
+  }));
+  expect(lbjRows.map((r) => [r.candidate_community_id, Number(r.score)])).toEqual([[ids.lbj, 1]]);
+  expect(lbjRows.map((r) => r.candidate_community_id)).not.toContain(ids["lbj-next"]);
+
+  const centralRows = await propose(await source({
+    property_name: "Central Renamed",
+    address: "10658 North Central Expwy",
+    postal_code: "75231",
+  }));
+  expect(centralRows.map((r) => [r.candidate_community_id, Number(r.score)])).toEqual([[ids.central, 1]]);
+
+  const churchillRows = await propose(await source({
+    property_name: "Churchill One",
+    address: "7603 Churchill Way",
+    postal_code: "75251",
+  }));
+  expect(churchillRows.map((r) => r.candidate_community_id)).toEqual([ids["churchill-next"]]);
+  expect(churchillRows.map((r) => r.candidate_community_id)).not.toContain(ids.churchill);
 });

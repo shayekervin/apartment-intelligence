@@ -9,11 +9,22 @@ The normal migration runner applies these migrations in order:
 
 - `20261227000100_property_address_identity.sql`
 - `20261227000200_property_match_proposals.sql`
+- `20270106000000_address_normalization_alignment.sql`
 
 For the embedded local database, run `pnpm db:migrate` (application bootstrap also
 applies pending migrations). Apply the same SQL through the established Supabase
 migration process for a hosted database. The migrations are tested against real,
 isolated PGlite databases, including an upgrade with existing properties.
+
+Migration `20270106000000_address_normalization_alignment.sql` aligns
+`public.clean_property_address()` and `intake.street()` so common Dallas road
+suffixes (`fwy`/`freeway`/`frwy`, `ext`/`extension`, `way`, `tpke`/`turnpike`/`trnpk`,
+`expwy`/`expressway`/`expy`, `tlwy`/`tollway`, `loop`, `plz`/`plaza`, `sq`/`square`,
+`xing`/`crossing`, `row`, `cutoff`) normalize consistently across both functions.
+Suffix-only abbreviations are anchored to the end of the street (before any optional
+post-direction) so names such as `100 Plaza Dr` and `100 Crossing Blvd` keep their
+original tokens. Existing `intake.official_community_staging.site_key` values remain
+accepted via `intake.street_legacy()`.
 
 The first migration backfills only the new `house_number`, `street_norm` and
 `zip5` columns. It preserves every original column, including `updated_at`.
