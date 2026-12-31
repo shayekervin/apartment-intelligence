@@ -106,7 +106,10 @@ export interface FeeScheduleItem {
   notes?: string | null;
 }
 
+export type MonthlyFeesStatus = "verified" | "none" | "unknown";
+
 export interface FeeSchedule {
+  monthly_fees_status?: MonthlyFeesStatus | null;
   application_fee?: number | null;
   admin_fee?: number | null;
   security_deposit?: number | null;

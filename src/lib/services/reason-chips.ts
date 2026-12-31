@@ -321,7 +321,7 @@ export function assignRanksAndReasonChips(
     // -------------------------------------------------------------------------
     // Tier 1: Set-level deltas (kind: "delta")
     // -------------------------------------------------------------------------
-    const { total, comparison } = effectiveMonthlyCost(
+    const { total, comparison, monthlyFeesStatus } = effectiveMonthlyCost(
       property, { pricing_min: rent }, criteria.budget_basis, criteria
     );
     const cap = criteria.budget_max;
@@ -330,11 +330,11 @@ export function assignRanksAndReasonChips(
     const qualified = total != null && total !== rent;
     const canClaim = cap != null && total != null && comparison != null &&
       comparison <= cap && !(unknownBasis && overWithFees);
-    if (cap != null && property.fee_schedule == null) {
+    if (cap != null && monthlyFeesStatus === "unknown") {
       push("Monthly fees not recorded", "properties.fee_schedule", "record");
     } else if (unknownBasis && overWithFees) {
       push(
-        `All-in ${formatGroundedValue(total, authDate, undefined, "/mo")} exceeds budget with required fees`,
+        `All-in ${formatGroundedValue(total, authDate, undefined, "/mo", { preserveDecimals: true })} exceeds budget with required fees`,
         "floor_plans.pricing_min + properties.fee_schedule",
         "delta"
       );
@@ -399,11 +399,11 @@ export function assignRanksAndReasonChips(
     }
 
     if ((!emittedLowestRent || qualified) && !item.isStretch && canClaim && comparison < cap) {
-      const savings = cap - comparison;
+      const savings = Math.round((cap - comparison) * 100) / 100;
       const allIn = criteria.budget_basis === "total_monthly";
       const basis = qualified ? (allIn ? " (all-in)" : " (base rent)") : "";
       push(
-        `${formatGroundedValue(savings, authDate, undefined, "/mo")} under budget${basis}`,
+        `${formatGroundedValue(savings, authDate, undefined, "/mo", { preserveDecimals: true })} under budget${basis}`,
         allIn ? "floor_plans.pricing_min + properties.fee_schedule" : rentSourceField,
         "delta"
       );
