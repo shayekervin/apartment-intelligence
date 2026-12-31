@@ -221,6 +221,38 @@ const DFW_CITY_ALT = DFW_CITIES.map((c) =>
   escapeRegexLiteral(c.toLowerCase())
 ).join("|");
 
+// Check the actual candidates, including saved and model-suggested cities outside DFW_CITIES.
+function removeRejectedCities(criteria: ExtractedSearchCriteria, text: string): void {
+  const kept = criteria.preferred_cities.filter((city) => {
+    const name = escapeRegexLiteral(city.trim());
+    const rejection = new RegExp(
+      String.raw`\b(?:not(?:\s+in)?|anywhere\s+but|except|avoid|exclude|rule[ds]?\s+out|don['’]?t\s+want)\s+${name}\b|` +
+      String.raw`\b${name}\s+(?:is\s+out|is\s+off\s+the\s+list|won['’]?t\s+work)\b`,
+      "gi"
+    );
+    for (const match of text.matchAll(rejection)) {
+      // "Haven't ruled out Dallas" and "don't exclude Plano" leave those options open.
+      if (!/(?:\bnot|\bnever|n['’]t)\s+$/i.test(text.slice(0, match.index))) return false;
+    }
+    return true;
+  });
+  if (kept.length === criteria.preferred_cities.length) return;
+  criteria.preferred_cities = kept;
+
+  // Never cite a rejected city as the evidence for a remaining preference.
+  const provenance = (criteria.field_provenance ??= {});
+  delete provenance.preferred_cities;
+  for (const city of kept) {
+    const mention = text.match(new RegExp(`\\b${escapeRegexLiteral(city)}\\b`, "i"));
+    if (mention) {
+      setProvenance(provenance, "preferred_cities", {
+        source_span: mention[0], method: "literal", confidence: 1,
+      });
+      break;
+    }
+  }
+}
+
 export function deduplicateNeighborhoods(
   existingList: string[] | undefined,
   nextList: string[]
@@ -327,6 +359,17 @@ const SHORTHAND_AMOUNT_ATOM =
   "\\d+(?:\\.\\d+)?\\s*(?:k|thousand|hundred|hundo)\\b(?!\\s*(?:sq\\.?\\s*ft|sqft|square\\s+feet|sf|feet|ft|lbs?|pounds?|miles?|mi)\\b)";
 const PLAIN_AMOUNT_ATOM = "\\d{1,2},?\\d{3}|\\d{3,5}";
 const BUDGET_AMOUNT_ATOM = `(?:${SHORTHAND_AMOUNT_ATOM}|${PLAIN_AMOUNT_ATOM})`;
+
+// Remove only the earnings phrase so a separate rent amount still has its own qualifiers.
+const INCOME_AMOUNT = String.raw`(?:\$\s*)?\d+(?:,\d{3})*(?:\.\d+)?(?:\s*(?:k|thousand|hundred|hundo))?\b`;
+const INCOME_LABEL = String.raw`(?:(?:monthly|annual|yearly|gross|net)\s+)*(?:income|salary|take[-\s]+home(?:\s+pay)?)\b`;
+const INCOME_VALUE = String.raw`(?:between\s+${INCOME_AMOUNT}\s+and\s+${INCOME_AMOUNT}|${INCOME_AMOUNT}(?:\s*(?:to|[-–—])\s*${INCOME_AMOUNT})?)`;
+const INCOME_PHRASE = new RegExp(
+  String.raw`\b(?:(?:I|we)\s+(?:make|earn)\b|${INCOME_LABEL})(?:\s+(?:is|of)|\s*[:=])?` +
+  String.raw`(?:\s+(?:about|around|roughly|approximately|over|under|from))?\s*${INCOME_VALUE}|` +
+  String.raw`(?:\b|(?=\$))${INCOME_AMOUNT}\s+(?:(?:a|per)\s+(?:month|year)\s+)?(?:in\s+)?${INCOME_LABEL}`,
+  "gi"
+);
 
 function parseBudgetAmount(raw: string): number | null {
   const cleaned = raw.replace(/,/g, "").trim();
@@ -949,6 +992,7 @@ const DFW_NEIGHBORHOODS = [
 
 function deterministicExtractPreferences(
   text: string,
+  detectedBudget: DetectedBudget,
   existing?: Partial<ExtractedSearchCriteria>,
   history?: ChatHistoryItem[],
   options?: { now?: Date }
@@ -1010,7 +1054,6 @@ function deterministicExtractPreferences(
     });
   }
 
-  const detectedBudget = detectBudgetLanguage(text);
   if (detectedBudget) {
     if (detectedBudget.kind === "range") {
       budgetMin = detectedBudget.budgetMin;
@@ -1586,12 +1629,23 @@ export async function extractRenterPreferences(
   preferences: ExtractedSearchCriteria;
   provider: AiProviderMode;
 }> {
+  const incomeAmounts = new Set<number>();
+  const budgetText = conversationInput.replace(INCOME_PHRASE, (phrase) => {
+    for (const amount of phrase.matchAll(new RegExp(INCOME_AMOUNT, "gi"))) {
+      const value = parseBudgetAmount(amount[0].replace("$", ""));
+      if (value !== null) incomeAmounts.add(value);
+    }
+    return " ";
+  });
+  const detectedBudget = detectBudgetLanguage(budgetText);
   const baseline = deterministicExtractPreferences(
     conversationInput,
+    detectedBudget,
     existingCriteria,
     history,
     options
   );
+  removeRejectedCities(baseline, conversationInput);
   groundSourceSpans(baseline, conversationInput, history);
   const client = getOpenAiClient();
 
@@ -1614,6 +1668,8 @@ Rules:
 - Interpret short contextual replies (like "no", "yes", "1", "flexible") against the immediately preceding assistant question in recent_history (for example, "no" after a pets question -> pet_requirements: "No pets", pets_required: "none").
 - Keep move_in_date as the free-text phrasing while extracting move_in_month, move_in_year, and move_in_flexible where stated.
 - Preserve all already-confirmed values from existing_criteria unless the renter explicitly updates them.
+- Exclude cities the renter explicitly rules out, even if previously preferred.
+- Never treat earnings as rent or estimate a rent budget from income.
 - Always return JSON arrays ([] when empty, never null) for preferred_cities, preferred_neighborhoods, and amenities, and plain numbers (not currency strings) for numeric fields.
 - Set budget_basis to total_monthly for "including fees", "including required fees", "all-in", "with fees", "plus fees", or "total monthly". Use base_rent for "rent only", "base rent", or "before fees". Otherwise preserve an explicit previous basis or use unknown. Cite the exact phrase in field_provenance.budget_basis.
 - Never expand budget_soft on firm budget language ("max", "under", "up to", "can't go over", "ceiling", or bare numbers); soft language only is expanded server-side.
@@ -1639,6 +1695,19 @@ Rules:
       return { preferences: baseline, provider: "deterministic-fallback" };
     }
     const rawParsed = JSON.parse(content);
+    if (budgetText !== conversationInput && rawParsed && typeof rawParsed === "object") {
+      // Keep independently quoted rent (including amounts spelled out in words).
+      // Otherwise fall back to the budget parsed without earnings, or the prior budget.
+      for (const key of ["budget_min", "budget_max", "budget_soft"]) {
+        const value = parseNullableInt(rawParsed[key]);
+        const span = cleanNullableString(rawParsed.field_provenance?.[key]?.source_span);
+        if (value !== null && !incomeAmounts.has(value) && span && budgetText.includes(span)) {
+          continue;
+        }
+        delete rawParsed[key];
+        delete rawParsed.field_provenance?.[key];
+      }
+    }
     const merged = normalizeAndMergeCriteria(rawParsed, baseline);
     if (!merged) {
       logOpenAiFallback("extractRenterPreferences", "Schema normalization failed");
@@ -1647,14 +1716,13 @@ Rules:
 
     // Deterministic soft-budget and budget_min guard: model output may never expand firm
     // language, invent a soft budget ceiling outside T1 rules, or default budget_min to 0.
-    const detectedBudget = detectBudgetLanguage(conversationInput);
     const guardProvenance: CriteriaFieldProvenance = {
       ...(merged.field_provenance ?? {}),
     };
     let guardedBudgetMin = merged.budget_min;
     const hasExplicitMinCue =
       /\b(?:at\s+least|min(?:imum)?(?:\s+(?:budget|rent))?|no\s+less\s+than|starting\s+at)\b/i.test(
-        conversationInput
+        budgetText
       );
     if (
       (detectedBudget?.kind === "single" &&
@@ -1988,6 +2056,7 @@ Rules:
       pet_requirements: guardedPetRequirements,
       field_provenance: guardProvenance,
     });
+    removeRejectedCities(guarded, conversationInput);
     groundSourceSpans(guarded, conversationInput, history, baseline);
     return { preferences: guarded, provider: "openai" };
   } catch (err) {
