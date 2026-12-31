@@ -1,3 +1,5 @@
+import { createHmac } from "node:crypto";
+import { jwtDecrypt } from "jose";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -80,13 +82,6 @@ const baseCriteria: ExtractedSearchCriteria = extractedPreferencesSchema.parse({
   pets_required: "none",
   parking_required: false,
 });
-
-function decodeJwtPayload(token: string): Record<string, unknown> {
-  const parts = token.split(".");
-  expect(parts.length).toBe(3);
-  const json = Buffer.from(parts[1], "base64url").toString("utf8");
-  return JSON.parse(json) as Record<string, unknown>;
-}
 
 function makeClientBundle(overrides?: {
   neighborhoods?: string[];
@@ -366,11 +361,48 @@ describe("T10 small fixes bundle", () => {
     });
   });
 
-  describe("3. Renter session resumable link (7-day expiry, zero PII)", () => {
-    it("signs and verifies a 7-day token with zero PII in the decoded payload", async () => {
-      const issuedAt = new Date("2026-12-29T18:00:00.000Z");
-      const pickId = "44444444-4444-4444-8444-444444444444";
+  describe("3. Encrypted renter resume links", () => {
+    const issuedAt = new Date("2026-12-29T18:00:00.000Z");
+    const pickId = "44444444-4444-4444-8444-444444444444";
 
+    it("round-trips the search without exposing free text in the URL", async () => {
+      const criteria = {
+        ...baseCriteria,
+        preferred_neighborhoods: ["Uptown"],
+        amenities: ["Covered parking", "Jordan Rivera"],
+      };
+      const session = await createRenterSessionToken({
+        agentSlug,
+        criteria,
+        shortlistIds: [pickId],
+        showStretch: true,
+        now: issuedAt,
+      });
+      expect(session).not.toBeNull();
+      const { token } = session!;
+      const parts = token.split(".");
+      expect(parts).toHaveLength(5);
+      expect(parts[1]).toBe(""); // Direct encryption has no wrapped key.
+      const ciphertext = Buffer.from(parts[3], "base64url").toString("utf8");
+      expect(() => JSON.parse(ciphertext)).toThrow();
+      for (const text of ["Dallas", "Uptown", "Jordan Rivera"]) {
+        expect(token).not.toContain(text);
+        expect(ciphertext).not.toContain(text);
+      }
+      const url = `https://example.com/search/${agentSlug}?session=${token}`;
+      expect(url.length).toBeLessThan(2048);
+      const resumed = await verifyRenterSessionToken(token, agentSlug, {
+        now: issuedAt,
+      });
+      expect(resumed).toEqual({
+        criteria,
+        shortlistIds: [pickId],
+        showStretch: true,
+        expiresAt: "2027-01-05T18:00:00.000Z",
+      });
+    });
+
+    it("keeps the seven-day expiry and filters sensitive fields before encryption", async () => {
       const dirtyCriteria: ExtractedSearchCriteria = {
         ...baseCriteria,
         preferred_cities: ["Dallas", "jane.doe@secret.example"],
@@ -382,16 +414,23 @@ describe("T10 small fixes bundle", () => {
         additional_requirements: "SSN 123-45-6789 email jane.doe@secret.example",
       };
 
-      const signed = await createRenterSessionToken({
+      const session = await createRenterSessionToken({
         agentSlug,
         criteria: dirtyCriteria,
         shortlistIds: [pickId],
         showStretch: true,
         now: issuedAt,
       });
-      expect(signed).not.toBeNull();
+      expect(session).not.toBeNull();
+      const { token } = session!;
 
-      const payload = decodeJwtPayload(signed!.token);
+      const key = createHmac("sha256", TEST_JWT_SECRET)
+        .update("pai-renter-session-jwe-v1")
+        .digest();
+      const { payload, protectedHeader } = await jwtDecrypt(token, key, {
+        currentDate: issuedAt,
+      });
+      expect(protectedHeader).toEqual({ alg: "dir", enc: "A256GCM" });
       const serialized = JSON.stringify(payload).toLowerCase();
       expect(serialized).not.toContain("jane.doe");
       expect(serialized).not.toContain("secret.example");
@@ -418,7 +457,7 @@ describe("T10 small fixes bundle", () => {
       const beforeExpiry = new Date(
         issuedAt.getTime() + (RENTER_SESSION_TTL_SECONDS - 60) * 1000
       );
-      const verified = await verifyRenterSessionToken(signed!.token, agentSlug, {
+      const verified = await verifyRenterSessionToken(token, agentSlug, {
         now: beforeExpiry,
       });
       expect(verified).not.toBeNull();
@@ -432,27 +471,30 @@ describe("T10 small fixes bundle", () => {
         issuedAt.getTime() + (RENTER_SESSION_TTL_SECONDS + 1) * 1000
       );
       expect(
-        await verifyRenterSessionToken(signed!.token, agentSlug, {
+        await verifyRenterSessionToken(token, agentSlug, {
           now: afterExpiry,
         })
       ).toBeNull();
 
       // Wrong agent slug rejected
       expect(
-        await verifyRenterSessionToken(signed!.token, "other-agent", {
+        await verifyRenterSessionToken(token, "other-agent", {
           now: beforeExpiry,
         })
       ).toBeNull();
 
-      // Tampered signature rejected
-      const tampered = signed!.token.slice(0, -2) + "xx";
+      // Flip a ciphertext character without changing the compact JWE format.
+      const parts = token.split(".");
+      const first = parts[3][0] === "A" ? "B" : "A";
+      parts[3] = first + parts[3].slice(1);
+      const tampered = parts.join(".");
       expect(
         await verifyRenterSessionToken(tampered, agentSlug, {
           now: beforeExpiry,
         })
       ).toBeNull();
 
-      // Auth JWT rejected (domain-separated signing key)
+      // Auth JWT rejected
       const authJwt = await signSessionToken({
         sub: agentAuthUserId,
         email: "t10-locator@local.invalid",
@@ -463,15 +505,45 @@ describe("T10 small fixes bundle", () => {
           now: beforeExpiry,
         })
       ).toBeNull();
+    });
 
-      // Fail-closed when secret is missing
-      vi.stubEnv("LOCAL_AUTH_JWT_SECRET", "");
-      expect(
-        await createRenterSessionToken({ agentSlug, criteria: baseCriteria })
-      ).toBeNull();
-      expect(
-        await verifyRenterSessionToken(signed!.token, agentSlug)
-      ).toBeNull();
+    it("prefers the dedicated secret and rejects a different secret", async () => {
+      vi.stubEnv("RENTER_SESSION_SECRET", "a".repeat(32));
+      const session = await createRenterSessionToken({
+        agentSlug,
+        criteria: baseCriteria,
+      });
+      expect(session).not.toBeNull();
+      const { token } = session!;
+      expect(await verifyRenterSessionToken(token, agentSlug)).not.toBeNull();
+      vi.stubEnv("RENTER_SESSION_SECRET", "b".repeat(32));
+      expect(await verifyRenterSessionToken(token, agentSlug)).toBeNull();
+    });
+
+    it.each(["", "too-short"])(
+      "fails closed when both secrets are %j",
+      async (secret) => {
+        const input = { agentSlug, criteria: baseCriteria };
+        const session = await createRenterSessionToken(input);
+        expect(session).not.toBeNull();
+        vi.stubEnv("RENTER_SESSION_SECRET", secret);
+        vi.stubEnv("LOCAL_AUTH_JWT_SECRET", secret);
+        expect(await createRenterSessionToken(input)).toBeNull();
+        expect(
+          await verifyRenterSessionToken(session!.token, agentSlug)
+        ).toBeNull();
+      }
+    );
+
+    it("does not issue links over the verification size limit", async () => {
+      const amenities = Array.from({ length: 30 }, (_, i) =>
+        String(i).padEnd(80, "x")
+      );
+      const session = await createRenterSessionToken({
+        agentSlug,
+        criteria: { ...baseCriteria, amenities },
+      });
+      expect(session).toBeNull();
     });
 
     it("mints a resumable link via /api/concierge/[agentSlug]/session and resumes or flags expiry in SSR page", async () => {
