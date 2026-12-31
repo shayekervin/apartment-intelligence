@@ -1,0 +1,25 @@
+{
+  "id": "43-double-bedroom-correction",
+  "utterance": "Let's do a 1BR in Addison. Actually, change that to a 3BR so we each have an office. Wait, scratch that, we'll share an office. Make it a 2BR.",
+  "expected": {
+    "budget_min": null,
+    "budget_max": null,
+    "budget_soft": null,
+    "budget_basis": "unknown",
+    "bedroom_count": 2,
+    "move_in_month": null,
+    "move_in_year": null,
+    "move_in_flexible": false,
+    "pets_required": "unknown",
+    "preferred_cities": [
+      "Addison"
+    ],
+    "preferred_neighborhoods": [],
+    "bathroom_count": null,
+    "parking_required": null,
+    "amenities": [],
+    "commute_destination": null,
+    "maximum_commute_minutes": null
+  },
+  "notes": "Category: contradictions. The second correction replaces the 3BR request with a 2BR. The city stays the same."
+}

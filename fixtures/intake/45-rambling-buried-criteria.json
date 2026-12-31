@@ -1,0 +1,25 @@
+{
+  "id": "45-rambling-buried-criteria",
+  "utterance": "Hey, sorry it took me so long to get back to you. I started typing this on my lunch break and my phone died, then I got home and realized I'd left the charger at work. My sister sent me a whole bunch of screenshots from when she was looking for her studio in Dallas last year and I think I forwarded those to you by mistake. Anyway, for us it's a 2 bedroom, 2 bathroom apartment in Irving, $1,850 max, moving in May 2027, no pets. I meant to put all that in the form but it kept taking me back to the beginning and I wasn't sure if you got any of it. If you got the same thing twice that's why. I'll be in meetings most of the afternoon so if I don't reply right away I'll get back to you when I'm out.",
+  "expected": {
+    "budget_min": null,
+    "budget_max": 1850,
+    "budget_soft": null,
+    "budget_basis": "unknown",
+    "bedroom_count": 2,
+    "move_in_month": 5,
+    "move_in_year": 2027,
+    "move_in_flexible": false,
+    "pets_required": "none",
+    "preferred_cities": [
+      "Irving"
+    ],
+    "preferred_neighborhoods": [],
+    "bathroom_count": 2,
+    "parking_required": null,
+    "amenities": [],
+    "commute_destination": null,
+    "maximum_commute_minutes": null
+  },
+  "notes": "Category: contradictions. The Dallas studio was the sister's search. Only the request for the Irving apartment describes the renter's criteria."
+}

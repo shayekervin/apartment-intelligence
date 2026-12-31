@@ -1,0 +1,25 @@
+{
+  "id": "42-budget-no-number",
+  "utterance": "I'm looking in Richardson for something cheap. I don't know what to put for rent, just whatever's normal for the area.",
+  "expected": {
+    "budget_min": null,
+    "budget_max": null,
+    "budget_soft": null,
+    "budget_basis": "unknown",
+    "bedroom_count": null,
+    "move_in_month": null,
+    "move_in_year": null,
+    "move_in_flexible": false,
+    "pets_required": "unknown",
+    "preferred_cities": [
+      "Richardson"
+    ],
+    "preferred_neighborhoods": [],
+    "bathroom_count": null,
+    "parking_required": null,
+    "amenities": [],
+    "commute_destination": null,
+    "maximum_commute_minutes": null
+  },
+  "notes": "Category: missing-fields. Neither phrase supplies a dollar amount. Leave all three budget amounts unset."
+}

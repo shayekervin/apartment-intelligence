@@ -1,0 +1,25 @@
+{
+  "id": "49-move-before-school-year",
+  "utterance": "We need a 2BR in Garland and can move any time before the school year starts.",
+  "expected": {
+    "budget_min": null,
+    "budget_max": null,
+    "budget_soft": null,
+    "budget_basis": "unknown",
+    "bedroom_count": 2,
+    "move_in_month": null,
+    "move_in_year": null,
+    "move_in_flexible": true,
+    "pets_required": "unknown",
+    "preferred_cities": [
+      "Garland"
+    ],
+    "preferred_neighborhoods": [],
+    "bathroom_count": null,
+    "parking_required": null,
+    "amenities": [],
+    "commute_destination": null,
+    "maximum_commute_minutes": null
+  },
+  "notes": "Category: missing-fields. The school year sets a deadline without specifying a move-in month or year."
+}

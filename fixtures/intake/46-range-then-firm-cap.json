@@ -1,0 +1,23 @@
+{
+  "id": "46-range-then-firm-cap",
+  "utterance": "I was looking between $1,400 and $1,900. I just ran the numbers again and $1,700 is my absolute max. Keep the same lower end.",
+  "expected": {
+    "budget_min": 1400,
+    "budget_max": 1700,
+    "budget_soft": null,
+    "budget_basis": "unknown",
+    "bedroom_count": null,
+    "move_in_month": null,
+    "move_in_year": null,
+    "move_in_flexible": false,
+    "pets_required": "unknown",
+    "preferred_cities": [],
+    "preferred_neighborhoods": [],
+    "bathroom_count": null,
+    "parking_required": null,
+    "amenities": [],
+    "commute_destination": null,
+    "maximum_commute_minutes": null
+  },
+  "notes": "Category: ranges. The firm cap replaces only the upper end of the range. There is no room to stretch."
+}

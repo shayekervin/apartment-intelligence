@@ -1,0 +1,23 @@
+{
+  "id": "51-question-only",
+  "utterance": "Do you charge renters a fee for helping them find an apartment?",
+  "expected": {
+    "budget_min": null,
+    "budget_max": null,
+    "budget_soft": null,
+    "budget_basis": "unknown",
+    "bedroom_count": null,
+    "move_in_month": null,
+    "move_in_year": null,
+    "move_in_flexible": false,
+    "pets_required": "unknown",
+    "preferred_cities": [],
+    "preferred_neighborhoods": [],
+    "bathroom_count": null,
+    "parking_required": null,
+    "amenities": [],
+    "commute_destination": null,
+    "maximum_commute_minutes": null
+  },
+  "notes": "Category: missing-fields. A question about the service supplies no apartment search criteria."
+}

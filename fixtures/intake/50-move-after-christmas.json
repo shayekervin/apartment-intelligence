@@ -1,0 +1,25 @@
+{
+  "id": "50-move-after-christmas",
+  "utterance": "I'm looking for a studio in Fort Worth. Anytime after Christmas works for moving in.",
+  "expected": {
+    "budget_min": null,
+    "budget_max": null,
+    "budget_soft": null,
+    "budget_basis": "unknown",
+    "bedroom_count": 0,
+    "move_in_month": null,
+    "move_in_year": null,
+    "move_in_flexible": true,
+    "pets_required": "unknown",
+    "preferred_cities": [
+      "Fort Worth"
+    ],
+    "preferred_neighborhoods": [],
+    "bathroom_count": null,
+    "parking_required": null,
+    "amenities": [],
+    "commute_destination": null,
+    "maximum_commute_minutes": null
+  },
+  "notes": "Category: missing-fields. Christmas is the start of an open window. The renter has not chosen a month or year."
+}

@@ -1,0 +1,25 @@
+{
+  "id": "53-city-rejected",
+  "utterance": "I had Dallas and Plano on my list, but I've ruled out Dallas. Please only show me places in Plano.",
+  "expected": {
+    "budget_min": null,
+    "budget_max": null,
+    "budget_soft": null,
+    "budget_basis": "unknown",
+    "bedroom_count": null,
+    "move_in_month": null,
+    "move_in_year": null,
+    "move_in_flexible": false,
+    "pets_required": "unknown",
+    "preferred_cities": [
+      "Plano"
+    ],
+    "preferred_neighborhoods": [],
+    "bathroom_count": null,
+    "parking_required": null,
+    "amenities": [],
+    "commute_destination": null,
+    "maximum_commute_minutes": null
+  },
+  "notes": "Category: contradictions. The renter explicitly rules out Dallas, leaving Plano as the only preferred city."
+}
