@@ -1,6 +1,6 @@
 import "server-only";
 import crypto from "node:crypto";
-import { SignJWT, jwtVerify } from "jose";
+import { EncryptJWT, jwtDecrypt } from "jose";
 import { z } from "zod";
 import { formatMoveInMonthYear } from "@/lib/config/move-in";
 import { DFW_HUBS } from "@/lib/services/rationale";
@@ -11,7 +11,8 @@ export const RENTER_SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 export const RENTER_SESSION_QUERY_PARAM = "session";
 const RENTER_SESSION_AUDIENCE = "renter-concierge";
 const RENTER_SESSION_TYP = "renter_session";
-const RENTER_SESSION_KEY_DOMAIN = "pai-renter-session-v1";
+// Keep the encryption key separate from the former HS256 signing key.
+const RENTER_SESSION_KEY_DOMAIN = "pai-renter-session-jwe-v1";
 const MIN_SECRET_LENGTH = 32;
 const MAX_TOKEN_LENGTH = 4096;
 
@@ -148,9 +149,8 @@ function normalizePetsEnum(value: unknown): PetsRequired {
 }
 
 /**
- * Signs a 7-day, tamper-evident renter session token containing ONLY non-PII
- * structured search criteria, opaque shortlist UUIDs, and UI stretch preference.
- * Fails closed (returns null) if no server signing secret is configured.
+ * Encrypts a 7-day renter session. Even sanitized search criteria can contain
+ * personal details in free-text fields. Returns null without a valid secret.
  */
 export async function createRenterSessionToken(input: {
   agentSlug: string;
@@ -217,17 +217,20 @@ export async function createRenterSessionToken(input: {
   const iat = Math.floor(nowMs / 1000);
   const exp = iat + RENTER_SESSION_TTL_SECONDS;
 
-  const token = await new SignJWT({
+  const token = await new EncryptJWT({
     typ: RENTER_SESSION_TYP,
     v: 1,
     slug,
     ...payload,
   })
-    .setProtectedHeader({ alg: "HS256" })
+    .setProtectedHeader({ alg: "dir", enc: "A256GCM" })
     .setAudience(RENTER_SESSION_AUDIENCE)
     .setIssuedAt(iat)
     .setExpirationTime(exp)
-    .sign(key);
+    .encrypt(key);
+
+  // Never issue a link that verification would reject for size.
+  if (token.length > MAX_TOKEN_LENGTH) return null;
 
   return {
     token,
@@ -236,7 +239,7 @@ export async function createRenterSessionToken(input: {
 }
 
 /**
- * Verifies a 7-day renter session token strictly bound to `expectedAgentSlug`.
+ * Decrypts and verifies a renter session strictly bound to `expectedAgentSlug`.
  * Returns null for missing, oversized, tampered, cross-agent, auth-JWT, or
  * expired tokens.
  */
@@ -253,8 +256,9 @@ export async function verifyRenterSessionToken(
   if (!key || !slug) return null;
 
   try {
-    const { payload } = await jwtVerify(token, key, {
-      algorithms: ["HS256"],
+    const { payload } = await jwtDecrypt(token, key, {
+      keyManagementAlgorithms: ["dir"],
+      contentEncryptionAlgorithms: ["A256GCM"],
       audience: RENTER_SESSION_AUDIENCE,
       currentDate: options?.now,
     });
