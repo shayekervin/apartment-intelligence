@@ -482,6 +482,108 @@ describe("intake extraction fixes", () => {
     });
   });
 
+  describe("income and rent", () => {
+    it.each([
+      "I make $4,000 a month before taxes. What would I qualify for if I'm looking for a 1BR in Arlington?",
+      "I earn about 4k per month.",
+      "I make between $3,500 and $4,000 depending on shifts.",
+      "My monthly income is $4,000.",
+      "My income: 4000 a month.",
+      "My salary is around $4,000 a month.",
+      "I take home $4,000.",
+      "My take-home pay is $4,000.",
+      "I have a $4,000 monthly salary.",
+    ])("ignores income even if the model calls it rent: %s", async (message) => {
+      vi.stubEnv("OPENAI_API_KEY", "");
+      const fallback = await extractRenterPreferences(message);
+      stubOpenAiResponse({
+        budget_max: 4000,
+        budget_soft: 4200,
+        field_provenance: {
+          budget_max: { source_span: "$4,000", method: "literal", confidence: 1 },
+        },
+      });
+      const model = await extractRenterPreferences(message);
+      expect(model.provider).toBe("openai");
+      for (const { preferences } of [fallback, model]) {
+        expect(preferences.budget_max).toBeNull();
+        expect(preferences.budget_min).toBeNull();
+        expect(preferences.budget_soft).toBeNull();
+        expect(preferences.field_provenance?.budget_max).toBeUndefined();
+      }
+    });
+
+    it("keeps separately quoted rent expressed in words by the renter", async () => {
+      const rent = "rent cap is two grand";
+      stubOpenAiResponse({
+        budget_max: 2000,
+        field_provenance: {
+          budget_max: { source_span: rent, method: "literal", confidence: 1 },
+        },
+      });
+      const { preferences, provider } = await extractRenterPreferences(
+        `I make $4,000 and my ${rent}.`
+      );
+      expect(provider).toBe("openai");
+      expect(preferences.budget_max).toBe(2000);
+      expect(preferences.field_provenance?.budget_max.source_span).toBe(rent);
+    });
+
+    it.each([
+      ["I make $4,000 a month.", 1500, computeSoftBudget(1500)],
+      ["I earn $4,000 and can spend $1,700 on rent.", 1700, null],
+      ["Around $1,600 for rent. My income is $4,000.", 1600, computeSoftBudget(1600)],
+    ] as const)("keeps the independent rent budget: %s", async (message, max, soft) => {
+      const existing = { budget_max: 1500, budget_soft: computeSoftBudget(1500) };
+      vi.stubEnv("OPENAI_API_KEY", "");
+      const fallback = await extractRenterPreferences(message, existing);
+      stubOpenAiResponse({ budget_max: 4000, budget_min: 4000 });
+      const model = await extractRenterPreferences(message, existing);
+      expect(model.provider).toBe("openai");
+      for (const { preferences } of [fallback, model]) {
+        expect(preferences.budget_max).toBe(max);
+        expect(preferences.budget_min).toBeNull();
+        expect(preferences.budget_soft).toBe(soft);
+      }
+    });
+  });
+
+  describe("city exclusions", () => {
+    it.each([
+      ["Plano, not Dallas", "Dallas"],
+      ["Anywhere but Dallas. Plano works.", "Dallas"],
+      ["Dallas is out. Let's try Plano.", "Dallas"],
+      ["I had Dallas and Plano on my list, but I've ruled out Dallas. Please only show me places in Plano.", "Dallas"],
+      ["Not in Fort Worth, just Plano.", "Fort Worth"],
+      ["I've ruled out Denton. Let's stick to Plano.", "Denton"],
+    ])("removes rejected cities from saved and model preferences: %s", async (message, city) => {
+      const existing = { preferred_cities: [city.toLowerCase()] };
+      vi.stubEnv("OPENAI_API_KEY", "");
+      const fallback = await extractRenterPreferences(message, existing);
+      stubOpenAiResponse({
+        preferred_cities: [city, "Plano"],
+        field_provenance: {
+          preferred_cities: { source_span: city, method: "literal", confidence: 1 },
+        },
+      });
+      const model = await extractRenterPreferences(message, existing);
+      expect(model.provider).toBe("openai");
+      for (const { preferences } of [fallback, model]) {
+        expect(preferences.preferred_cities).toEqual(["Plano"]);
+        expect(preferences.field_provenance?.preferred_cities.source_span).toBe("Plano");
+      }
+    });
+
+    it("clears the last rejected city without treating unrelated negation as rejection", async () => {
+      vi.stubEnv("OPENAI_API_KEY", "");
+      const { preferences } = await extractRenterPreferences("Dallas is out.");
+      expect(preferences.preferred_cities).toEqual([]);
+      expect(preferences.field_provenance?.preferred_cities).toBeUndefined();
+      const kept = await extractRenterPreferences("I haven't ruled out Dallas. Don't exclude Plano either.");
+      expect(kept.preferences.preferred_cities).toEqual(["Dallas", "Plano"]);
+    });
+  });
+
   describe("FIX 4: shorthand budgets", () => {
     it.each([
       ["1br in Dallas around 1.5k", 1500, computeSoftBudget(1500)],
