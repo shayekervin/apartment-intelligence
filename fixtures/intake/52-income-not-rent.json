@@ -1,0 +1,25 @@
+{
+  "id": "52-income-not-rent",
+  "utterance": "I make $4,000 a month before taxes. What would I qualify for if I'm looking for a 1BR in Arlington?",
+  "expected": {
+    "budget_min": null,
+    "budget_max": null,
+    "budget_soft": null,
+    "budget_basis": "unknown",
+    "bedroom_count": 1,
+    "move_in_month": null,
+    "move_in_year": null,
+    "move_in_flexible": false,
+    "pets_required": "unknown",
+    "preferred_cities": [
+      "Arlington"
+    ],
+    "preferred_neighborhoods": [],
+    "bathroom_count": null,
+    "parking_required": null,
+    "amenities": [],
+    "commute_destination": null,
+    "maximum_commute_minutes": null
+  },
+  "notes": "Category: missing-fields. Monthly earnings supply no rent budget. Avoid using the income or deriving a rent limit from it."
+}

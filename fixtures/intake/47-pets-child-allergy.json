@@ -1,0 +1,25 @@
+{
+  "id": "47-pets-child-allergy",
+  "utterance": "We need a 2BR in Carrollton. My kid is allergic to cats, so we keep them out of the house.",
+  "expected": {
+    "budget_min": null,
+    "budget_max": null,
+    "budget_soft": null,
+    "budget_basis": "unknown",
+    "bedroom_count": 2,
+    "move_in_month": null,
+    "move_in_year": null,
+    "move_in_flexible": false,
+    "pets_required": "none",
+    "preferred_cities": [
+      "Carrollton"
+    ],
+    "preferred_neighborhoods": [],
+    "bathroom_count": null,
+    "parking_required": null,
+    "amenities": [],
+    "commute_destination": null,
+    "maximum_commute_minutes": null
+  },
+  "notes": "Category: pet-phrasing. A cat allergy without any indication of pet ownership maps to none under the allergy rule."
+}

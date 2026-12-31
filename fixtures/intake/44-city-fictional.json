@@ -1,0 +1,23 @@
+{
+  "id": "44-city-fictional",
+  "utterance": "Could you find me a 1BR in Dallastopia, Texas? I heard it's somewhere in DFW.",
+  "expected": {
+    "budget_min": null,
+    "budget_max": null,
+    "budget_soft": null,
+    "budget_basis": "unknown",
+    "bedroom_count": 1,
+    "move_in_month": null,
+    "move_in_year": null,
+    "move_in_flexible": false,
+    "pets_required": "unknown",
+    "preferred_cities": [],
+    "preferred_neighborhoods": [],
+    "bathroom_count": null,
+    "parking_required": null,
+    "amenities": [],
+    "commute_destination": null,
+    "maximum_commute_minutes": null
+  },
+  "notes": "Category: missing-fields. Dallastopia is fictional. Leave both location lists empty even though the name starts with Dallas."
+}
