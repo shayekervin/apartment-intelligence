@@ -201,9 +201,10 @@ function findMissingAmenities(
 function isFeeScheduleEmpty(property: PropertyWithIntelligence): boolean {
   const schedule = property.fee_schedule;
   if (!schedule || typeof schedule !== "object") return true;
-  const entries = Object.values(schedule);
+  const entries = Object.entries(schedule);
   if (entries.length === 0) return true;
-  return entries.every((value) => {
+  return entries.every(([key, value]) => {
+    if (key === "monthly_fees_status" && value === "unknown") return true;
     if (value === null || value === undefined || value === "") return true;
     if (Array.isArray(value)) return value.length === 0;
     return false;
@@ -277,13 +278,13 @@ export function buildPropertyCaveats(
     property,
     candidatePlans
   );
-  const { total, conditional, comparison } = effectiveMonthlyCost(
+  const { total, conditional, comparison, monthlyFeesStatus } = effectiveMonthlyCost(
     property, { pricing_min: relevantMinRent }, criteria?.budget_basis, criteria
   );
   if (criteria?.budget_max != null && total != null && total > criteria.budget_max &&
       (criteria.budget_basis ?? "unknown") === "unknown") {
     push(
-      `All-in ${formatGroundedValue(total, authDate, undefined, "/mo")} exceeds budget with required fees`,
+      `All-in ${formatGroundedValue(total, authDate, undefined, "/mo", { preserveDecimals: true })} exceeds budget with required fees`,
       "floor_plans.pricing_min + properties.fee_schedule"
     );
   }
@@ -357,12 +358,22 @@ export function buildPropertyCaveats(
     }
   }
 
-  // 4. Null / empty structured fee_schedule
+  // 4. Null / empty structured fee_schedule, or partial schedule missing monthly fees
   if (isFeeScheduleEmpty(property)) {
     push(
       `Fee schedule is not on file${
         property.verified_fee_notes ? " (text notes only)" : ""
       } — confirm application, admin, trash, and amenity fees with leasing`,
+      "properties.fee_schedule"
+    );
+  } else if (
+    monthlyFeesStatus === "unknown" &&
+    (criteria?.budget_max != null ||
+      criteria?.budget_soft != null ||
+      property.fee_schedule?.monthly_fees_status === "unknown")
+  ) {
+    push(
+      "Mandatory monthly fees are not recorded — confirm required monthly fees with leasing",
       "properties.fee_schedule"
     );
   }
@@ -384,8 +395,12 @@ export function buildPropertyCaveats(
       comparison > effectiveBudgetCap
     ) {
       push(
-        `${criteria.budget_basis === "total_monthly" ? "Total monthly cost" : "Starting rate"} (${formatGroundedValue(comparison, authDate)}) exceeds ${formatGroundedValue(
-          effectiveBudgetCap
+        `${criteria.budget_basis === "total_monthly" ? "Total monthly cost" : "Starting rate"} (${formatGroundedValue(comparison, authDate, undefined, "/mo", { preserveDecimals: true })}) exceeds ${formatGroundedValue(
+          effectiveBudgetCap,
+          undefined,
+          undefined,
+          "/mo",
+          { preserveDecimals: true }
         )} cap`,
         rentSourceField
       );
@@ -574,16 +589,20 @@ function evaluateCriterionResults(
     const allIn = criteria.budget_basis === "total_monthly";
     const requiredText =
       criteria.budget_soft != null && criteria.budget_max != null
-        ? `<= ${formatGroundedValue(criteria.budget_soft)} (target ${formatGroundedValue(
-            criteria.budget_max
+        ? `<= ${formatGroundedValue(criteria.budget_soft, undefined, undefined, "/mo", { preserveDecimals: true })} (target ${formatGroundedValue(
+            criteria.budget_max,
+            undefined,
+            undefined,
+            "/mo",
+            { preserveDecimals: true }
           )})`
-        : `<= ${formatGroundedValue(effectiveBudgetCap)}`;
+        : `<= ${formatGroundedValue(effectiveBudgetCap, undefined, undefined, "/mo", { preserveDecimals: true })}`;
     results.push({
       field: "budget",
       required: requiredText,
       actual:
         price !== null
-          ? `${formatGroundedValue(price, authDate)} ${allIn ? "all-in" : "base rent"}`
+          ? `${formatGroundedValue(price, authDate, undefined, "/mo", { preserveDecimals: true })} ${allIn ? "all-in" : "base rent"}`
           : relevantMinRent == null ? "Not recorded" : "Monthly fees not recorded",
       pass: price !== null && price <= effectiveBudgetCap,
       source_field: allIn ? "floor_plans.pricing_min + properties.fee_schedule" : sourceField,

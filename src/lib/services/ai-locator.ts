@@ -2208,10 +2208,16 @@ export async function searchProperties(
     if (demo) return [p];
     // Keep cost, layout and availability on the same checked floor plan.
     const effectiveBudgetCap = criteria.budget_soft ?? criteria.budget_max;
-    // Missing fees leave the total unconfirmed. Base rent is still a lower bound.
-    const plans = eligiblePlans.filter(f =>
-      effectiveBudgetCap == null || (cost(f) ?? f.pricing_min!) <= effectiveBudgetCap
-    );
+    // Unknown monthly fees cannot pass a total_monthly cap; base_rent/unknown
+    // keep base rent as a lower bound.
+    const plans = eligiblePlans.filter((f) => {
+      if (effectiveBudgetCap == null) return true;
+      const compared = cost(f);
+      if (criteria.budget_basis === "total_monthly") {
+        return compared != null && compared <= effectiveBudgetCap;
+      }
+      return (compared ?? f.pricing_min!) <= effectiveBudgetCap;
+    });
     if(!plans.length) return [];
     return [{...p,floor_plans:plans,min_rent:Math.min(...plans.map(f=>f.pricing_min!)),
       max_rent:Math.max(...plans.map(f=>f.pricing_max??f.pricing_min!)),

@@ -228,7 +228,12 @@ export function evaluateDeterministicMatches(
     if (effectiveBudgetCap !== null && effectiveBudgetCap !== undefined) {
       if (price === null) {
         breakdown.budget = 12;
-        if (relevantMinRent != null && relevantMinRent > effectiveBudgetCap) hardPassed = false;
+        if (
+          criteria.budget_basis === "total_monthly" ||
+          (relevantMinRent != null && relevantMinRent > effectiveBudgetCap)
+        ) {
+          hardPassed = false;
+        }
         mismatchReasons.push(
           relevantMinRent == null
             ? "Pricing is missing on record — must call leasing office before quoting"
@@ -247,9 +252,10 @@ export function evaluateDeterministicMatches(
         }
       } else {
         hardPassed = false;
-        const overBy = price - effectiveBudgetCap;
+        const overBy = Math.round((price - effectiveBudgetCap) * 100) / 100;
+        const authDate = getAuthoritativeVerificationDate(property.sources);
         mismatchReasons.push(
-          `${criteria.budget_basis === "total_monthly" ? "Total monthly cost" : "Starting rate"} (${formatGroundedValue(price, getAuthoritativeVerificationDate(property.sources))}) exceeds ${formatGroundedValue(effectiveBudgetCap)} max budget by ${formatGroundedValue(overBy)}`
+          `${criteria.budget_basis === "total_monthly" ? "Total monthly cost" : "Starting rate"} (${formatGroundedValue(price, authDate, undefined, "/mo", { preserveDecimals: true })}) exceeds ${formatGroundedValue(effectiveBudgetCap, undefined, undefined, "/mo", { preserveDecimals: true })} max budget by ${formatGroundedValue(overBy, undefined, undefined, "/mo", { preserveDecimals: true })}`
         );
         breakdown.budget = overBy <= 150 ? 10 : 2;
       }
