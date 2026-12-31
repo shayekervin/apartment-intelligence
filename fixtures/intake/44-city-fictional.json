@@ -11,7 +11,9 @@
     "move_in_year": null,
     "move_in_flexible": false,
     "pets_required": "unknown",
-    "preferred_cities": [],
+    "preferred_cities": [
+      "Dallastopia"
+    ],
     "preferred_neighborhoods": [],
     "bathroom_count": null,
     "parking_required": null,
@@ -19,5 +21,5 @@
     "commute_destination": null,
     "maximum_commute_minutes": null
   },
-  "notes": "Category: missing-fields. Dallastopia is fictional. Leave both location lists empty even though the name starts with Dallas."
+  "notes": "Category: missing-fields. Dallastopia is fictional. Report the city the renter named without changing it to Dallas even though the name starts with Dallas."
 }

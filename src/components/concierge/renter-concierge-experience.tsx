@@ -95,6 +95,7 @@ export interface RenterInitialSession {
   criteria: ExtractedSearchCriteria;
   matches: RenterChoice[];
   matchCounts: MatchCounts | null;
+  noResultsMessage?: string | null;
   shortlistIds: string[];
   showStretch: boolean;
   step: 0 | 1;
@@ -706,6 +707,9 @@ export function RenterConciergeExperience({
   const [matchCounts, setMatchCounts] = useState<MatchCounts | null>(
     initialSession?.matchCounts ?? null,
   );
+  const [noResultsMessage, setNoResultsMessage] = useState<string | null>(
+    initialSession?.noResultsMessage ?? null,
+  );
   const [selected, setSelected] = useState<string[]>(
     initialSession?.shortlistIds ?? [],
   );
@@ -866,6 +870,7 @@ export function RenterConciergeExperience({
       if (data.gated) {
         setMatches([]);
         setMatchCounts(null);
+        setNoResultsMessage(null);
         setSelected([]);
         requestTour("");
         setGatePrompt(
@@ -877,6 +882,7 @@ export function RenterConciergeExperience({
       setGatePrompt(null);
       setMatches(data.matches);
       setMatchCounts(data.matchCounts ?? null);
+      setNoResultsMessage(data.noResultsMessage ?? null);
       const ids = data.matches.map((p: RenterChoice) => p.id);
       setSelected(selected.filter((id) => ids.includes(id)));
       if (!ids.includes(tour)) requestTour("");
@@ -1187,7 +1193,9 @@ export function RenterConciergeExperience({
                     <h1 className="text-2xl font-bold tracking-tight">
                       {visibleMatches.length
                         ? "Which homes stand out?"
-                        : "No matching homes yet"}
+                        : matches.length === 0 && noResultsMessage
+                          ? noResultsMessage
+                          : "No matching homes yet"}
                     </h1>
                     {matchCounts && criteria.budget_max !== null && (
                       <p className="mt-2 font-semibold" aria-live="polite">
