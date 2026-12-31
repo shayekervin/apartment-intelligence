@@ -762,6 +762,7 @@ describe("Tiered inventory matching (verified vs. unconfirmed)", () => {
           criteria: baseCriteria,
           matches: [],
           matchCounts: emptyMatchCounts(),
+          noResultsMessage: "No listings in Dallas match your budget and layout yet.",
           shortlistIds: [],
           showStretch: false,
           step: 1,
@@ -770,7 +771,9 @@ describe("Tiered inventory matching (verified vs. unconfirmed)", () => {
         }}
       />
     );
-    expect(emptyConciergeHtml).toContain("No matching homes yet");
+    expect(emptyConciergeHtml).toContain(
+      "No listings in Dallas match your budget and layout yet."
+    );
 
     const verifiedOnlyCounts: MatchCounts = {
       verified_evaluated_count: 5,

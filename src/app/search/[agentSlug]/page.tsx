@@ -7,6 +7,7 @@ import {
   renterChoice,
   renterMatchesWithCounts,
 } from "@/lib/services/renter-choices";
+import { resolveNoResultsMessage } from "@/lib/services/no-results-message";
 import {
   RenterConciergeExperience,
   type RenterInitialSession,
@@ -48,10 +49,15 @@ export default async function PublicAgentConciergePage({
       );
       const choices = matches.map((m) => renterChoice(m, resumed.criteria));
       const validIds = new Set(choices.map((c) => c.id));
+      const noResultsMessage =
+        matches.length === 0
+          ? await resolveNoResultsMessage(resumed.criteria)
+          : null;
       initialSession = {
         criteria: resumed.criteria,
         matches: choices,
         matchCounts,
+        noResultsMessage,
         shortlistIds: resumed.shortlistIds.filter((id) => validIds.has(id)),
         showStretch: resumed.showStretch,
         step: 1,

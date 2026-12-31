@@ -15,6 +15,7 @@ import {
 } from "@/lib/services/ai-locator";
 import { runPublicConciergeTurn } from "@/lib/services/concierge";
 import { renterMatchesWithCounts, renterChoice } from "@/lib/services/renter-choices";
+import { resolveNoResultsMessage } from "@/lib/services/no-results-message";
 import { getPublicAgentBySlug } from "@/lib/auth/service";
 import {
   conciergeChatSchema,
@@ -132,8 +133,11 @@ export async function POST(
       }
 
       const { matches, matchCounts } = await renterMatchesWithCounts(criteria);
+      const noResultsMessage =
+        matches.length === 0 ? await resolveNoResultsMessage(criteria) : null;
       return NextResponse.json({
         criteria,
+        noResultsMessage,
         matchCounts,
         matches: matches.map((m) => renterChoice(m, criteria)),
         gated: false,

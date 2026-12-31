@@ -51,6 +51,43 @@ export async function renterMatchesWithCounts(
   return { matches, matchCounts };
 }
 
+// Separate read-only inventory check used only to explain an empty result set.
+// It ignores layout and budget so that a city with listings is not reported as empty.
+export async function citiesHaveRenterListings(
+  cities: string[],
+  options?: { now?: Date }
+): Promise<boolean> {
+  const requested = cities.map((c) => c.trim().toLowerCase()).filter(Boolean);
+  if (!requested.length) return false;
+  const inventory = await searchProperties(
+    {
+      preferred_cities: [],
+      preferred_neighborhoods: [],
+      commute_destination: null,
+      maximum_commute_minutes: null,
+      budget_min: null,
+      budget_max: null,
+      budget_soft: null,
+      bedroom_count: null,
+      bathroom_count: null,
+      amenities: [],
+      pet_requirements: null,
+      parking_requirements: null,
+      lifestyle_preferences: null,
+      move_in_date: null,
+      additional_requirements: null,
+    },
+    { now: options?.now }
+  );
+  return inventory.some(
+    (p) =>
+      requested.includes((p.city || "").toLowerCase()) &&
+      p.floor_plans.some(
+        (f) => f.availability_status === "AVAILABLE" && f.pricing_min != null
+      )
+  );
+}
+
 // Explicit projection prevents contact, evidence and internal scoring fields from
 // leaking to the browser as the underlying inventory model grows.
 export function renterChoice(

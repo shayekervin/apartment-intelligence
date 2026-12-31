@@ -22,6 +22,7 @@ import {
   summarizeClientConversation,
 } from "./ai-locator";
 import { renterMatches, renterMatchesWithCounts } from "./renter-choices";
+import { resolveNoResultsMessage } from "./no-results-message";
 
 export async function runPublicConciergeTurn(input: {
   agentSlug: string;
@@ -35,6 +36,7 @@ export async function runPublicConciergeTurn(input: {
   criteria: ExtractedSearchCriteria;
   followUpQuestions: string[];
   matches: ApartmentMatchResult[];
+  noResultsMessage: string | null;
   gated: boolean;
   provisional: boolean;
   missingRequiredFields: RequiredMatchField[];
@@ -67,6 +69,11 @@ export async function runPublicConciergeTurn(input: {
     ? { matches: [], matchCounts: emptyMatchCounts() }
     : await renterMatchesWithCounts(preferences, { now: input.now });
 
+  const noResultsMessage =
+    !gated && matches.length === 0
+      ? await resolveNoResultsMessage(preferences, { now: input.now })
+      : null;
+
   const replyResult = await generateConciergeReply({
     agent: {
       full_name: agent.full_name,
@@ -78,6 +85,7 @@ export async function runPublicConciergeTurn(input: {
     previousCriteria: input.currentCriteria,
     criteria: preferences,
     matches,
+    ...(noResultsMessage ? { noResultsMessage } : {}),
     followUpQuestions: followUps.questions,
     gated,
   });
@@ -93,6 +101,7 @@ export async function runPublicConciergeTurn(input: {
     criteria: preferences,
     followUpQuestions: followUps.questions,
     matches,
+    noResultsMessage,
     gated,
     provisional: false,
     missingRequiredFields,

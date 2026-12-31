@@ -3001,6 +3001,7 @@ export async function generateConciergeReply(input: {
   matches: ApartmentMatchResult[];
   followUpQuestions: string[];
   gated?: boolean;
+  noResultsMessage?: string;
 }): Promise<{ reply: string; provider: AiProviderMode }> {
   const recordFields = mergeRecordFields(
     extractCriteriaRecordFields(input.criteria),
@@ -3044,7 +3045,10 @@ export async function generateConciergeReply(input: {
   if (input.matches.length === 0) {
     const next = input.followUpQuestions[0] ??
       `You can share your contact information so ${input.agent.full_name} can check with leasing offices.`;
-    const emptyReply = `I don’t have any real apartment listings to recommend for this search yet. ${next}`;
+    const emptyLead =
+      input.noResultsMessage ||
+      "I don’t have any real apartment listings to recommend for this search yet.";
+    const emptyReply = `${emptyLead} ${next}`;
     warnFairHousingProse("concierge_reply", emptyReply, { recordFields });
     return {
       reply: emptyReply,
